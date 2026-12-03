@@ -49,6 +49,23 @@ Describe 'Repair-IntuneBaselineScopeTag' {
         Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Exactly 0
     }
 
+    It 'Should pin the reconnect hint to the current tenant and cloud' {
+        Mock Get-MgContext { [PSCustomObject]@{ TenantId = '11111111-1111-1111-1111-111111111111'; Environment = 'USGov' } } -ModuleName IntuneHydrationKit
+        Mock Get-HydrationTenantScopeTagId { throw 'Forbidden' } -ModuleName IntuneHydrationKit
+
+        { Repair-IntuneBaselineScopeTag } | Should -Throw '*-TenantId 11111111-1111-1111-1111-111111111111 *-Environment USGov*'
+    }
+
+    It 'Should omit the environment from the reconnect hint in the Global cloud' {
+        Mock Get-MgContext { [PSCustomObject]@{ TenantId = '11111111-1111-1111-1111-111111111111'; Environment = 'Global' } } -ModuleName IntuneHydrationKit
+        Mock Get-HydrationTenantScopeTagId { throw 'Forbidden' } -ModuleName IntuneHydrationKit
+
+        $message = try { Repair-IntuneBaselineScopeTag } catch { $_.Exception.Message }
+
+        $message | Should -Match '-TenantId 11111111-1111-1111-1111-111111111111 '
+        $message | Should -Not -Match '-Environment'
+    }
+
     It 'Should patch only roleScopeTagIds on managed policies that reference a missing tag' {
         Mock Invoke-MgGraphRequest { } -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'PATCH' }
         Mock Invoke-MgGraphRequest { @{ roleScopeTagIds = @('0') } } -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'GET' }

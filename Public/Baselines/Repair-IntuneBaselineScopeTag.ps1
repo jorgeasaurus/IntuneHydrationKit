@@ -62,9 +62,11 @@ function Repair-IntuneBaselineScopeTag {
         [switch]$IncludeUnmanaged
     )
 
-    if (-not (Get-MgContext)) {
+    $requiredScopeText = "'DeviceManagementConfiguration.ReadWrite.All', 'DeviceManagementRBAC.Read.All'"
+    $context = Get-MgContext
+    if (-not $context) {
         $errorRecord = [System.Management.Automation.ErrorRecord]::new(
-            [System.Exception]::new("Not connected to Microsoft Graph. Run Connect-IntuneHydration with -Scopes 'DeviceManagementConfiguration.ReadWrite.All', 'DeviceManagementRBAC.Read.All' first."),
+            [System.Exception]::new("Not connected to Microsoft Graph. Run Connect-IntuneHydration -TenantId <tenant> -Interactive -Scopes $requiredScopeText first."),
             'NotConnected',
             [System.Management.Automation.ErrorCategory]::ConnectionError,
             $null
@@ -72,12 +74,20 @@ function Repair-IntuneBaselineScopeTag {
         $PSCmdlet.ThrowTerminatingError($errorRecord)
     }
 
+    # Pin the reconnect hint to the current tenant and cloud. Without them Connect-IntuneHydration
+    # defaults to the home tenant and the Global cloud, and a retry would repair the wrong tenant.
+    $reconnectTenant = if ([string]::IsNullOrWhiteSpace($context.TenantId)) { '<tenant>' } else { [string]$context.TenantId }
+    $reconnectCommand = "Connect-IntuneHydration -TenantId $reconnectTenant -Interactive -Scopes $requiredScopeText"
+    if (-not [string]::IsNullOrWhiteSpace($context.Environment) -and [string]$context.Environment -ne 'Global') {
+        $reconnectCommand += " -Environment $($context.Environment)"
+    }
+
     # Read the tenant's scope tags first: without a trustworthy list nothing may be repaired.
     try {
         $tenantScopeTagIds = Get-HydrationTenantScopeTagId
     } catch {
         $errorRecord = [System.Management.Automation.ErrorRecord]::new(
-            [System.Exception]::new("Could not read the tenant's scope tags, so no policy was changed. This needs the DeviceManagementRBAC.Read.All permission; reconnect with Connect-IntuneHydration -Scopes 'DeviceManagementConfiguration.ReadWrite.All', 'DeviceManagementRBAC.Read.All'. Details: $(Get-GraphErrorMessage -ErrorRecord $_)", $_.Exception),
+            [System.Exception]::new("Could not read the tenant's scope tags, so no policy was changed. This needs the DeviceManagementRBAC.Read.All permission; reconnect to the same tenant with: $reconnectCommand. Details: $(Get-GraphErrorMessage -ErrorRecord $_)", $_.Exception),
             'ScopeTagReadFailed',
             [System.Management.Automation.ErrorCategory]::PermissionDenied,
             $null
