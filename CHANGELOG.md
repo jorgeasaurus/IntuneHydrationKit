@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Scope tag repair script**: `scripts/Repair-BaselineScopeTags.ps1` repairs kit-created Settings Catalog policies that reference a scope tag missing from the tenant, for tenants hydrated with 1.4.1 or earlier. Supports `-WhatIf`.
+
 ## [1.4.2] - 2026-12-03
 
 ### Fixed
