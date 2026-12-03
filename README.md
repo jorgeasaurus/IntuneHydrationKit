@@ -468,6 +468,21 @@ Install-Module Microsoft.Graph.Authentication -Force
 - Verify the object has the `"Imported by Intune Hydration Kit"` marker; many resource types also use the `[IHD]` name prefix, while mobile apps and WinGet apps append ` - [IHD]`
 - For CA policies, ensure the policy is in `disabled` state
 
+#### "Scope tag deleted" on CIS Edge policies
+
+Tenants hydrated with 1.4.1 or earlier have 80 `CISv3 - EDGE - L1` policies that reference a scope tag ID (`2`) from the template source tenant. Updating the module fixes new imports but skips policies that already exist. From a clone of this repository, repair them in place:
+
+```powershell
+# Preview, then apply
+./scripts/Repair-BaselineScopeTags.ps1 -WhatIf
+./scripts/Repair-BaselineScopeTags.ps1
+```
+
+- Only kit-created Settings Catalog policies are touched, and only `roleScopeTagIds` changes; settings and assignments are preserved
+- Scope tag IDs missing from the tenant are removed; policies left with none fall back to the Default scope tag (`0`)
+- If your tenant has its own scope tag with ID `2`, the script cannot tell it apart from a deliberate tag; add `-StaleScopeTagId 2` to remove it from kit-created policies
+- Requires `DeviceManagementConfiguration.ReadWrite.All` and `DeviceManagementRBAC.Read.All`
+
 ## Project Structure
 
 ```plaintext
