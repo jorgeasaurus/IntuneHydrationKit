@@ -18,15 +18,36 @@ Describe 'Repair-BaselineScopeTags' {
             }
         }
 
-        It 'Should reconnect when a required scope is missing' {
-            Mock Get-MgContext { [PSCustomObject]@{ Scopes = @('DeviceManagementConfiguration.ReadWrite.All') } }
+        It 'Should reconnect to the same tenant and cloud when a required scope is missing' {
+            Mock Get-MgContext {
+                [PSCustomObject]@{
+                    Scopes      = @('DeviceManagementConfiguration.ReadWrite.All')
+                    TenantId    = '11111111-1111-1111-1111-111111111111'
+                    Environment = 'USGov'
+                }
+            }
             Mock Disconnect-MgGraph {}
             Mock Connect-MgGraph {}
 
             Connect-ScopeTagRepairGraph
 
             Should -Invoke Disconnect-MgGraph -Exactly 1
-            Should -Invoke Connect-MgGraph -Exactly 1
+            Should -Invoke Connect-MgGraph -Exactly 1 -ParameterFilter {
+                $TenantId -eq '11111111-1111-1111-1111-111111111111' -and
+                $Environment -eq 'USGov' -and
+                $Scopes -contains 'DeviceManagementRBAC.Read.All' -and $NoWelcome
+            }
+        }
+
+        It 'Should stop without reconnecting when the session has no tenant to reconnect to' {
+            Mock Get-MgContext { [PSCustomObject]@{ Scopes = @('DeviceManagementConfiguration.ReadWrite.All'); TenantId = $null } }
+            Mock Disconnect-MgGraph {}
+            Mock Connect-MgGraph {}
+
+            { Connect-ScopeTagRepairGraph } | Should -Throw '*missing scopes*'
+
+            Should -Invoke Disconnect-MgGraph -Exactly 0
+            Should -Invoke Connect-MgGraph -Exactly 0
         }
 
         It 'Should reuse a context that already has the required scopes' {

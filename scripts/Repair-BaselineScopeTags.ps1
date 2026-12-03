@@ -70,10 +70,27 @@ function Connect-ScopeTagRepairGraph {
     }
 
     $missingScopes = @($RequiredScope | Where-Object { $context.Scopes -notcontains $_ })
-    if ($missingScopes.Count -gt 0) {
-        Disconnect-MgGraph | Out-Null
-        Connect-MgGraph -Scopes $RequiredScope -NoWelcome | Out-Null
+    if ($missingScopes.Count -eq 0) {
+        return
     }
+
+    # Reconnect to the same tenant and cloud. A bare reconnect signs a guest administrator into
+    # their home tenant, and this script would then write to the wrong tenant.
+    if ([string]::IsNullOrWhiteSpace($context.TenantId)) {
+        throw "The current Graph session is missing scopes ($($missingScopes -join ', ')) and has no tenant ID to reconnect to. Run Connect-MgGraph -TenantId <tenant> -Scopes $($RequiredScope -join ', ') and retry."
+    }
+
+    $connectParams = @{
+        Scopes    = $RequiredScope
+        TenantId  = [string]$context.TenantId
+        NoWelcome = $true
+    }
+    if (-not [string]::IsNullOrWhiteSpace($context.Environment)) {
+        $connectParams.Environment = [string]$context.Environment
+    }
+
+    Disconnect-MgGraph | Out-Null
+    Connect-MgGraph @connectParams | Out-Null
 }
 
 function Get-TenantScopeTagId {
@@ -122,6 +139,7 @@ function Test-ScopeTagRepairManagedPolicy {
 
 function Get-ScopeTagRepairCandidate {
     [CmdletBinding()]
+    [OutputType([object[]])]
     param(
         [Parameter()]
         [string[]]$PolicyId,
@@ -239,6 +257,7 @@ function Repair-ConfigurationPolicyScopeTag {
 
 function Invoke-BaselineScopeTagRepair {
     [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([object[]])]
     param(
         [Parameter()]
         [string[]]$PolicyId,
