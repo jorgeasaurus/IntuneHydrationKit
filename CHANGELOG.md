@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **CIS Edge L1 scope tags**: The 80 `CISv3 - EDGE - L1` templates referenced a source-tenant scope tag (`2`), so imported policies showed "Scope tag deleted". They now use the built-in Default scope tag (`0`).
+- **Baseline imports**: `Import-CISBaseline` and `Import-IntuneBaseline` no longer carry template `roleScopeTagIds` into the destination tenant; imported policies are always created with the Default scope tag.
+
 ## [1.4.1] - 2026-11-09
 
 - Carry the upstream warning on the Windows script file association policy: deploying it breaks Intune PowerShell scripts that run in the user context.
