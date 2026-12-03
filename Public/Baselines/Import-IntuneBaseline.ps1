@@ -413,6 +413,9 @@ function Import-IntuneBaseline {
                         'assignments', 'settingDefinitions', 'isAssigned'
                     )
 
+                    # Scope tag IDs are tenant-specific; never carry a template's IDs into the destination tenant
+                    Reset-BaselineScopeTag -InputObject $importBody
+
                     # Add hydration kit tag to description
                     $importBody.description = New-HydrationDescription -ExistingText $importBody.description
 
@@ -601,6 +604,9 @@ function Import-IntuneBaseline {
                     'deviceManagementApplicabilityRuleDeviceMode',
                     'creationSource', 'settingCount', 'priorityMetaData'
                 )
+
+                # Scope tag IDs are tenant-specific; never carry a template's IDs into the destination tenant
+                Reset-BaselineScopeTag -InputObject $importBody
 
                 # Add hydration kit tag to description
                 $importBody.description = New-HydrationDescription -ExistingText $importBody.description

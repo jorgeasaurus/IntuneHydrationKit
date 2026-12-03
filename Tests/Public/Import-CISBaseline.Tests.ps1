@@ -615,6 +615,56 @@ Describe 'Import-CISBaseline' {
         }
     }
 
+    Context 'Scope tag normalization' {
+        BeforeAll {
+            $baseDir = Join-Path 'TestDrive:' 'CISScopeTags'
+            $catDir = Join-Path $baseDir '4.0 - CIS Benchmarks'
+            New-Item -Path $catDir -ItemType Directory -Force | Out-Null
+            Set-Content -Path (Join-Path $catDir 'ScopeTagCatalogPolicy.json') -Value (@{
+                    '@odata.type'   = '#microsoft.graph.deviceManagementConfigurationPolicy'
+                    name            = 'Scope tag catalog policy'
+                    description     = ''
+                    platforms       = 'windows10'
+                    technologies    = 'mdm'
+                    roleScopeTagIds = @('2')
+                    settings        = @()
+                } | ConvertTo-Json -Depth 10)
+            Set-Content -Path (Join-Path $catDir 'ScopeTagCompliancePolicy.json') -Value (@{
+                    '@odata.type'   = '#microsoft.graph.windows10CompliancePolicy'
+                    displayName     = 'Scope tag compliance policy'
+                    description     = ''
+                    roleScopeTagIds = @('2', '7')
+                } | ConvertTo-Json -Depth 10)
+
+            InModuleScope IntuneHydrationKit {
+                $script:HydrationState = @{ TenantId = '00000000-0000-0000-0000-000000000001'; Connected = $true }
+                $script:ImportPrefix = '[IHD] '
+            }
+
+            Mock Get-GraphPagedResults { return @() } -ModuleName IntuneHydrationKit
+        }
+
+        It 'Should replace template scope tag IDs with the Default scope tag for every policy type' {
+            Mock Invoke-GraphBatchOperation {
+                param($Items)
+                foreach ($item in $Items) {
+                    [PSCustomObject]@{ Name = $item.Name; Type = 'CISBaselinePolicy'; Action = 'Created'; Status = 'Success' }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            Import-CISBaseline -BaselinePath (Join-Path 'TestDrive:' 'CISScopeTags') -TenantId '00000000-0000-0000-0000-000000000001' | Out-Null
+
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 1 -Exactly -ParameterFilter {
+                $scopeTags = @($Items | ForEach-Object {
+                        , @(($_.BodyJson | ConvertFrom-Json -Depth 100).roleScopeTagIds)
+                    })
+                $Items.Count -eq 2 -and
+                @($Items.Url | Sort-Object -Unique).Count -eq 2 -and
+                @($scopeTags | Where-Object { $_.Count -ne 1 -or [string]$_[0] -ne '0' }).Count -eq 0
+            }
+        }
+    }
+
     Context 'Secret setting normalization' {
         BeforeAll {
             $baseDir = Join-Path 'TestDrive:' 'CISSecretSettings'

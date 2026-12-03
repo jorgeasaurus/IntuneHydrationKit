@@ -33,6 +33,21 @@ Describe 'Bundled template contracts' {
         }
     }
 
+    It 'Should not bundle OpenIntune or CIS templates with tenant-specific scope tag IDs' {
+        $offenders = foreach ($templateFile in (@($script:OpenIntuneTemplates) + @($script:CisTemplates))) {
+            $template = Get-Content -Path $templateFile.FullName -Raw | ConvertFrom-Json -Depth 100
+            if ($template -isnot [PSCustomObject] -or -not $template.PSObject.Properties['roleScopeTagIds']) {
+                continue
+            }
+
+            if (@($template.roleScopeTagIds | Where-Object { [string]$_ -ne '0' }).Count -gt 0) {
+                $templateFile.FullName
+            }
+        }
+
+        @($offenders) | Should -BeNullOrEmpty
+    }
+
     It 'Should keep manifest release notes scoped to release notes only' {
         $manifest = Import-PowerShellDataFile -Path (Join-Path $modulePath 'IntuneHydrationKit.psd1')
         $releaseNotes = [string]$manifest.PrivateData.PSData.ReleaseNotes
