@@ -61,6 +61,7 @@ nav:
       - Import Commands:
           - Import-IntuneBaseline: platyps/Import-IntuneBaseline.md
           - Import-CISBaseline: platyps/Import-CISBaseline.md
+          - Repair-IntuneBaselineScopeTag: platyps/Repair-IntuneBaselineScopeTag.md
           - Import-IntuneCompliancePolicy: platyps/Import-IntuneCompliancePolicy.md
           - Import-IntuneDeviceFilter: platyps/Import-IntuneDeviceFilter.md
           - Import-IntuneAppProtectionPolicy: platyps/Import-IntuneAppProtectionPolicy.md

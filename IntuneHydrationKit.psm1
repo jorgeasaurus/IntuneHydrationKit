@@ -94,6 +94,7 @@ $publicFunctions = @(
     'New-HydrationResult',
     'New-IntuneDynamicGroup',
     'New-IntuneStaticGroup',
+    'Repair-IntuneBaselineScopeTag',
     'Test-HydrationKitObject',
     'Test-IntunePrerequisites',
     'Write-HydrationLog'

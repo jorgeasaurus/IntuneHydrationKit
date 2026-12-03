@@ -2,7 +2,7 @@
     # Module manifest for IntuneHydrationKit
 
     # Version number of this module
-    ModuleVersion     = '1.4.2'
+    ModuleVersion     = '1.4.3'
 
     # ID used to uniquely identify this module
     GUID              = 'f755f41b-d5fc-48db-8b11-62b7ed71b1cd'
@@ -53,6 +53,7 @@
         'New-HydrationResult',
         'New-IntuneDynamicGroup',
         'New-IntuneStaticGroup',
+        'Repair-IntuneBaselineScopeTag',
         'Test-HydrationKitObject',
         'Test-IntunePrerequisites',
         'Write-HydrationLog'
@@ -85,11 +86,10 @@
             # Release notes for this module
             ReleaseNotes = @'
 
-## v1.4.2
+## v1.4.3
 
-- Fix "Scope tag deleted" on the 80 CISv3 Edge L1 policies: the bundled templates referenced a source-tenant scope tag (2) and now use the built-in Default scope tag (0).
-- Import-CISBaseline and Import-IntuneBaseline no longer carry template roleScopeTagIds into the destination tenant; imported policies are always created with the Default scope tag.
-- The execution summary no longer prints empty options and imports tables when no console is attached.
+- Add Repair-IntuneBaselineScopeTag to repair tenants hydrated with 1.4.1 or earlier, where the 80 CISv3 Edge L1 policies show "Scope tag deleted". It resets missing scope tag IDs on kit-created Settings Catalog policies to the Default scope tag, changes nothing else, and supports -WhatIf.
+- Requires the DeviceManagementRBAC.Read.All permission: Connect-IntuneHydration -Interactive -Scopes 'DeviceManagementConfiguration.ReadWrite.All', 'DeviceManagementRBAC.Read.All'
 
 '@
         }
