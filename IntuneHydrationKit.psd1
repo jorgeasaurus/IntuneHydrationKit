@@ -2,7 +2,7 @@
     # Module manifest for IntuneHydrationKit
 
     # Version number of this module
-    ModuleVersion     = '1.4.1'
+    ModuleVersion     = '1.4.2'
 
     # ID used to uniquely identify this module
     GUID              = 'f755f41b-d5fc-48db-8b11-62b7ed71b1cd'
@@ -85,12 +85,11 @@
             # Release notes for this module
             ReleaseNotes = @'
 
-## v1.4.1
+## v1.4.2
 
-- Refresh bundled OpenIntuneBaseline to Windows v4.0.1 (Administrator Protection v4.0.1, Config Refresh update) and BYOD v2.0 (Android/iOS App Protection - U - BYOD L2+ - v2.0, replacing the previous BYOD app protection templates).
-- Carry the upstream warning on the Windows script file association policy: deploying it breaks Intune PowerShell scripts that run in the user context.
-- Bundle the OpenIntuneBaseline releases.json catalog.
-- Keep Pester tests compatible with Pester 6.
+- Fix "Scope tag deleted" on the 80 CISv3 Edge L1 policies: the bundled templates referenced a source-tenant scope tag (2) and now use the built-in Default scope tag (0).
+- Import-CISBaseline and Import-IntuneBaseline no longer carry template roleScopeTagIds into the destination tenant; imported policies are always created with the Default scope tag.
+- The execution summary no longer prints empty options and imports tables when no console is attached.
 
 '@
         }
