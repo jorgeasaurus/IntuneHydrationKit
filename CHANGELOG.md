@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-03
+
 ### Fixed
 
 - **CIS Edge L1 scope tags**: The 80 `CISv3 - EDGE - L1` templates referenced a source-tenant scope tag (`2`), so imported policies showed "Scope tag deleted". They now use the built-in Default scope tag (`0`).
