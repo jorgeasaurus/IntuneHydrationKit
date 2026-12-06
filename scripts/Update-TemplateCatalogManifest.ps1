@@ -58,7 +58,12 @@ function Get-NormalizedFileHash {
         $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($text.Replace("`r`n", "`n"))
     }
 
-    return [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        return [System.BitConverter]::ToString($sha256.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant()
+    } finally {
+        $sha256.Dispose()
+    }
 }
 
 function ConvertTo-JsonString {
@@ -109,7 +114,7 @@ $totalFiles = 0
 for ($categoryIndex = 0; $categoryIndex -lt $categoryNames.Count; $categoryIndex++) {
     $categoryName = $categoryNames[$categoryIndex]
     $categoryPath = Join-Path -Path $templatesPath -ChildPath $categoryName
-    $hashByPath = @{}
+    $hashByPath = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
 
     foreach ($file in Get-ChildItem -Path $categoryPath -File -Recurse) {
         $relativePath = [System.IO.Path]::GetRelativePath($categoryPath, $file.FullName).Replace('\', '/')

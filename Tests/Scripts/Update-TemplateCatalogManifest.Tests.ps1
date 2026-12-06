@@ -86,6 +86,15 @@ Describe 'Update-TemplateCatalogManifest' {
         (Invoke-CatalogScript -Root $root -CheckOnly).ExitCode | Should -Be 1
     }
 
+    It 'Should list files whose paths differ only by case as separate entries' -Skip:(-not $IsLinux) {
+        $root = New-CatalogFixture -Name 'Case'
+        Set-Content -Path (Join-Path $root 'Templates/Compliance/policy.json') -Value '{}'
+        (Invoke-CatalogScript -Root $root).ExitCode | Should -Be 0
+
+        $manifest = Get-Content -Path (Join-Path $root 'Templates/catalog.manifest.json') -Raw | ConvertFrom-Json -AsHashtable
+        $manifest.categories.Compliance.count | Should -Be 2
+    }
+
     It 'Should give the same hash for UTF-16 and CRLF copies of a template' {
         $root = New-CatalogFixture -Name 'Encoding'
         (Invoke-CatalogScript -Root $root).ExitCode | Should -Be 0
