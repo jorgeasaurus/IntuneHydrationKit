@@ -101,3 +101,21 @@ gh run watch
 # View run details
 gh run view <run-id>
 ```
+
+## Web App Template Sync (`notify-webapp.yml`)
+
+The web app ([IntuneHydrationKit-WebApp](https://github.com/jorgeasaurus/IntuneHydrationKit-WebApp)) copies `Templates/` from this repository at a pinned commit. A push to `main` that changes `Templates/**` runs `notify-webapp.yml`, which sends a `repository_dispatch` event of type `module-templates-changed` to the web app. The web app workflow `sync-templates.yml` then opens a pull request that moves its pin to the new commit.
+
+The default `GITHUB_TOKEN` cannot send an event to a different repository, so the workflow needs one secret:
+
+| Secret | Where | Value |
+|--------|-------|-------|
+| `WEBAPP_DISPATCH_TOKEN` | This repository: Settings > Secrets and variables > Actions > New repository secret | A fine-grained personal access token. Resource owner: `jorgeasaurus`. Repository access: only `IntuneHydrationKit-WebApp`. Repository permissions: **Contents: Read and write** (GitHub requires this permission for `repository_dispatch`). No other permission. |
+
+Without the secret, the workflow shows a warning and stops with a success status. The web app also runs the sync each week, so a template change is found in a maximum of seven days.
+
+To send the event manually:
+
+```bash
+gh workflow run notify-webapp.yml
+```
