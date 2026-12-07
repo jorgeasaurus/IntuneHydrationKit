@@ -11,8 +11,11 @@
 $script:ModuleRoot = $PSScriptRoot
 $script:TemplatesPath = Join-Path -Path $script:ModuleRoot -ChildPath 'Templates'
 $script:HydrationState = @{
-    Connected = $false
-    TenantId  = $null
+    Connected          = $false
+    TenantId           = $null
+    AccessToken        = $false
+    AccessTokenAppOnly = $false
+    AccessTokenScopes  = @()
 }
 
 # Module-level state for logging

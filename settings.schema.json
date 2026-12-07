@@ -28,8 +28,8 @@
             "properties": {
                 "mode": {
                     "type": "string",
-                    "enum": ["interactive", "clientSecret"],
-                    "description": "Authentication mode: interactive (browser) or clientSecret (service principal)"
+                    "enum": ["interactive", "clientSecret", "accessToken"],
+                    "description": "Authentication mode: interactive (browser), clientSecret (service principal) or accessToken (token passed with -AccessToken, never stored in this file)"
                 },
                 "clientId": {
                     "type": ["string", "null"],

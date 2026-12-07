@@ -9,7 +9,7 @@ function New-HydrationExecutionSetting {
         [string]$TenantName,
 
         [Parameter(Mandatory)]
-        [ValidateSet('interactive', 'clientSecret')]
+        [ValidateSet('interactive', 'clientSecret', 'accessToken')]
         [string]$AuthenticationMode,
 
         [Parameter()]
