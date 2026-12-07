@@ -127,8 +127,16 @@ Task Test {
     Write-Build Green "All $($testResult.PassedCount) tests passed"
 }
 
+# Synopsis: Fail when Templates/catalog.manifest.json does not match Templates/
+Task CatalogManifest {
+    & pwsh -NoLogo -NoProfile -File (Join-Path -Path $SourcePath -ChildPath 'scripts/Update-TemplateCatalogManifest.ps1') -CheckOnly
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Templates/catalog.manifest.json is stale. Run scripts/Update-TemplateCatalogManifest.ps1 and commit the result.'
+    }
+}
+
 # Synopsis: Build the module for distribution
-Task Build Clean, {
+Task Build Clean, CatalogManifest, {
     Write-Build White "Building module to: $ModuleBuildPath"
 
     # Create build directory

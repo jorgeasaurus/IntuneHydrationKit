@@ -40,6 +40,9 @@ Uses Microsoft Graph API via `Invoke-MgGraphRequest` (only `Microsoft.Graph.Auth
 
 # Clean build artifacts
 ./build.ps1 -Task Clean
+
+# Regenerate Templates/catalog.manifest.json after changing Templates/ or the module version
+./scripts/Update-TemplateCatalogManifest.ps1
 ```
 
 ### Direct Commands

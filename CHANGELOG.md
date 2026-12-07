@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Template catalog manifest**: `Templates/catalog.manifest.json` lists the module version, import keys, Graph scopes, and a content hash for every bundled template, so the web app can verify its copy. After changing `Templates/` or the module version, run `scripts/Update-TemplateCatalogManifest.ps1`; the `Build` task and the tests fail when the manifest is stale.
+
 ## [1.4.3] - 2026-12-03
 
 ### Added
