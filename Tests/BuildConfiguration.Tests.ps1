@@ -24,6 +24,16 @@ Describe 'Build configuration' {
         $workflow | Should -Match '\./build\.ps1 -NoBuild'
     }
 
+    It 'Should notify the web app when Templates/ changes on main' {
+        $workflow = Get-Content -Path (Join-Path $script:RepoRoot '.github/workflows/notify-webapp.yml') -Raw
+
+        $workflow | Should -Match "branches: \[main\]"
+        $workflow | Should -Match "- 'Templates/\*\*'"
+        # The web app workflow sync-templates.yml listens for this event type.
+        $workflow | Should -Match 'module-templates-changed'
+        $workflow | Should -Match 'jorgeasaurus/IntuneHydrationKit-WebApp'
+    }
+
     It 'Should keep public function exports in sync' {
         $syncScript = Join-Path $script:RepoRoot 'scripts/Sync-PublicFunctionExports.ps1'
 

@@ -1,0 +1,40 @@
+name: Notify Web App of Template Changes
+
+# The IntuneHydrationKit web app copies Templates/ from this repository. When the
+# templates change on main, ask the web app to open its template sync pull request.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Templates/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch:
+    name: Send module-templates-changed
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch to IntuneHydrationKit-WebApp
+        shell: bash
+        env:
+          WEBAPP_DISPATCH_TOKEN: ${{ secrets.WEBAPP_DISPATCH_TOKEN }}
+          WEBAPP_REPOSITORY: jorgeasaurus/IntuneHydrationKit-WebApp
+        run: |
+          set -euo pipefail
+
+          if [ -z "${WEBAPP_DISPATCH_TOKEN:-}" ]; then
+            echo "::warning title=Web app not notified::The WEBAPP_DISPATCH_TOKEN secret is not set, so $WEBAPP_REPOSITORY was not told about this template change. Its weekly sync will find the change. To notify it immediately, add the secret as described in .github/workflows/WORKFLOW-TRIGGERS.md."
+            exit 0
+          fi
+
+          curl --fail-with-body -sS -X POST \
+            -H "Authorization: Bearer $WEBAPP_DISPATCH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/$WEBAPP_REPOSITORY/dispatches" \
+            -d "{\"event_type\":\"module-templates-changed\",\"client_payload\":{\"sha\":\"$GITHUB_SHA\"}}"
+
+          echo "Sent module-templates-changed for $GITHUB_SHA to $WEBAPP_REPOSITORY."
