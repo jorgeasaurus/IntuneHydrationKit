@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/jorgeasaurus/IntuneHydrationKit/actions/workflows/ci.yml"><img src="https://github.com/jorgeasaurus/IntuneHydrationKit/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/jorgeasaurus/IntuneHydrationKit/actions/workflows/tenant-smoke.yml"><img src="https://github.com/jorgeasaurus/IntuneHydrationKit/actions/workflows/tenant-smoke.yml/badge.svg" alt="Weekly tenant smoke test"></a>
   <a href="https://www.powershellgallery.com/packages/IntuneHydrationKit"><img src="https://img.shields.io/powershellgallery/v/IntuneHydrationKit?label=PSGallery&color=blue" alt="PowerShell Gallery Version"></a>
   <a href="https://www.powershellgallery.com/packages/IntuneHydrationKit"><img src="https://img.shields.io/powershellgallery/dt/IntuneHydrationKit?label=Downloads&color=green" alt="PowerShell Gallery Downloads"></a>
   <a href="https://github.com/jorgeasaurus/IntuneHydrationKit/blob/main/LICENSE"><img src="https://img.shields.io/github/license/jorgeasaurus/IntuneHydrationKit" alt="License"></a>
@@ -503,6 +504,14 @@ Repair-IntuneBaselineScopeTag
 ├── docs/                          # MkDocs and PlatyPS reference docs
 └── scripts/                       # Maintenance and assignment helpers
 ```
+
+---
+
+## Weekly Tenant Smoke Test
+
+Every Monday at 11:23 UTC, `.github/workflows/tenant-smoke.yml` creates and deletes every template of this module and of the [web app](https://github.com/jorgeasaurus/IntuneHydrationKit-WebApp) in a dedicated dev tenant. It signs in with a GitHub OIDC federated credential, so no secret is stored. Each tool uses its own prefix (`[smoke-ps] `, `[smoke-web] `) with strict matching, so the run never sees, changes or deletes an object it did not create. A sweep and an inventory compare after every slice prove that no smoke object is left and no other object changed.
+
+Outcomes are checked against `smoke/expected-outcomes.json`, and the two tools are compared per template. A red run opens or updates the issue "Weekly tenant smoke test failing"; a green run closes it. The design and the result format are in [`smoke/README.md`](smoke/README.md).
 
 ---
 

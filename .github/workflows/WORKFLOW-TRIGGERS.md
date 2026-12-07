@@ -119,3 +119,25 @@ To send the event manually:
 ```bash
 gh workflow run notify-webapp.yml
 ```
+
+## Tenant Smoke Test (`tenant-smoke.yml`)
+
+Creates and deletes the templates of the module and the web app in the dev tenant, then checks that nothing else changed. Details in `smoke/README.md`.
+
+- **Schedule:** Mondays 11:23 UTC (`23 11 * * 1`), which is 03:23 in Los Angeles in winter (PST) and 04:23 in summer (PDT). A scheduled run is always `live`, both tools, slices `core,apps,cis`, web app ref `dev`.
+- **Manual run:**
+
+```bash
+gh workflow run tenant-smoke.yml -f mode=dry-run -f tools=both -f slices=core
+```
+
+| Input | Values | Default |
+|---|---|---|
+| `mode` | `offline` (fake Graph, no credential), `inventory` (read only), `dry-run` (both tools in preview), `live` | `dry-run` |
+| `tools` | `both`, `module`, `webapp` | `both` |
+| `slices` | comma list of `core`, `apps`, `cis` | `core` |
+| `categories` | module import keys for a small run, for example `deviceFilters` (module only) | empty |
+| `webapp_ref` | `dev`, `main` | `dev` |
+| `keep_objects` | keep the created objects for debugging; the next live run removes them | `false` |
+
+Tenant modes need the `dev-tenant-smoke` environment (deployment branch `main`, variables `SMOKE_TENANT_ID` and `SMOKE_CLIENT_ID`) and the federated credential on the smoke app registration. Delete the federated credential to switch the test off.

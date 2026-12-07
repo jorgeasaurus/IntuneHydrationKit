@@ -99,7 +99,7 @@ Describe 'Get-SmokeClassification in the delete phases' {
                 schema = 'smoke-results.v1'; tool = 'webapp'; toolVersion = '2.6.106'; toolSha = $null; catalogSha = $null
                 slice = 'core'; phase = $Phase; mode = 'live'; prefix = '[smoke-web] '; aborted = $false; abortMessage = $null
                 items = @([ordered]@{
-                        category = 'conditionalAccess'; templatePath = $null; name = 'Require password change for high-risk users'; rawName = $null; objectType = $null
+                        category = 'conditionalAccess'; templatePath = $null; name = 'Block legacy authentication'; rawName = $null; objectType = $null
                         outcome = $Outcome; graphStatus = $null; graphCode = $null; subCode = $null; message = $Message; id = $null
                     })
             }
@@ -442,16 +442,12 @@ Describe 'The module offline mode end to end' {
         }
     }
 
-    It 'Classifies every module success as ok and finds only gated skips that have no expected-outcomes entry yet' {
+    It 'Classifies every module success as ok and every gated skip as expected, with no finding' {
         $module = @($script:Classification.items | Where-Object tool -EQ 'module')
-        $findings = @($module | Where-Object finding)
 
         @($module | Where-Object { $_.outcome -in 'created', 'deleted', 'would-delete' -and $_.verdict -ne 'ok' }) | Should -HaveCount 0
-        foreach ($record in $findings) {
-            $record.verdict | Should -Be 'regression' -Because $record.name
-            $record.outcome | Should -Be 'skipped-gated' -Because $record.name
-            $record.message | Should -Match 'Premium P2|private preview' -Because $record.name
-        }
+        @($module | Where-Object outcome -EQ 'skipped-gated' | Where-Object verdict -NE 'expected') | Should -HaveCount 0
+        @($module | Where-Object finding) | Should -HaveCount 0
     }
 
     It 'Classifies the macOS DEP delete skip as expected in both delete phases' {
@@ -478,7 +474,7 @@ Describe 'The module offline mode end to end' {
     It 'Writes a red summary with the parity table and the inventory verdict' {
         $script:Verdict.red | Should -BeTrue
         $script:Verdict.fingerprint | Should -Match '^[0-9a-f]{64}$'
-        $script:Summary | Should -Match '\| module \| core \| \d+ \| 2 \| 2 \| \d+ \| 0 \| \d+ \| 0 \|'
+        $script:Summary | Should -Match '\| module \| core \| \d+ \| 2 \| \d+ \| 0 \| 0 \| \d+ \| 0 \|'
         $script:Summary | Should -Match '### core create'
         $script:Summary | Should -Match 'parity-regression'
         $script:Summary | Should -Match 'no pre-existing object changed'
