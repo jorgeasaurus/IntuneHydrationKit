@@ -49,7 +49,8 @@
     The module puts some Graph responses there, for example the localized messages that
     Import-IntuneNotificationTemplate creates.
 
-    A missing report gives a file with aborted = true, the abort message and no items. The script
+    A missing report gives a file with aborted = true, the abort message and no items. -AbortMessage marks
+    the file aborted too, and keeps the items of a report that exists. The script
     throws when the prefix is not a smoke prefix, when the report is not JSON, and when a result
     has no ImportKey, no name or an Action it does not know.
 .PARAMETER ReportPath
@@ -67,7 +68,7 @@
 .PARAMETER OutFile
     Path of the smoke-results.v1 file.
 .PARAMETER AbortMessage
-    abortMessage of the file written when the report is missing. Not used when the report exists.
+    Marks the file aborted with this message, for a run that threw. The items of an existing report are kept.
 .EXAMPLE
     ./scripts/smoke/ConvertTo-SmokeResult.ps1 -ReportPath smoke-out/module/core/create/Hydration-Summary.json -Slice core -Phase create -Mode live -Prefix '[smoke-ps] ' -ToolSha $env:GITHUB_SHA -OutFile smoke-out/module.core.create.json
 #>
@@ -193,7 +194,7 @@ Write-SmokeJson -Path $OutFile -InputObject ([ordered]@{
         phase        = $Phase.ToLowerInvariant()
         mode         = $Mode.ToLowerInvariant()
         prefix       = $Prefix
-        aborted      = -not $reportExists
-        abortMessage = if ($reportExists) { $null } elseif ($AbortMessage) { $AbortMessage } else { "The module wrote no report at '$ReportPath'." }
+        aborted      = -not $reportExists -or [bool]$AbortMessage
+        abortMessage = if ($AbortMessage) { $AbortMessage } elseif (-not $reportExists) { "The module wrote no report at '$ReportPath'." } else { $null }
         items        = $items.ToArray()
     })

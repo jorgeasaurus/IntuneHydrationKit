@@ -54,6 +54,9 @@ function Test-SmokeName {
         Tests whether a name is smoke-named: it starts with '<tag> ' or ends with ' - <tag>', ignoring case.
     .PARAMETER Tag
         The smoke tag or the prefix it comes from.
+    .PARAMETER CaseSensitive
+        Compare the tag with its case. The sweeper, the inventory compare and the delete plan check use it,
+        so '[SMOKE-PS] X' is never treated as the run's own object.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -65,12 +68,15 @@ function Test-SmokeName {
 
         [Parameter(Mandatory)]
         [AllowEmptyString()]
-        [string]$Tag
+        [string]$Tag,
+
+        [Parameter()]
+        [switch]$CaseSensitive
     )
 
     $smokeTag = Get-SmokeTag -Prefix $Tag
-    $ignoreCase = [System.StringComparison]::OrdinalIgnoreCase
-    return $Name.StartsWith("$smokeTag ", $ignoreCase) -or $Name.EndsWith(" - $smokeTag", $ignoreCase)
+    $comparison = if ($CaseSensitive) { [System.StringComparison]::Ordinal } else { [System.StringComparison]::OrdinalIgnoreCase }
+    return $Name.StartsWith("$smokeTag ", $comparison) -or $Name.EndsWith(" - $smokeTag", $comparison)
 }
 
 function Remove-SmokeTag {
@@ -329,6 +335,23 @@ function Test-SmokeExpectation {
     return $true
 }
 
+function Get-SmokeSliceImport {
+    <#
+    .SYNOPSIS
+        Returns the import keys each slice turns on in smoke/settings.<slice>.template.json: slice -> keys.
+    #>
+    [CmdletBinding()]
+    [OutputType([System.Collections.Specialized.OrderedDictionary])]
+    param()
+
+    $importsBySlice = [ordered]@{}
+    foreach ($slice in 'core', 'apps', 'cis') {
+        $imports = (Read-SmokeJson -Path (Join-Path -Path $PSScriptRoot -ChildPath "../../smoke/settings.$slice.template.json"))['imports']
+        $importsBySlice[$slice] = @($imports.Keys | Where-Object { $imports[$_] -eq $true })
+    }
+    return $importsBySlice
+}
+
 Export-ModuleMember -Function @(
     'Get-SmokeTag'
     'Test-SmokeName'
@@ -341,4 +364,5 @@ Export-ModuleMember -Function @(
     'Test-SmokeSuccessOutcome'
     'Find-SmokeEntry'
     'Test-SmokeExpectation'
+    'Get-SmokeSliceImport'
 )

@@ -11,7 +11,7 @@
 
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '../../IntuneHydrationKit.psd1') -Force
-    . (Join-Path $PSScriptRoot 'HostileTenant.ps1')
+    . (Join-Path $PSScriptRoot '../../scripts/smoke/SmokeFakeTenant.ps1')
 
     $script:RepoRoot = Join-Path $PSScriptRoot '../..'
     $script:SmokePrefix = '[smoke-ps] '

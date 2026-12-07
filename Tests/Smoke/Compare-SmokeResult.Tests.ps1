@@ -265,4 +265,32 @@ Describe 'Compare-SmokeResult' {
             $record.entryIssue | Should -BeNullOrEmpty
         }
     }
+
+    Context 'An item one tool reports in a delete phase' {
+        It 'Is a finding only when that tool <Case>' -ForEach @(
+            @{ Case = 'skipped it (not found)'; Outcome = 'skipped-other'; Message = 'Not found in tenant'; Finding = $false }
+            @{ Case = 'deleted it'; Outcome = 'deleted'; Message = $null; Finding = $true }
+            @{ Case = 'failed on it'; Outcome = 'failed'; Message = 'Delete failed'; Finding = $true }
+            @{ Case = 'was refused because the object is in use'; Outcome = 'skipped-inuse'; Message = 'Not deleted: in use'; Finding = $true }
+            @{ Case = 'skipped it for another reason'; Outcome = 'skipped-other'; Message = 'Not found in tenant: lookup failed'; Finding = $true }
+        ) {
+            $paths = @{}
+            foreach ($tool in 'module', 'webapp') {
+                $results = Read-SmokeJson -Path (Join-Path $script:Fixtures "parity-$tool-core-create.json")
+                $results.phase = 'delete'
+                $results.items = @(if ($tool -eq 'webapp') {
+                        [ordered]@{ category = 'conditionalAccess'; templatePath = 'ConditionalAccess/Lone policy.json'; name = 'Lone policy'; rawName = '[smoke-web] Lone policy'; objectType = $null; outcome = $Outcome; graphStatus = $null; graphCode = $null; subCode = $null; message = $Message; id = $null }
+                    })
+                $paths[$tool] = Join-Path $TestDrive "$tool-lone-delete.json"
+                Write-SmokeJson -InputObject $results -Path $paths[$tool]
+            }
+            $outFile = Join-Path $TestDrive 'lone-parity.json'
+
+            & $script:ScriptPath -ModuleResultsPath $paths.module -WebAppResultsPath $paths.webapp -ExpectedOutcomesPath (Join-Path $script:Fixtures 'expected-outcomes.json') -OutFile $outFile
+            $record = @((Read-SmokeJson -Path $outFile).items)[0]
+
+            $record.case | Should -Be 'only-in-webapp'
+            $record.finding | Should -Be $Finding
+        }
+    }
 }

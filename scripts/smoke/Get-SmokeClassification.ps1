@@ -12,6 +12,10 @@
     ok                  success, unless the entry for the tool expects a non-success
     ok                  would-create or would-delete, because a dry run cannot see the gate
     fixed               created, updated or deleted, but the entry for the tool expects a non-success (notice)
+    ok                  skipped-other 'Not found in tenant' or 'Already deleted' in a delete-plan or delete
+                        phase: nothing to delete, for example a template the create could not make. A
+                        delete that misses an object the create made leaves it for the sweeper, whose
+                        report makes that a finding.
     regression          non-success and no entry for the tool (finding)
     expected            non-success that matches the entry for the tool and phase
     regression-changed  non-success that does not match the entry for the tool (finding)
@@ -85,6 +89,9 @@ function Get-SmokeVerdict {
             return 'ok', $null
         }
         return 'fixed', "The entry expects $($expectation['outcome']), but the item succeeded. Remove or change the entry."
+    }
+    if ($Phase -ne 'create' -and $outcome -eq 'skipped-other' -and $Item['message'] -cmatch '^(Not found in tenant|Already deleted)$') {
+        return 'ok', 'Nothing to delete.'
     }
     if ($null -eq $expectation) {
         return 'regression', 'No expected-outcomes entry for this tool.'

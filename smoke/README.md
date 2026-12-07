@@ -1,23 +1,24 @@
 # Smoke test contract
 
-The weekly smoke test runs the module and the web app (`jorgeasaurus/IntuneHydrationKit-WebApp`) against a dev tenant and compares what each tool did. This folder holds the data both runs share. Nothing in it calls Graph, and the module build does not ship it.
+The weekly smoke test runs the module and the web app (`jorgeasaurus/IntuneHydrationKit-WebApp`) against a dev tenant and compares what each tool did. This folder holds the data both runs share. The module build does not ship it.
 
 | File | Content |
 |---|---|
 | `smoke-results.schema.json` | JSON Schema of `smoke-results.v1`, the results file both tools write |
 | `expected-outcomes.json` | Outcomes on the dev tenant that are known and are not a success, and differences between the tools that are known |
 | `expected-outcomes.schema.json` | JSON Schema of `expected-outcomes.json` |
+| `settings.core.template.json`, `settings.apps.template.json`, `settings.cis.template.json` | The module settings of each slice. `New-SmokeSettings.ps1` fills in the tenant, the phase and the report folder |
 
-The scripts that write and read these files are in `scripts/smoke/`. None of them calls Graph.
+The scripts that write and read these files are in `scripts/smoke/`. These four call no Graph:
 
 | Script | What it does |
 |---|---|
 | `SmokeCommon.psm1` | Naming rule, join key, sub code parser, JSON read and write |
-| `ConvertTo-SmokeResult.ps1` | Turns the module's `Hydration-Summary.json` into a `smoke-results.v1` file, or an aborted one when the report is missing. Its help lists how each `Action` and `Skipped` status becomes an outcome |
+| `ConvertTo-SmokeResult.ps1` | Turns the module's `Hydration-Summary.json` into a `smoke-results.v1` file, or an aborted one when the report is missing or the run threw. Its help lists how each `Action` and `Skipped` status becomes an outcome |
 | `Get-SmokeClassification.ps1` | Gives every result item a verdict and writes `classification.json` |
 | `Compare-SmokeResult.ps1` | Compares the module and web app results of one slice and phase and writes `parity.json` |
 
-The scripts throw when an input cannot be read. Findings never make the classifier or the compare fail. The caller reads `findings` from the output.
+They throw when an input cannot be read. Findings never make the classifier or the compare fail. The caller reads `findings` from the output. The scripts of the workflow are in [The tenant-smoke workflow](#the-tenant-smoke-workflow).
 
 ## Naming rule
 
@@ -27,6 +28,8 @@ A run has one prefix, for example `[smoke-ps] `. Its tag is the prefix trimmed, 
 |---|---|---|
 | Module | `[smoke-ps] ` | `[smoke-ps]` |
 | Web app | `[smoke-web] ` | `[smoke-web]` |
+
+The sweeper, the inventory compare and the delete plan check compare the tag with its case (`Test-SmokeName -CaseSensitive`), so `[SMOKE-PS] X` is never treated as the run's own object.
 
 `Get-SmokeTag`, `Test-SmokeName` and `Remove-SmokeTag` implement the rule. They throw for any tag that is not `[smoke-<name>]`, so a smoke script cannot match `[IHD]` objects.
 
@@ -85,6 +88,7 @@ The join key is `category` + `templatePath` + `name`, ignoring case, with runs o
 | A success | none, or it expects a success | `ok` | no |
 | `would-create` or `would-delete` | expects a non-success | `ok`, because a dry run cannot see the gate | no |
 | `created`, `updated` or `deleted` | expects a non-success | `fixed`. Remove or change the entry. | no |
+| `skipped-other` with the message `Not found in tenant` or `Already deleted` in a `delete-plan` or `delete` phase | none | `ok`: nothing to delete, for example a template the create could not make. A delete that misses an object leaves it to the sweeper, whose report makes that a finding | no |
 | A non-success | none | `regression` | yes |
 | A non-success that matches the entry | present | `expected` | no |
 | A non-success that does not match the entry | present | `regression-changed` | yes |
@@ -148,3 +152,57 @@ Add an entry only for an outcome you understand, such as a licence gate, a previ
 4. Run `Invoke-Pester -Path ./Tests/Smoke`. The tests check the keys, the outcome names, that each `templatePath` exists in `Templates/catalog.manifest.json`, that each `messagePattern` compiles and that no two entries name the same object.
 
 When `fixed` appears, the gate is gone or the bug is fixed. Remove the entry or change its `outcome`.
+
+## The tenant-smoke workflow
+
+`.github/workflows/tenant-smoke.yml` runs both tools against the dev tenant, one after the other. It has only a manual trigger for now. Its steps are thin: each calls a script in `scripts/smoke/`, and `Tests/Smoke/` covers each script with a mocked Graph.
+
+### Modes and inputs
+
+| Input | Values |
+|---|---|
+| `mode` | `offline`: both tools against an in-process fake Graph, no credential and no environment. `inventory`: guard, inventory and a sweep preview, GET requests only. `dry-run`: both tools in preview, GET requests only. `live`: create, delete-plan check, delete. |
+| `tools` | `both`, `module`, `webapp` |
+| `slices` | Comma list of `core`, `apps`, `cis` |
+| `categories` | Optional module import keys for a small run. Needs `tools: module`: the web app runner has no category filter. |
+| `webapp_ref` | `dev` or `main` |
+| `keep_objects` | `live` only. Skips the tool delete and the sweeps of the tool jobs and the final sweep, and lists the objects in the issue `Smoke objects left in the dev tenant`. The next live run's preflight sweep removes them. |
+
+`Resolve-SmokeConfig.ps1` checks the inputs. A scheduled run (added later) maps to `live`, `both`, all slices, `webapp_ref` `dev`.
+
+### Jobs
+
+```
+config -> offline                                   (mode offline: no environment, no id-token)
+config -> preflight -> module-core -> webapp-core -> module-apps -> webapp-apps -> module-cis -> webapp-cis
+       -> final-sweep (always, live) -> compare (no environment) -> report (issues: write, no environment)
+```
+
+Every tenant job has the static environment `dev-tenant-smoke` and `id-token: write`. A tool job runs only when `preflight` succeeded. Each tenant job takes an inventory first and compares it with one taken at its end, so no inventory leaves the job. The workflow sets `SMOKE_GRAPH_READ_ONLY` in every mode but `live`, and the harness then refuses any request other than GET.
+
+A tool job: inventory, create, delete plan, delete (live), sweep of its own tag (always), inventory and verify (always), secret scan, upload. Each step mints its own token with `Get-SmokeGuardedToken.ps1`, which runs the tenant guard before the token is used.
+
+### Scripts
+
+| Script | What it does |
+|---|---|
+| `SmokeTenant.psm1` | The collections both tools write to, in sweep order; Graph requests with retry, paging on the same host and the read-only switch; the case-exact smoke-name test |
+| `Get-SmokeGraphToken.ps1` | GitHub OIDC token to app-only Graph token. Masks both, prints `expires_in` only |
+| `Assert-SmokeTenant.ps1` | Tenant guard: the variable, the token's `tid`, `appid`/`azp` and `roles`, and `GET /organization`. Exit 1 on any miss |
+| `Get-SmokeGuardedToken.ps1` | Mints the step's token and runs the guard on it; throws when the guard fails |
+| `New-SmokeSettings.ps1` | The module settings file of one slice and phase |
+| `Invoke-SmokeModulePhase.ps1` | One module phase, its results, log copy and created ids. A pre-flight abort runs once more after 60 s |
+| `Invoke-SmokeWebAppPhase.ps1` | One web app phase through `npm run smoke`, its results and created ids |
+| `Assert-SmokeDeletePlan.ps1` | Exit 1 unless every `would-delete` name is smoke-named, case included, and no target existed before the run under another name |
+| `Get-SmokeInventory.ps1` | Inventory of every collection: id, name, change time, Conditional Access state, app content version and size. Only a collection that needs a licence (remediations, driver updates) may answer 400, 403 or 404 and be recorded as not readable; any other read failure throws and writes no inventory |
+| `Remove-SmokeObject.ps1` | The sweeper: smoke-named objects and recorded ids, dependents first, each read again before its delete; refuses a Conditional Access policy that is not disabled. A collection it cannot list, other than a licence gate, is a failure; it still sweeps the others |
+| `Compare-SmokeInventory.ps1` | Exit 1 when a pre-existing object is missing, added or changed (renamed to a smoke name included), or a smoke object is left. Writes only the diff and the smoke objects |
+| `Invoke-SmokeOffline.ps1` | The module's offline run under Pester (`SmokeOffline.Pester.ps1`) against the fake tenant of `SmokeFakeTenant.ps1` |
+| `Invoke-SmokeCompare.ps1` | Classification of every results file and parity per slice and phase |
+| `Write-SmokeSummary.ps1` | The step summary, `verdict.json` and the leftover list. The end state comes only from the inventory of the last tenant job that ran; without it the run is red and the leftover issue is left alone |
+| `Update-SmokeIssue.ps1` | Opens, comments on or closes a tracking issue (label `smoke-test`, exact title) |
+| `Test-SmokeArtifactSecret.ps1` | Exit 1 when a file to upload holds a JWT or a `Bearer` token |
+
+The report job fails the run when there is a finding (classification, parity, sweep, inventory) or a job failed. In `live` runs it opens or closes `Smoke objects left in the dev tenant`; the full configuration (both tools, all slices, no categories) also updates `Weekly tenant smoke test failing`.
+
+Run the module's offline mode locally with `./scripts/smoke/Invoke-SmokeOffline.ps1 -OutDir ./smoke-out`.
