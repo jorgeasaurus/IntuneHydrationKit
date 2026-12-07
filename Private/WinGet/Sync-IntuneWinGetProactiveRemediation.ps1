@@ -21,6 +21,10 @@ function Sync-IntuneWinGetProactiveRemediation {
         $escapedDisplayName = $DisplayName.Replace("'", "''")
         $filter = [uri]::EscapeDataString("displayName eq '$escapedDisplayName'")
         $response = Invoke-HydrationGraphRequest -Method GET -Uri "beta/deviceManagement/deviceHealthScripts?`$filter=$filter"
+        if ($script:StrictImportPrefix -eq $true) {
+            # Ownership does not check the name, so a strict run does not rely on the server filter alone.
+            return @($response.value | Where-Object { [string]$_.displayName -ceq $DisplayName })
+        }
         return @($response.value)
     }
 

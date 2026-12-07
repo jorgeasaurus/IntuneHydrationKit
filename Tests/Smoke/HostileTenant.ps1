@@ -1,7 +1,8 @@
 # In-process fake Microsoft Graph tenant for the hostile-tenant tests of the import prefix.
 # Dot-source it, then mock Invoke-MgGraphRequest with Invoke-HostileTenantRequest. Every request is
 # recorded, the sub-requests of a $batch one by one. A request the fake does not know is recorded in
-# Unhandled and throws, so a test that swallows the throw still sees it.
+# Unhandled and throws, so a test that swallows the throw still sees it. It also serves the Win32 content
+# upload of a mobile app and, like Intune, refuses to delete a compliance script a policy still uses.
 
 function New-HostileTenant {
     param([string[]]$Collection)
@@ -12,6 +13,8 @@ function New-HostileTenant {
         Unhandled   = [System.Collections.Generic.List[string]]::new()
         SeededIds   = [System.Collections.Generic.List[string]]::new()
         NextId      = 0
+        # Win32 content of mobile apps: '<app id>/<content version id>' -> files by id
+        Content     = @{}
     }
     foreach ($path in $Collection) {
         $tenant.Collections[$path] = [System.Collections.Generic.List[hashtable]]::new()
@@ -160,18 +163,91 @@ function Resolve-HostileTenantTarget {
     return $null
 }
 
+function Invoke-HostileTenantContentCall {
+    # The Win32 content upload of a mobile app: content versions, their files, a file's upload state and the commit.
+    param([hashtable]$Tenant, [string]$Method, [string]$Uri, [hashtable]$Target)
+
+    $route = $null
+    if ($Target.Action -match '^microsoft\.graph\.win32LobApp/contentVersions(?:/(?<version>[^/]+)/files(?:/(?<file>[^/]+)(?<commit>/commit)?)?)?$') {
+        $route = $Matches
+    }
+    $operation = if (-not $route) {
+        $null
+    } elseif (-not $route['version']) {
+        if ($Method -eq 'POST') { 'NewVersion' }
+    } elseif (-not $route['file']) {
+        if ($Method -eq 'POST') { 'NewFile' }
+    } elseif ($route['commit']) {
+        if ($Method -eq 'POST') { 'Commit' }
+    } elseif ($Method -eq 'GET') {
+        'GetFile'
+    }
+    if (-not $operation) {
+        $Tenant.Unhandled.Add("$Method $Uri")
+        throw "The hostile tenant does not handle $Method $Uri."
+    }
+
+    $notFound = @{ Status = 404; Body = @{ error = @{ code = 'NotFound'; message = "Content of '$($Target.Id)' does not exist." } } }
+    if (-not @($Tenant.Collections[$Target.Collection] | Where-Object { $_['id'] -eq $Target.Id })) {
+        return $notFound
+    }
+    $versionKey = "$($Target.Id)/$($route['version'])"
+    if ($operation -eq 'NewVersion') {
+        $Tenant.NextId++
+        $versionId = 'version-{0:d4}' -f $Tenant.NextId
+        $Tenant.Content["$($Target.Id)/$versionId"] = @{}
+        return @{ Status = 201; Body = @{ id = $versionId } }
+    }
+    if (-not $Tenant.Content.ContainsKey($versionKey)) {
+        return $notFound
+    }
+    $files = $Tenant.Content[$versionKey]
+    if ($operation -eq 'NewFile') {
+        $Tenant.NextId++
+        $fileId = 'file-{0:d4}' -f $Tenant.NextId
+        $files[$fileId] = @{ id = $fileId; uploadState = 'azureStorageUriRequestSuccess'; azureStorageUri = 'https://hostile.blob.core.windows.net/content?sig=hostile' }
+        return @{ Status = 201; Body = (Copy-HostileTenantValue -Value $files[$fileId]) }
+    }
+    if (-not $files.ContainsKey($route['file'])) {
+        return $notFound
+    }
+    if ($operation -eq 'Commit') {
+        $files[$route['file']]['uploadState'] = 'commitFileSuccess'
+        return @{ Status = 204; Body = $null }
+    }
+    return @{ Status = 200; Body = (Copy-HostileTenantValue -Value $files[$route['file']]) }
+}
+
+function Test-HostileTenantInUse {
+    # Intune refuses to delete a compliance script that a compliance policy still uses.
+    param([hashtable]$Tenant, [string]$Collection, [string]$Id)
+
+    if ($Collection -ne 'deviceManagement/deviceComplianceScripts') {
+        return $false
+    }
+    foreach ($policy in @($Tenant.Collections['deviceManagement/deviceCompliancePolicies'])) {
+        if ($policy -and $policy['deviceCompliancePolicyScript'] -and $policy['deviceCompliancePolicyScript']['deviceComplianceScriptId'] -eq $Id) {
+            return $true
+        }
+    }
+    return $false
+}
+
 function Invoke-HostileTenantCall {
     param([hashtable]$Tenant, [string]$Method, [string]$Uri, $Body, [bool]$InBatch)
 
     $relative = $Uri -replace '^https://graph\.microsoft\.com/', '' -replace '^/', '' -replace '^(beta|v1\.0)/', '' -replace '^/', ''
     $relative = $relative -replace "\('([^']+)'\)", '/$1'
     $path, $query = $relative -split '\?', 2
-    $filter = if ($query -match '(?:^|&)\$filter=(.*?)(?=&\$|$)') { $Matches[1] } else { $null }
+    $filter = if ($query -match '(?:^|&)\$filter=(.*?)(?=&\$|$)') { [uri]::UnescapeDataString($Matches[1]) } else { $null }
     $requestBody = Copy-HostileTenantValue -Value $Body
 
     $Tenant.Requests.Add(@{ Method = $Method.ToUpperInvariant(); Uri = $Uri; Path = $path; Filter = $filter; Body = $requestBody; InBatch = $InBatch })
 
     $target = Resolve-HostileTenantTarget -Tenant $Tenant -Path $path
+    if ($target -and $target.Kind -eq 'Action' -and $target.Action -like 'microsoft.graph.win32LobApp/*') {
+        return Invoke-HostileTenantContentCall -Tenant $Tenant -Method $Method -Uri $Uri -Target $target
+    }
     $allowedActions = @('owners/$ref', 'localizedNotificationMessages', 'setEnrollmentTimeDeviceMembershipTarget')
     $handled = $target -and (
         ($target.Kind -eq 'Collection' -and $Method -in @('GET', 'POST')) -or
@@ -217,6 +293,9 @@ function Invoke-HostileTenantCall {
                 return @{ Status = 404; Body = @{ error = @{ code = 'NotFound'; message = "Resource '$($target.Id)' does not exist." } } }
             }
             if ($Method -eq 'DELETE') {
+                if (Test-HostileTenantInUse -Tenant $Tenant -Collection $target.Collection -Id $target.Id) {
+                    return @{ Status = 400; Body = @{ error = @{ code = 'BadRequest'; message = 'The compliance script is in use by a compliance policy.' } } }
+                }
                 $null = $items.Remove($item)
                 return @{ Status = 204; Body = $null }
             }

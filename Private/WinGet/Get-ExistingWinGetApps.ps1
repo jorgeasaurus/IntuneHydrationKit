@@ -7,7 +7,7 @@ function Get-ExistingWinGetApps {
     )
 
     $apps = [System.Collections.Generic.List[object]]::new()
-    $appLookup = @{}
+    $appLookup = New-HydrationNameTable
     $listUri = "beta/deviceAppManagement/mobileApps?`$select=id,displayName,description,notes"
     $visitedUris = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $pageCount = 0

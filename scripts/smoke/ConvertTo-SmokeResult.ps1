@@ -35,6 +35,7 @@
     InsufficientPermissions, No DEP token                                           Missing Windows Driver Update license (...);
                                                                                     FeatureUnavailable; InsufficientPermissions; No DEP token configured
     must be disabled, in use, existing assignments                  skipped-inuse   Not deleted: policy is <state> (must be disabled)
+                                                                                    Not deleted: in use by a compliance policy
     anything else                                                   skipped-other   Already deleted; Group exists after indeterminate creation response;
                                                                                     No packages; Unsupported @odata.type: <type>; Missing @odata.type;
                                                                                     Unknown @odata.type: <type>; No endpoint mapping for <folder>;
