@@ -782,7 +782,7 @@
         "Block access for unknown or unsupported device platform.json": "2d28a3a7409a9cffe036dfbfb28a8f2a9a2e91bbfbfb580ead5cdcae3ccb3dc2",
         "Block access to Office365 apps for users with insider risk.json": "d3fadc1aee727f8bf2bfa7a8213b071fe36501f814d8250c5c5c7b7413963931",
         "Block all agent identities from accessing resources.json": "ef3011194afb04e0e88ec492d50a27a624379cd2c55e6ce4d9c15f37a1d21b36",
-        "Block all agent users from accessing resources.json": "ea66210bfdafa1666b23c0249c8f150c5bfa3ad1d66fd39d73246a3830db0eb7",
+        "Block all agent users from accessing resources.json": "99ab8c3734ac52460cf84400b26c1cf7fd83da5ca7bfbb016f76eb1f3e2b9ca1",
         "Block high risk agent identities from accessing resources.json": "cc53b21410640e47319921486580c50bed7b95131841c6e252a595ad606a002a",
         "Block legacy authentication.json": "ec6a382b1c50acfd12a9cced1975619deed1d5de731db856266fd395171c0107",
         "No persistent browser session.json": "4fc3213b9616e3389a9f69013aceccaedd697095d69413143a107b58eb3bdea2",

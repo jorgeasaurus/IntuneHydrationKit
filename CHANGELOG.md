@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Template catalog manifest**: `Templates/catalog.manifest.json` lists the module version, import keys, Graph scopes, and a content hash for every bundled template, so the web app can verify its copy. After changing `Templates/` or the module version, run `scripts/Update-TemplateCatalogManifest.ps1`; the `Build` task and the tests fail when the manifest is stale.
 
+### Changed
+
+- **Block all agent users from accessing resources**: The Conditional Access template now targets agent users with `conditions.agents.includeAgentUsers` and sets `users.includeUsers` to `None`. Microsoft Graph refuses the earlier `AllAgentIdUsers` users value (error 1342).
+
 ## [1.4.3] - 2026-12-03
 
 ### Added
