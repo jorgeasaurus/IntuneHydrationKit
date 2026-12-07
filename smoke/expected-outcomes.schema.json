@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Smoke test expected outcomes",
+  "description": "What the weekly smoke test expects on the dev tenant when a template does not succeed, or when the module and the web app differ by design.",
+  "type": "object",
+  "required": ["schemaVersion", "tenantId", "assumes", "notComparable", "onlyIn", "entries"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schemaVersion": { "const": 1 },
+    "tenantId": { "type": "string", "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$", "description": "The tenant the entries were recorded on." },
+    "assumes": { "type": "string", "minLength": 1, "description": "The licences the entries assume." },
+    "notComparable": {
+      "description": "Categories with no shared catalog. The parity compare reports outcome counts per tool for them and never joins their items.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["category", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "category": { "type": "string", "minLength": 1, "description": "Module import key." },
+          "reason": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "onlyIn": {
+      "description": "Items that one tool has and the other does not, by design. Any other item found in one tool only is a parity finding.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["tool", "category", "name", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "tool": { "enum": ["module", "webapp"] },
+          "category": { "type": "string", "minLength": 1, "description": "Module import key." },
+          "name": { "type": "string", "minLength": 1, "description": "Object name without any prefix." },
+          "templatePath": { "type": "string", "minLength": 1, "description": "Template file relative to Templates/, with '/' separators." },
+          "reason": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "entries": {
+      "description": "One entry per object and phase where at least one tool is expected not to succeed.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["category", "name", "phase", "expect", "reason", "added"],
+        "additionalProperties": false,
+        "properties": {
+          "category": { "type": "string", "minLength": 1, "description": "Module import key." },
+          "name": { "type": "string", "minLength": 1, "description": "Object name without any prefix." },
+          "templatePath": { "type": "string", "minLength": 1, "description": "Template file relative to Templates/, with '/' separators. Narrows the entry to one file." },
+          "phase": { "enum": ["create", "delete-plan", "delete"] },
+          "expect": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": false,
+            "properties": {
+              "module": { "$ref": "#/$defs/expectation" },
+              "webapp": { "$ref": "#/$defs/expectation" }
+            }
+          },
+          "reason": { "type": "string", "minLength": 1 },
+          "issue": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$", "description": "owner/repo#number" },
+          "added": { "type": "string", "format": "date" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "expectation": {
+      "description": "Every matcher that is given must match the observed item.",
+      "type": "object",
+      "required": ["outcome"],
+      "additionalProperties": false,
+      "properties": {
+        "outcome": {
+          "enum": ["created", "updated", "skipped-exists", "skipped-gated", "skipped-inuse", "skipped-other", "failed", "deleted", "would-create", "would-delete"]
+        },
+        "subCode": { "type": "string", "pattern": "^[0-9]{3,5}$", "description": "Equal to the item's subCode. When the item has no subCode, \\b<subCode>\\b is tested against its message." },
+        "graphCode": { "type": "string", "minLength": 1, "description": "Equal to the item's graphCode, ignoring case." },
+        "messagePattern": { "type": "string", "minLength": 1, "description": ".NET regular expression tested against the item's message, ignoring case." }
+      }
+    }
+  }
+}
