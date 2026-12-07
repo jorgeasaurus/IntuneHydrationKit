@@ -36,6 +36,9 @@ function Get-HydrationGroupDefinitionsFromTemplates {
             }
             $content = Get-Content @getContentParams | ConvertFrom-Json -ErrorAction Stop
             $groups = if ($content.groups) { $content.groups } else { @($content) }
+            foreach ($group in $groups) {
+                $group | Add-Member -NotePropertyName 'TemplatePath' -NotePropertyValue $templateFile.FullName -Force
+            }
             $allGroupDefs += $groups
         } catch {
             Write-Warning "[Invoke-IntuneHydration] Failed to parse group template '$($templateFile.Name)': $($_.Exception.Message)"

@@ -1,0 +1,62 @@
+{
+  "Timestamp": "2026-12-07 10:00:00",
+  "Started": "2026-12-07 09:50:00",
+  "Tenant": "00000000-0000-0000-0000-000000000000",
+  "Environment": "Global",
+  "Mode": "Live",
+  "ElapsedTime": "00:10:00",
+  "ElapsedSeconds": 600.0,
+  "Summary": {
+    "Created": 3,
+    "Updated": 0,
+    "Deleted": 0,
+    "Skipped": 0,
+    "WouldCreate": 0,
+    "WouldUpdate": 0,
+    "WouldDelete": 0,
+    "Failed": 1
+  },
+  "Results": [
+    {
+      "Name": "7-Zip - [smoke-ps]",
+      "Action": "Created",
+      "Status": "24.09",
+      "Timestamp": "2026-12-07 09:52:00",
+      "Path": "/home/runner/work/IntuneHydrationKit/IntuneHydrationKit/Templates/MobileApps/Windows/WinGet/Apps/7-zip.json",
+      "Type": "WinGetWin32App",
+      "Id": "app-1",
+      "TemplatePath": "MobileApps/Windows/WinGet/Apps/7-zip.json",
+      "ImportKey": "mobileApps"
+    },
+    {
+      "Name": "Microsoft Edge - [smoke-ps]",
+      "Action": "Created",
+      "Status": "Success",
+      "Timestamp": "2026-12-07 09:58:00",
+      "Type": "MobileApp",
+      "Id": "app-2",
+      "TemplatePath": "MobileApps/macOS/MicrosoftEdge.json",
+      "ImportKey": "mobileApps"
+    },
+    {
+      "Name": "Company Portal - [smoke-ps]",
+      "Action": "Failed",
+      "Status": "HTTP 400 - Invalid request - The app is not available in this tenant",
+      "Timestamp": "2026-12-07 09:58:01",
+      "Type": "MobileApp",
+      "HttpStatus": 400,
+      "ErrorCode": "BadRequest",
+      "TemplatePath": "MobileApps/Windows/Store/CompanyPortal.json",
+      "ImportKey": "mobileApps"
+    },
+    {
+      "Name": "[smoke-ps] WinGet App Updates (System)",
+      "Action": "Created",
+      "Status": "Packages=1",
+      "Timestamp": "2026-12-07 09:59:00",
+      "Type": "WinGetRemediation",
+      "Id": "script-1",
+      "ImportKey": "mobileApps"
+    }
+  ]
+}

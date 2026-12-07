@@ -374,9 +374,10 @@ function Import-IntuneCompliancePolicy {
             Write-HydrationLog -Message "  Created: $displayName" -Level Info
             $results += New-HydrationResult -Name $displayName -Path $templateFile.FullName -Type 'CompliancePolicy' -Action 'Created' -Status 'Success'
         } catch {
-            $errMessage = Get-GraphErrorMessage -ErrorRecord $_
+            $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+            $errMessage = $errorDetail.Message
             Write-HydrationLog -Message "  Failed: $displayName - $errMessage" -Level Warning
-            $results += New-HydrationResult -Name $displayName -Path $templateFile.FullName -Type 'CompliancePolicy' -Action 'Failed' -Status $errMessage
+            $results += New-HydrationResult -Name $displayName -Path $templateFile.FullName -Type 'CompliancePolicy' -Action 'Failed' -Status $errMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
         }
     }
 

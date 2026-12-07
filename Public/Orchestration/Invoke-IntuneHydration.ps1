@@ -435,7 +435,7 @@ function Invoke-IntuneHydration {
                 RemoveExisting = $RemoveExisting
                 WhatIfEnabled  = $effectiveWhatIfEnabled
             }
-            $dynamicGroupResults = @((Invoke-HydrationGroupStep @dynamicGroupStepParams) | Where-Object { $null -ne $_ })
+            $dynamicGroupResults = @((Invoke-HydrationGroupStep @dynamicGroupStepParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'dynamicGroups')
             $allResults += $dynamicGroupResults
         }
 
@@ -454,7 +454,7 @@ function Invoke-IntuneHydration {
                 RemoveExisting = $RemoveExisting
                 WhatIfEnabled  = $effectiveWhatIfEnabled
             }
-            $staticGroupResults = @((Invoke-HydrationGroupStep @staticGroupStepParams) | Where-Object { $null -ne $_ })
+            $staticGroupResults = @((Invoke-HydrationGroupStep @staticGroupStepParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'staticGroups')
             $allResults += $staticGroupResults
         }
 
@@ -473,7 +473,7 @@ function Invoke-IntuneHydration {
                 WhatIf         = $effectiveWhatIfEnabled
                 Verbose        = $effectiveVerboseEnabled
             }
-            $filterResults = @((Import-IntuneDeviceFilter @filterParams) | Where-Object { $null -ne $_ })
+            $filterResults = @((Import-IntuneDeviceFilter @filterParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'deviceFilters')
             $allResults += $filterResults
         }
 
@@ -493,7 +493,7 @@ function Invoke-IntuneHydration {
             $baselineParams['WhatIf'] = $effectiveWhatIfEnabled
             $baselineParams['Platform'] = $platformFilters.Baseline
             $baselineParams['Verbose'] = $effectiveVerboseEnabled
-            $baselineResults = @((Import-IntuneBaseline @baselineParams) | Where-Object { $null -ne $_ })
+            $baselineResults = @((Import-IntuneBaseline @baselineParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'openIntuneBaseline')
             $allResults += $baselineResults
         }
 
@@ -512,7 +512,7 @@ function Invoke-IntuneHydration {
                 Platform       = $platformFilters.CISBaseline
                 Verbose        = $effectiveVerboseEnabled
             }
-            $cisResults = @((Import-CISBaseline @cisParams) | Where-Object { $null -ne $_ })
+            $cisResults = @((Import-CISBaseline @cisParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'cisBaselines')
             $allResults += $cisResults
         }
 
@@ -531,7 +531,7 @@ function Invoke-IntuneHydration {
                 WhatIf         = $effectiveWhatIfEnabled
                 Verbose        = $effectiveVerboseEnabled
             }
-            $complianceResults = @((Import-IntuneCompliancePolicy @complianceParams) | Where-Object { $null -ne $_ })
+            $complianceResults = @((Import-IntuneCompliancePolicy @complianceParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'complianceTemplates')
             $allResults += $complianceResults
         }
 
@@ -549,7 +549,7 @@ function Invoke-IntuneHydration {
                 WhatIf         = $effectiveWhatIfEnabled
                 Verbose        = $effectiveVerboseEnabled
             }
-            $notificationResults = @((Import-IntuneNotificationTemplate @notificationParams) | Where-Object { $null -ne $_ })
+            $notificationResults = @((Import-IntuneNotificationTemplate @notificationParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'notificationTemplates')
             $allResults += $notificationResults
         }
 
@@ -568,7 +568,7 @@ function Invoke-IntuneHydration {
                 WhatIf         = $effectiveWhatIfEnabled
                 Verbose        = $effectiveVerboseEnabled
             }
-            $mamResults = @((Import-IntuneAppProtectionPolicy @mamParams) | Where-Object { $null -ne $_ })
+            $mamResults = @((Import-IntuneAppProtectionPolicy @mamParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'appProtection')
             $allResults += $mamResults
         }
 
@@ -587,7 +587,7 @@ function Invoke-IntuneHydration {
                 WhatIf         = $effectiveWhatIfEnabled
                 Verbose        = $effectiveVerboseEnabled
             }
-            $enrollmentResults = @((Import-IntuneEnrollmentProfile @enrollmentParams) | Where-Object { $null -ne $_ })
+            $enrollmentResults = @((Import-IntuneEnrollmentProfile @enrollmentParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'enrollmentProfiles')
             $allResults += $enrollmentResults
         }
 
@@ -605,7 +605,7 @@ function Invoke-IntuneHydration {
                 WhatIf         = $effectiveWhatIfEnabled
                 Verbose        = $effectiveVerboseEnabled
             }
-            $caResults = @((Import-IntuneConditionalAccessPolicy @caParams) | Where-Object { $null -ne $_ })
+            $caResults = @((Import-IntuneConditionalAccessPolicy @caParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'conditionalAccess')
             $allResults += $caResults
         }
 
@@ -639,7 +639,7 @@ function Invoke-IntuneHydration {
                     $winGetAppParams['TemplateId'] = $mobileAppConfiguration.templateIds
                 }
 
-                $winGetAppResults = @((Import-IntuneWinGetApp @winGetAppParams) | Where-Object { $null -ne $_ })
+                $winGetAppResults = @((Import-IntuneWinGetApp @winGetAppParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'mobileApps')
                 $allResults += $winGetAppResults
             }
 
@@ -650,7 +650,7 @@ function Invoke-IntuneHydration {
                     WhatIf         = $effectiveWhatIfEnabled
                     Verbose        = $effectiveVerboseEnabled
                 }
-                $macOSMobileAppResults = @((Import-IntuneMobileApp @macOSMobileAppParams) | Where-Object { $null -ne $_ })
+                $macOSMobileAppResults = @((Import-IntuneMobileApp @macOSMobileAppParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'mobileApps')
                 $allResults += $macOSMobileAppResults
             }
 
@@ -662,7 +662,7 @@ function Invoke-IntuneHydration {
                     WhatIf         = $effectiveWhatIfEnabled
                     Verbose        = $effectiveVerboseEnabled
                 }
-                $windowsFallbackMobileAppResults = @((Import-IntuneMobileApp @windowsFallbackMobileAppParams) | Where-Object { $null -ne $_ })
+                $windowsFallbackMobileAppResults = @((Import-IntuneMobileApp @windowsFallbackMobileAppParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'mobileApps')
                 $allResults += $windowsFallbackMobileAppResults
             }
         }
