@@ -124,8 +124,8 @@ function Import-IntuneNotificationTemplate {
                 }
             }
 
-            # Check for legacy unprefixed template to prevent duplicates on upgrade
-            if ($existingTemplates.ContainsKey($template.displayName)) {
+            # Check for legacy unprefixed template to prevent duplicates on upgrade (not in strict prefix mode)
+            if ($script:StrictImportPrefix -ne $true -and $existingTemplates.ContainsKey($template.displayName)) {
                 $existId = $existingTemplates[$template.displayName].Id
                 $verified = $false
                 try {

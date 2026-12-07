@@ -78,6 +78,11 @@ function Invoke-IntuneHydration {
         Output directory for reports
     .PARAMETER ReportFormats
         Report formats to generate (markdown, json)
+    .PARAMETER ImportPrefix
+        Name prefix for the run, a bracketed tag and one space such as '[smoke-ps] '. Overrides options.importPrefix
+        of a settings file. Defaults to '[IHD] '. With any other prefix the run is strict: an existing object counts as
+        already created, or as a delete candidate, only when its name starts with exactly this prefix, so unprefixed
+        and '[IHD] ' objects are never skipped over, changed or deleted.
     .EXAMPLE
         Invoke-IntuneHydration
 
@@ -110,6 +115,10 @@ function Invoke-IntuneHydration {
         Invoke-IntuneHydration -TenantId "00000000-0000-0000-0000-000000000000" -AccessToken $token -Create -DeviceFilters
 
         Run with access token authentication and specific imports enabled.
+    .EXAMPLE
+        Invoke-IntuneHydration -SettingsPath ./settings.json -ImportPrefix '[smoke-ps] '
+
+        Run a settings file with its own name prefix, leaving objects without that prefix alone.
     #>
     [CmdletBinding(SupportsShouldProcess, DefaultParameterSetName = 'InteractiveTui')]
     param(
@@ -256,7 +265,15 @@ function Invoke-IntuneHydration {
         [Parameter(ParameterSetName = 'ServicePrincipal')]
         [Parameter(ParameterSetName = 'AccessToken')]
         [ValidateSet('markdown', 'json')]
-        [string[]]$ReportFormats
+        [string[]]$ReportFormats,
+
+        # Import prefix - available for all non-TUI parameter sets; overrides the settings file
+        [Parameter(ParameterSetName = 'SettingsFile')]
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
+        [ValidatePattern('^\[[A-Za-z0-9][A-Za-z0-9-]{0,18}\] $')]
+        [string]$ImportPrefix
     )
 
     $ErrorActionPreference = 'Stop'
@@ -327,12 +344,17 @@ function Invoke-IntuneHydration {
             All                   = $All
             ReportOutputPath      = $ReportOutputPath
             ReportFormats         = $ReportFormats
+            ImportPrefix          = $ImportPrefix
             WhatIfEnabled         = [bool]$WhatIfPreference
             CommonVerboseEnabled  = ($VerbosePreference -eq 'Continue')
             TuiSelection          = $tuiSelection
             CommandRuntime        = $PSCmdlet
         }
         $settings = Resolve-HydrationExecutionSettings @resolveSettingsParams
+
+        # Module state outlives a call, so every run sets both, back to the defaults when it has no custom prefix.
+        $script:ImportPrefix = if ($settings.options.importPrefix) { $settings.options.importPrefix } else { '[IHD] ' }
+        $script:StrictImportPrefix = $script:ImportPrefix -cne '[IHD] '
 
         $effectiveWhatIfEnabled = [bool]$WhatIfPreference -or ($settings.options.dryRun -eq $true)
         $effectiveVerboseEnabled = ($VerbosePreference -eq 'Continue') -or ($settings.options.verbose -eq $true)

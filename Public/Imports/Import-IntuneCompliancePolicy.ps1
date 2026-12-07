@@ -45,7 +45,7 @@ function Import-IntuneCompliancePolicy {
 
     # Prefetch existing compliance policies (paged) from both classic and linux endpoints
     # Store full policy objects so we can check descriptions later
-    $existingPolicies = @{}
+    $existingPolicies = New-HydrationNameTable
     # Each endpoint has different property names - use endpoint-specific $select
     $includeAllPlatforms = -not $Platform -or $Platform -contains 'All'
     $includeLinuxCompliance = $includeAllPlatforms -or $Platform -contains 'Linux'
@@ -189,12 +189,15 @@ function Import-IntuneCompliancePolicy {
             }
 
             # Check both prefixed and unprefixed names to avoid duplicates when upgrading from pre-prefix tenants
+            # (prefixed name only in strict prefix mode)
             $lookupNames = @($displayName)
-            if ($template.displayName -and $template.displayName -ne $displayName) {
-                $lookupNames += $template.displayName
-            }
-            if ($isLinuxCompliance -and $template.name -and $template.name -ne $template.displayName) {
-                $lookupNames += $template.name
+            if ($script:StrictImportPrefix -ne $true) {
+                if ($template.displayName -and $template.displayName -ne $displayName) {
+                    $lookupNames += $template.displayName
+                }
+                if ($isLinuxCompliance -and $template.name -and $template.name -ne $template.displayName) {
+                    $lookupNames += $template.name
+                }
             }
 
             $alreadyExists = $false

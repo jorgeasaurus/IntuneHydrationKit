@@ -69,6 +69,10 @@
     Output directory for reports
 .PARAMETER ReportFormats
     Report formats to generate (markdown, json)
+.PARAMETER ImportPrefix
+    Name prefix for the run, a bracketed tag and one space such as '[smoke-ps] '. Overrides options.importPrefix
+    of a settings file. With a prefix other than the default '[IHD] ', only objects whose name starts with it count
+    as already created or as delete candidates.
 .PARAMETER WhatIf
     Run in dry-run mode without making changes to Intune
 .EXAMPLE
@@ -223,7 +227,14 @@ param(
     [Parameter(ParameterSetName = 'ServicePrincipal')]
     [Parameter(ParameterSetName = 'AccessToken')]
     [ValidateSet('markdown', 'json')]
-    [string[]]$ReportFormats
+    [string[]]$ReportFormats,
+
+    [Parameter(ParameterSetName = 'SettingsFile')]
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [ValidatePattern('^\[[A-Za-z0-9][A-Za-z0-9-]{0,18}\] $')]
+    [string]$ImportPrefix
 )
 
 $ErrorActionPreference = 'Stop'

@@ -15,6 +15,13 @@ function Test-HydrationTemplateNameMatch {
         return $false
     }
 
+    if ($script:StrictImportPrefix -eq $true) {
+        if (-not $Name.StartsWith($Prefix, [System.StringComparison]::Ordinal)) {
+            return $false
+        }
+        return $KnownTemplateNames.Contains($Name) -or $KnownTemplateNames.Contains($Name.Substring($Prefix.Length))
+    }
+
     $escapedPrefix = [regex]::Escape($Prefix)
     $unprefixedName = $Name -replace "^$escapedPrefix", ''
 

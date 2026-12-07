@@ -1,0 +1,267 @@
+# In-process fake Microsoft Graph tenant for the hostile-tenant tests of the import prefix.
+# Dot-source it, then mock Invoke-MgGraphRequest with Invoke-HostileTenantRequest. Every request is
+# recorded, the sub-requests of a $batch one by one. A request the fake does not know is recorded in
+# Unhandled and throws, so a test that swallows the throw still sees it.
+
+function New-HostileTenant {
+    param([string[]]$Collection)
+
+    $tenant = @{
+        Collections = @{}
+        Requests    = [System.Collections.Generic.List[hashtable]]::new()
+        Unhandled   = [System.Collections.Generic.List[string]]::new()
+        SeededIds   = [System.Collections.Generic.List[string]]::new()
+        NextId      = 0
+    }
+    foreach ($path in $Collection) {
+        $tenant.Collections[$path] = [System.Collections.Generic.List[hashtable]]::new()
+    }
+    return $tenant
+}
+
+function Add-HostileTenantObject {
+    # Adds an object that exists before the run. -Seeded marks it as pre-existing: no write may target it.
+    param(
+        [hashtable]$Tenant,
+        [string]$Collection,
+        [hashtable]$Object,
+        [switch]$Seeded
+    )
+
+    if (-not $Tenant.Collections.ContainsKey($Collection)) {
+        $Tenant.Collections[$Collection] = [System.Collections.Generic.List[hashtable]]::new()
+    }
+    $stored = Copy-HostileTenantValue -Value $Object
+    if (-not $stored.ContainsKey('id')) {
+        $stored['id'] = "seed-$([guid]::NewGuid().ToString('N'))"
+    }
+    $Tenant.Collections[$Collection].Add($stored)
+    if ($Seeded) {
+        $Tenant.SeededIds.Add($stored['id'])
+    }
+    return $stored['id']
+}
+
+function Get-HostileTenantObject {
+    param([hashtable]$Tenant, [string]$Id)
+
+    foreach ($collection in $Tenant.Collections.Values) {
+        foreach ($item in $collection) {
+            if ($item['id'] -eq $Id) {
+                return $item
+            }
+        }
+    }
+    return $null
+}
+
+function Copy-HostileTenantValue {
+    param($Value)
+
+    if ($null -eq $Value) {
+        return $null
+    }
+    if ($Value -is [string]) {
+        return $Value | ConvertFrom-Json -AsHashtable
+    }
+    return $Value | ConvertTo-Json -Depth 50 | ConvertFrom-Json -AsHashtable
+}
+
+function New-HostileTenantError {
+    param([int]$Status, [string]$Code)
+
+    $exception = [System.Exception]::new("Response status code does not indicate success: $Code ($Status).")
+    $exception | Add-Member -NotePropertyName 'Response' -NotePropertyValue ([pscustomobject]@{ StatusCode = [System.Net.HttpStatusCode]$Status }) -Force
+    $errorRecord = [System.Management.Automation.ErrorRecord]::new($exception, $Code, 'NotSpecified', $null)
+    $errorRecord.ErrorDetails = [System.Management.Automation.ErrorDetails]::new((@{ error = @{ code = $Code; message = $Code } } | ConvertTo-Json -Compress))
+    return $errorRecord
+}
+
+function Split-HostileTenantFilter {
+    # Splits an OData filter on a keyword (' or ', ' and ') outside quoted strings.
+    param([string]$Filter, [string]$Keyword)
+
+    $parts = [System.Collections.Generic.List[string]]::new()
+    $inQuote = $false
+    $start = 0
+    for ($i = 0; $i -lt $Filter.Length; $i++) {
+        if ($Filter[$i] -eq "'") {
+            $inQuote = -not $inQuote
+            continue
+        }
+        if (-not $inQuote -and $Filter.Length - $i -ge $Keyword.Length -and
+            [string]::Compare($Filter.Substring($i, $Keyword.Length), $Keyword, $true) -eq 0) {
+            $parts.Add($Filter.Substring($start, $i - $start))
+            $start = $i + $Keyword.Length
+            $i = $start - 1
+        }
+    }
+    $parts.Add($Filter.Substring($start))
+    return $parts.ToArray()
+}
+
+function Test-HostileTenantFilterAtom {
+    param([hashtable]$Object, [string]$Atom)
+
+    $atom = $Atom.Trim()
+    if ($atom -match '^(?i)NOT\s+(.+)$') {
+        return -not (Test-HostileTenantFilterAtom -Object $Object -Atom $Matches[1])
+    }
+    if ($atom -match "^(\w+)/any\(c:c eq '([^']*)'\)$") {
+        return @($Object[$Matches[1]]) -contains $Matches[2]
+    }
+    if ($atom -match "^(\w+) eq '(.*)'$") {
+        $expected = $Matches[2] -replace "''", "'"
+        return [string]::Equals([string]$Object[$Matches[1]], $expected, [System.StringComparison]::OrdinalIgnoreCase)
+    }
+    if ($atom -match '^(\w+) eq (true|false)$') {
+        return [bool]$Object[$Matches[1]] -eq ($Matches[2] -eq 'true')
+    }
+    throw "The hostile tenant cannot evaluate the filter '$Atom'."
+}
+
+function Test-HostileTenantFilter {
+    param([hashtable]$Object, [string]$Filter)
+
+    foreach ($orTerm in (Split-HostileTenantFilter -Filter $Filter -Keyword ' or ')) {
+        $allTrue = $true
+        foreach ($atom in (Split-HostileTenantFilter -Filter $orTerm -Keyword ' and ')) {
+            if (-not (Test-HostileTenantFilterAtom -Object $Object -Atom $atom)) {
+                $allTrue = $false
+                break
+            }
+        }
+        if ($allTrue) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Resolve-HostileTenantTarget {
+    # Returns the collection, item or child action a path addresses, or $null when the fake does not know it.
+    param([hashtable]$Tenant, [string]$Path)
+
+    if ($Tenant.Collections.ContainsKey($Path)) {
+        return @{ Kind = 'Collection'; Collection = $Path }
+    }
+
+    $segments = $Path -split '/'
+    for ($split = $segments.Count - 1; $split -ge 1; $split--) {
+        $collection = $segments[0..($split - 1)] -join '/'
+        if (-not $Tenant.Collections.ContainsKey($collection)) {
+            continue
+        }
+        $id = $segments[$split]
+        $rest = if ($split + 1 -lt $segments.Count) { $segments[($split + 1)..($segments.Count - 1)] -join '/' } else { '' }
+        $kind = if ($rest) { 'Action' } else { 'Item' }
+        return @{ Kind = $kind; Collection = $collection; Id = $id; Action = $rest }
+    }
+    return $null
+}
+
+function Invoke-HostileTenantCall {
+    param([hashtable]$Tenant, [string]$Method, [string]$Uri, $Body, [bool]$InBatch)
+
+    $relative = $Uri -replace '^https://graph\.microsoft\.com/', '' -replace '^/', '' -replace '^(beta|v1\.0)/', '' -replace '^/', ''
+    $relative = $relative -replace "\('([^']+)'\)", '/$1'
+    $path, $query = $relative -split '\?', 2
+    $filter = if ($query -match '(?:^|&)\$filter=(.*?)(?=&\$|$)') { $Matches[1] } else { $null }
+    $requestBody = Copy-HostileTenantValue -Value $Body
+
+    $Tenant.Requests.Add(@{ Method = $Method.ToUpperInvariant(); Uri = $Uri; Path = $path; Filter = $filter; Body = $requestBody; InBatch = $InBatch })
+
+    $target = Resolve-HostileTenantTarget -Tenant $Tenant -Path $path
+    $allowedActions = @('owners/$ref', 'localizedNotificationMessages', 'setEnrollmentTimeDeviceMembershipTarget')
+    $handled = $target -and (
+        ($target.Kind -eq 'Collection' -and $Method -in @('GET', 'POST')) -or
+        ($target.Kind -eq 'Item' -and $Method -in @('GET', 'DELETE', 'PATCH')) -or
+        ($target.Kind -eq 'Action' -and $Method -eq 'POST' -and $target.Action -in $allowedActions)
+    )
+    if (-not $handled) {
+        $Tenant.Unhandled.Add("$Method $Uri")
+        throw "The hostile tenant does not handle $Method $Uri."
+    }
+
+    $items = $Tenant.Collections[$target.Collection]
+    switch ($target.Kind) {
+        'Collection' {
+            if ($Method -eq 'GET') {
+                $value = @(foreach ($item in $items) {
+                        $matched = $true
+                        if ($filter) {
+                            try {
+                                $matched = Test-HostileTenantFilter -Object $item -Filter $filter
+                            } catch {
+                                $Tenant.Unhandled.Add("$Method $Uri")
+                                throw
+                            }
+                        }
+                        if ($matched) { Copy-HostileTenantValue -Value $item }
+                    })
+                return @{ Status = 200; Body = @{ value = $value } }
+            }
+
+            $Tenant.NextId++
+            $created = if ($requestBody) { $requestBody } else { @{} }
+            $created['id'] = 'new-{0:d4}' -f $Tenant.NextId
+            $items.Add($created)
+            return @{ Status = 201; Body = (Copy-HostileTenantValue -Value $created) }
+        }
+        'Item' {
+            $item = $null
+            foreach ($candidate in $items) {
+                if ($candidate['id'] -eq $target.Id) { $item = $candidate }
+            }
+            if (-not $item) {
+                return @{ Status = 404; Body = @{ error = @{ code = 'NotFound'; message = "Resource '$($target.Id)' does not exist." } } }
+            }
+            if ($Method -eq 'DELETE') {
+                $null = $items.Remove($item)
+                return @{ Status = 204; Body = $null }
+            }
+            if ($Method -eq 'PATCH') {
+                foreach ($key in @($requestBody.Keys)) { $item[$key] = $requestBody[$key] }
+                return @{ Status = 204; Body = $null }
+            }
+            return @{ Status = 200; Body = (Copy-HostileTenantValue -Value $item) }
+        }
+        'Action' {
+            if ($target.Action -eq 'localizedNotificationMessages') {
+                return @{ Status = 201; Body = @{ id = "loc-$($target.Id)" } }
+            }
+            return @{ Status = 204; Body = $null }
+        }
+    }
+}
+
+function Invoke-HostileTenantRequest {
+    # The Invoke-MgGraphRequest stand-in.
+    param([hashtable]$Tenant, [string]$Method, [string]$Uri, $Body)
+
+    $path = ($Uri -replace '^https://graph\.microsoft\.com/', '' -replace '^/', '' -replace '^(beta|v1\.0)/', '' -split '\?', 2)[0]
+    if ($path -eq '$batch') {
+        $batch = Copy-HostileTenantValue -Value $Body
+        $responses = @(foreach ($subRequest in $batch['requests']) {
+                $response = Invoke-HostileTenantCall -Tenant $Tenant -Method $subRequest['method'] -Uri $subRequest['url'] -Body $subRequest['body'] -InBatch $true
+                @{ id = $subRequest['id']; status = $response.Status; body = $response.Body }
+            })
+        return @{ responses = $responses }
+    }
+
+    $response = Invoke-HostileTenantCall -Tenant $Tenant -Method $Method -Uri $Uri -Body $Body -InBatch $false
+    if ($response.Status -ge 400) {
+        throw (New-HostileTenantError -Status $response.Status -Code $response.Body.error.code)
+    }
+    return $response.Body
+}
+
+function Get-HostileTenantCreate {
+    # Every POST among -Requests that created an object in a collection, with the name it was given.
+    param([hashtable]$Tenant, [object[]]$Requests)
+
+    return @($Requests | Where-Object { $_.Method -eq 'POST' -and $Tenant.Collections.ContainsKey($_.Path) } | ForEach-Object {
+            $name = if ($_.Body['displayName']) { $_.Body['displayName'] } else { $_.Body['name'] }
+            [pscustomobject]@{ Path = $_.Path; Name = $name }
+        })
+}

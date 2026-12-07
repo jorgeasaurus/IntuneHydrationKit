@@ -228,10 +228,11 @@ function Import-IntuneConditionalAccessPolicy {
             }
 
             # Check if policy already exists using prefetched list.
-            # Check both current prefixed and legacy unprefixed names to avoid duplicates.
+            # Check both current prefixed and legacy unprefixed names to avoid duplicates
+            # (prefixed name only in strict prefix mode).
             $existingPolicyName = if ($existingPolicies.ContainsKey($displayName)) {
                 $displayName
-            } elseif ($policyName -and $existingPolicies.ContainsKey($policyName)) {
+            } elseif ($script:StrictImportPrefix -ne $true -and $policyName -and $existingPolicies.ContainsKey($policyName)) {
                 $policyName
             } else {
                 $null

@@ -77,7 +77,12 @@ function Import-HydrationDevicePreparationPolicy {
                 $groupName = "$($script:ImportPrefix)Windows Autopilot device preparation"
                 $safeGroupName = $groupName -replace "'", "''"
                 $groupResponse = Invoke-MgGraphRequest -Method GET -Uri "v1.0/groups?`$filter=displayName eq '$safeGroupName'" -ErrorAction Stop
-                $prepGroup = $groupResponse.value | Select-Object -First 1
+                $prepGroups = @($groupResponse.value)
+                if ($script:StrictImportPrefix -eq $true) {
+                    # Graph matches names without case; a strict run assigns only its own, exactly named group.
+                    $prepGroups = @($prepGroups | Where-Object { $_.displayName -ceq $groupName })
+                }
+                $prepGroup = $prepGroups | Select-Object -First 1
 
                 if ($prepGroup) {
                     # Set the enrollment time device membership target

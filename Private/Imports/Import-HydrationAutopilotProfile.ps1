@@ -38,10 +38,11 @@ function Import-HydrationAutopilotProfile {
     )
 
     try {
-        # Check if profile exists - check both prefixed and unprefixed names (backward compat with pre-prefix profiles)
+        # Check if profile exists - check both prefixed and unprefixed names (backward compat with pre-prefix profiles);
+        # strict prefix mode queries the prefixed name only
         $safeProfileName = $ProfileName -replace "'", "''"
         $filter = "displayName eq '$safeProfileName'"
-        if (-not [string]::IsNullOrWhiteSpace($TemplateBaseName) -and $TemplateBaseName -ne $ProfileName) {
+        if ($script:StrictImportPrefix -ne $true -and -not [string]::IsNullOrWhiteSpace($TemplateBaseName) -and $TemplateBaseName -ne $ProfileName) {
             $safeOriginalName = $TemplateBaseName -replace "'", "''"
             $filter += " or displayName eq '$safeOriginalName'"
         }
