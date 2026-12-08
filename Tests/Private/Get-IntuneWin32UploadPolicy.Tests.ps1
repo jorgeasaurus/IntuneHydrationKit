@@ -5,26 +5,20 @@ BeforeAll {
 }
 
 Describe 'Get-IntuneWin32UploadPolicy' {
-    It 'Should return the shared upload policy values' {
+    It 'Should return exactly the 5 shared upload policy keys and values' {
         $policy = Get-IntuneWin32UploadPolicy
 
         @($policy.Keys) | Should -Be @(
             'terminalStateSuffixes'
-            'retryableRenewalState'
             'sameUrlAuthRetries'
             'sameUrlAuthRetryDelayMs'
-            'renewalAttempts'
-            'renewalBackoffMs'
-            'renewalSettleMs'
-            'renewalCyclesPerFile'
+            'contentAttempts'
+            'renewalRefusedMessage'
         )
         $policy.terminalStateSuffixes | Should -Be @('Failed', 'TimedOut')
-        $policy.retryableRenewalState | Should -BeExactly 'azureStorageUriRenewalFailed'
         $policy.sameUrlAuthRetries | Should -Be 1
         $policy.sameUrlAuthRetryDelayMs | Should -Be 2000
-        $policy.renewalAttempts | Should -Be 3
-        $policy.renewalBackoffMs | Should -Be @(2000, 4000)
-        $policy.renewalSettleMs | Should -Be 10000
-        $policy.renewalCyclesPerFile | Should -Be 2
+        $policy.contentAttempts | Should -Be 3
+        $policy.renewalRefusedMessage | Should -BeExactly 'SAS renewal can not be started'
     }
 }

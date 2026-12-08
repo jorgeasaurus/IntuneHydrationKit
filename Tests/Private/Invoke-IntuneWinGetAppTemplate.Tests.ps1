@@ -376,5 +376,70 @@ Describe 'Invoke-IntuneWinGetAppTemplate' {
                 $result.Id | Should -Be '00000000-0000-0000-0000-000000000001'
             }
         }
+
+        It 'Should delete the app shell once and return Failed when content attempts are exhausted' {
+            $template = New-TestWinGetTemplate -WorkingRoot $script:testWorkingRoot
+
+            InModuleScope IntuneHydrationKit -Parameters @{
+                WorkingRoot = $script:testWorkingRoot
+                Template    = $template
+            } {
+                param($WorkingRoot, $Template)
+
+                Mock New-WinGetPackageMetadataFromTemplate {
+                    [pscustomobject]@{
+                        PackageIdentifier = 'Test.App'
+                        PackageVersion    = '1.0.0'
+                        Publisher         = 'Test Publisher'
+                        ManifestPath      = 'manifests/t/Test/App/1.0.0'
+                        SelectedInstaller = [pscustomobject]@{
+                            Architecture    = 'x64'
+                            Scope           = 'machine'
+                            InstallerLocale = 'en-US'
+                            InstallerType   = 'exe'
+                            InstallerUrl    = 'https://example.test/app.exe'
+                        }
+                    }
+                }
+                Mock New-WinGetWrapperFiles {
+                    [pscustomobject]@{
+                        InstallScriptPath   = Join-Path $WorkingRoot 'content\Install-WinGetPackage.ps1'
+                        UninstallScriptPath = Join-Path $WorkingRoot 'content\Uninstall-WinGetPackage.ps1'
+                    }
+                } -ParameterFilter { $Path -and $Template }
+                Mock New-IntuneWinPackagingContext { [pscustomobject]@{ SourcePath = $SourcePath; OutputPath = $OutputPath } }
+                Mock New-IntuneWinPackage {
+                    [pscustomobject]@{
+                        OutputPath      = Join-Path $WorkingRoot 'test-app.intunewin'
+                        SetupFile       = 'Install-WinGetPackage.ps1'
+                        UnencryptedSize = 1024
+                    }
+                } -ParameterFilter { $PackagingContext }
+                Mock New-WinGetOwnershipNotes { '' }
+                Mock Get-WinGetDetectionRules { @() }
+                Mock Get-RequirementArchitecture { 'x64' }
+                Mock New-IntuneWin32AppPayload { [pscustomobject]@{ appVersion = '1.0.0'; rules = @() } }
+                Mock Invoke-HydrationGraphRequest { [pscustomobject]@{ id = '00000000-0000-0000-0000-000000000001' } }
+                $exhaustedMessage = 'Win32 content upload failed: Azure Storage rejected the upload URL (403 AuthenticationFailed) in 3 of 3 content attempts. Attempts: 1=azureStorageUriRenewalFailed, 2=renewalRefused, 3=azureStorageUriRenewalFailed (same-URL retries 1 of 1, one renewUpload per attempt).'
+                Mock Publish-IntuneWin32AppContent {
+                    $null = Get-Command -Name Invoke-WebRequest
+                    throw [System.Management.Automation.ErrorRecord]::new(
+                        [Microsoft.PowerShell.Commands.HttpResponseException]::new($exhaustedMessage, [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::Forbidden)),
+                        'IntuneWin32ContentAttemptsExhausted',
+                        [System.Management.Automation.ErrorCategory]::InvalidResult,
+                        $null
+                    )
+                }
+                Mock Write-HydrationLog { }
+
+                $result = Invoke-IntuneWinGetAppTemplate -Template $Template -DisplayName 'Test App' -WorkingDirectory $WorkingRoot
+
+                $result.Action | Should -Be 'Failed'
+                $result.HttpStatus | Should -Be 403
+                $result.Status | Should -BeExactly $exhaustedMessage
+                Should -Invoke Invoke-HydrationGraphRequest -Exactly 1 -ParameterFilter { $Method -eq 'DELETE' -and $Uri -eq 'beta/deviceAppManagement/mobileApps/00000000-0000-0000-0000-000000000001' }
+                Should -Invoke Write-HydrationLog -Exactly 1 -ParameterFilter { $Message -eq '  CleanupDeleted: Test App' }
+            }
+        }
     }
 }
