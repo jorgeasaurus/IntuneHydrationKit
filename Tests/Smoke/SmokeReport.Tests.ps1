@@ -534,6 +534,20 @@ Describe 'The tenant-smoke workflow' {
         @($script:Workflow | Where-Object { $_ -match '^\s+persist-credentials: false$' }).Count | Should -Be $checkouts
     }
 
+    It 'Sweeps and compares the pre-rename tags in the preflight and final sweep only' {
+        # '[smoke-ps]' and '[smoke-web]' are the tags before the hyphen-free rename. Remove them here once
+        # the dev tenant has had one clean run with the new prefixes.
+        $allTags = "-Tag '[smokeps]', '[smokeweb]', '[smoke-ps]', '[smoke-web]' "
+        foreach ($job in 'preflight', 'final-sweep') {
+            $lines = @($script:Jobs[$job] | Where-Object { $_ -match 'Remove-SmokeObject\.ps1|Compare-SmokeInventory\.ps1' })
+            $lines | Should -HaveCount 2 -Because $job
+            $lines | ForEach-Object { $_.Contains($allTags) | Should -BeTrue -Because "${job}: $_" }
+        }
+        foreach ($job in $script:ToolJobs) {
+            $script:Jobs[$job] | Should -Not -Match '\[smoke-(ps|web)\]' -Because $job
+        }
+    }
+
     It 'Uses no secret and installs the web app without its scripts' {
         $script:Workflow | Should -Not -Match 'secrets\.'
         @($script:Workflow | Where-Object { $_ -match '\bnpm (ci|install)\b' }) | ForEach-Object { $_ | Should -Match 'npm ci --ignore-scripts$' }
