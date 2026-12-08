@@ -142,7 +142,7 @@ function Invoke-IntuneWinGetAppTemplate {
                 [System.Management.Automation.ErrorRecord]::new($exception, $ErrorId, [System.Management.Automation.ErrorCategory]::InvalidResult, $null)
             }
             if ($attempt -ge $policy.appAttempts) {
-                throw (& $newAttemptError "Win32 content upload failed in $attempt of $($policy.appAttempts) app attempts. $attemptList (same-URL retries $($policy.sameUrlAuthRetries) per request, one renewUpload per attempt)." 'IntuneWin32AppAttemptsExhausted')
+                throw (& $newAttemptError "Win32 content upload failed in $attempt of $($policy.appAttempts) app attempts. $attemptList (same-URL retries $(@($policy.sameUrlAuthRetryDelaysMs).Count) per request, one renewUpload per attempt)." 'IntuneWin32AppAttemptsExhausted')
             }
 
             $currentStep = 'Wait for app removal'

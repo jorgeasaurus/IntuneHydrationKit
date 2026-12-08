@@ -380,7 +380,7 @@ Describe 'Invoke-IntuneWinGetAppTemplate' {
 
     Context 'app attempts' {
         BeforeAll {
-            $script:E1 = 'Win32 content upload failed in 3 of 3 app attempts. Attempts: 1=azureStorageUriRenewalFailed, 2=renewalRefused, 3=azureStorageUriRenewalFailed (same-URL retries 1 per request, one renewUpload per attempt).'
+            $script:E1 = 'Win32 content upload failed in 3 of 3 app attempts. Attempts: 1=azureStorageUriRenewalFailed, 2=renewalRefused, 3=azureStorageUriRenewalFailed (same-URL retries 5 per request, one renewUpload per attempt).'
             $script:E2 = 'Win32 content upload failed in app attempt 1 of 3 (renewalRefused). The deleted app app-1 was still in the tenant after 60 s, so no new app was created. Attempts: 1=renewalRefused.'
 
             # Runs one import against a fake Graph. Each app attempt's upload follows one outcome:

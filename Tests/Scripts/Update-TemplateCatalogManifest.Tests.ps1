@@ -64,6 +64,14 @@ Describe 'Update-TemplateCatalogManifest' {
         }
     }
 
+    It 'Should publish sameUrlAuthRetryDelaysMs and neither retired key in win32Upload' {
+        $manifest = Get-Content -Path (Join-Path $script:RepoRoot 'Templates/catalog.manifest.json') -Raw | ConvertFrom-Json -AsHashtable
+
+        $manifest.win32Upload.sameUrlAuthRetryDelaysMs | Should -Be @(2000, 4000, 8000, 16000, 16000)
+        $manifest.win32Upload.Keys | Should -Not -Contain 'sameUrlAuthRetries'
+        $manifest.win32Upload.Keys | Should -Not -Contain 'sameUrlAuthRetryDelayMs'
+    }
+
     It 'Should report a stale manifest and name the fix when a template changes' {
         $root = New-CatalogFixture -Name 'Stale'
         (Invoke-CatalogScript -Root $root).ExitCode | Should -Be 0

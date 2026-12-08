@@ -14,8 +14,7 @@ function Get-IntuneWin32UploadPolicy {
 
     return [ordered]@{
         terminalStateSuffixes      = @('Failed', 'TimedOut')
-        sameUrlAuthRetries         = 1
-        sameUrlAuthRetryDelayMs    = 2000
+        sameUrlAuthRetryDelaysMs   = @(2000, 4000, 8000, 16000, 16000)
         appAttempts                = 3
         appRemovalWaitDelaysMs     = @(2000, 4000, 8000, 16000, 30000)
         renewalRefusedMessage      = 'SAS renewal can not be started'

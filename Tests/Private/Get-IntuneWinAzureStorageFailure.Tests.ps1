@@ -19,6 +19,22 @@ BeforeAll {
         )
         return $record
     }
+
+    # ErrorDetails as pwsh 7 gives it for an Azure Storage 403 body with a UTF-8 BOM: U+FEFF, then the XML text without tags.
+    function New-TagStrippedErrorRecord {
+        param([string]$HeaderCode, [string]$Detail)
+
+        $response = [System.Net.Http.HttpResponseMessage]::new(403)
+        if ($HeaderCode) { $response.Headers.Add('x-ms-error-code', $HeaderCode) }
+        $exception = [Microsoft.PowerShell.Commands.HttpResponseException]::new('Response status code does not indicate success: 403.', $response)
+        $record = [System.Management.Automation.ErrorRecord]::new($exception, 'WebCmdletWebResponseException', 'InvalidOperation', $null)
+        $record.ErrorDetails = [System.Management.Automation.ErrorDetails]::new(
+            [char]0xFEFF + "AuthenticationFailedServer failed to authenticate the request. Make sure the value of Authorization header is formed correctly including the signature.`nRequestId:11111111-2222-3333-4444-555555555555`nTime:2026-12-08T22:00:00.0000000Z$Detail"
+        )
+        return $record
+    }
+
+    $script:SasIdentifierDetail = 'SAS identifier cannot be found for specified signed identifier'
 }
 
 Describe 'Get-IntuneWinAzureStorageFailure' {
@@ -44,6 +60,52 @@ Describe 'Get-IntuneWinAzureStorageFailure' {
         $result = Get-IntuneWinAzureStorageFailure -ErrorRecord (New-WebCmdletErrorRecord -Status 403 -HeaderCode 'AuthenticationFailed' -Detail 'Some new reason')
 
         $result.AzureAuthDetail | Should -BeExactly 'other'
+    }
+
+    It 'Should classify the tag-stripped text form as signedIdentifierNotFound' {
+        $result = Get-IntuneWinAzureStorageFailure -ErrorRecord (New-TagStrippedErrorRecord -HeaderCode 'AuthenticationFailed' -Detail $script:SasIdentifierDetail)
+
+        $result.AzureErrorCode | Should -BeExactly 'AuthenticationFailed'
+        $result.AzureAuthDetail | Should -BeExactly 'signedIdentifierNotFound'
+        $result.IsAuthenticationFailed | Should -BeTrue
+    }
+
+    It 'Should classify the XML form as signedIdentifierNotFound' {
+        $result = Get-IntuneWinAzureStorageFailure -ErrorRecord (New-WebCmdletErrorRecord -Status 403 -HeaderCode 'AuthenticationFailed' -Detail $script:SasIdentifierDetail)
+
+        $result.AzureAuthDetail | Should -BeExactly 'signedIdentifierNotFound'
+    }
+
+    It 'Should classify signatureMismatch and timeWindow in the text form' {
+        (Get-IntuneWinAzureStorageFailure -ErrorRecord (New-TagStrippedErrorRecord -HeaderCode 'AuthenticationFailed' -Detail 'Signature did not match. String to sign used was rw')).AzureAuthDetail | Should -BeExactly 'signatureMismatch'
+        (Get-IntuneWinAzureStorageFailure -ErrorRecord (New-TagStrippedErrorRecord -HeaderCode 'AuthenticationFailed' -Detail 'Signed expiry time [x] must be after signed start time [y]')).AzureAuthDetail | Should -BeExactly 'timeWindow'
+    }
+
+    It 'Should return an empty detail when the text form has no detail after Time' {
+        $result = Get-IntuneWinAzureStorageFailure -ErrorRecord (New-TagStrippedErrorRecord -HeaderCode 'AuthenticationFailed' -Detail '')
+
+        $result.AzureAuthDetail | Should -BeExactly ''
+    }
+
+    It 'Should read AuthenticationFailed from the text form when the header is missing' {
+        $result = Get-IntuneWinAzureStorageFailure -ErrorRecord (New-TagStrippedErrorRecord -Detail $script:SasIdentifierDetail)
+
+        $result.AzureErrorCode | Should -BeExactly 'AuthenticationFailed'
+        $result.IsAuthenticationFailed | Should -BeTrue
+    }
+
+    It 'Should never return the raw detail text' {
+        $details = @($script:SasIdentifierDetail, 'Signature did not match. String to sign used was rw', 'Signature not valid in the specified time frame', 'Some new reason with sig=SECRETSIG', '')
+        $records = @(
+            foreach ($detail in $details) {
+                New-TagStrippedErrorRecord -HeaderCode 'AuthenticationFailed' -Detail $detail
+                New-WebCmdletErrorRecord -Status 403 -HeaderCode 'AuthenticationFailed' -Detail $detail
+            }
+        )
+
+        foreach ($record in $records) {
+            (Get-IntuneWinAzureStorageFailure -ErrorRecord $record).AzureAuthDetail | Should -BeIn @('signedIdentifierNotFound', 'signatureMismatch', 'timeWindow', 'other', '')
+        }
     }
 
     It 'Should not mark an error without an HTTP response as an authorization failure' {
