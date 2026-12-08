@@ -92,12 +92,10 @@ function Send-IntuneWinAzureStorageChunkedUpload {
                         throw (& $newUploadError "Win32 content upload failed: $rejection during $Operation (same-URL retries $sameUrlRetriesUsed of $($policy.sameUrlAuthRetries))." $failure.StatusCode)
                     }
 
-                    # The content file gets one renewUpload. Any other outcome fails this content attempt.
+                    # The content file gets one renewUpload. Any other outcome fails this app attempt, and the caller creates a new app.
                     $newAttemptFailed = {
                         param([string]$Reason)
-                        $record = & $newUploadError "$rejection during $Operation. Renewal outcome '$Reason'." $failure.StatusCode 'IntuneWin32ContentAttemptFailed' $Reason
-                        $record.Exception.Data['Rejection'] = $rejectionCode
-                        return $record
+                        & $newUploadError "$rejection during $Operation. Renewal outcome '$Reason'." $failure.StatusCode 'IntuneWin32ContentAttemptFailed' $Reason
                     }
                     if ($state.Renewed) {
                         throw (& $newAttemptFailed 'renewedUrlRejected')

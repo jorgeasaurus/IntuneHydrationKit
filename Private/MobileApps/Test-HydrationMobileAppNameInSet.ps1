@@ -15,6 +15,7 @@ function Test-HydrationMobileAppNameInSet {
         [string]$DisplayName,
 
         [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
         [System.Collections.Generic.HashSet[string]]$NameSet
     )
 
