@@ -184,7 +184,7 @@ Every tenant job has the static environment `dev-tenant-smoke` and `id-token: wr
 
 A tool job: inventory, create, delete plan, delete (live), sweep of its own tag (always), inventory and verify (always), secret scan, upload. Each step mints its own token with `Get-SmokeGuardedToken.ps1`, which runs the tenant guard before the token is used.
 
-The `preflight` and `final-sweep` jobs sweep and compare `[smokeps]` and `[smokeweb]` and also the older `[smoke-ps]` and `[smoke-web]`, so objects left by runs before the rename are removed and not reported as changes. The older tags can go once the dev tenant has had one clean run with the new prefixes.
+The `preflight` and `final-sweep` jobs sweep and compare both `[smokeps]` and `[smokeweb]`.
 
 ### Scripts
 
