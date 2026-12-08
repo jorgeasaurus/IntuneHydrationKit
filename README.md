@@ -509,7 +509,7 @@ Repair-IntuneBaselineScopeTag
 
 ## Weekly Tenant Smoke Test
 
-Every Monday at 11:23 UTC, `.github/workflows/tenant-smoke.yml` creates and deletes every template of this module and of the [web app](https://github.com/jorgeasaurus/IntuneHydrationKit-WebApp) in a dedicated dev tenant. It signs in with a GitHub OIDC federated credential, so no secret is stored. Each tool uses its own prefix (`[smoke-ps] `, `[smoke-web] `) with strict matching, so the run never sees, changes or deletes an object it did not create. A sweep and an inventory compare after every slice prove that no smoke object is left and no other object changed.
+Every Monday at 11:23 UTC, `.github/workflows/tenant-smoke.yml` creates and deletes every template of this module and of the [web app](https://github.com/jorgeasaurus/IntuneHydrationKit-WebApp) in a dedicated dev tenant. It signs in with a GitHub OIDC federated credential, so no secret is stored. Each tool uses its own prefix (`[smokeps] `, `[smokeweb] `) with strict matching, so the run never sees, changes or deletes an object it did not create. A sweep and an inventory compare after every slice prove that no smoke object is left and no other object changed.
 
 Outcomes are checked against `smoke/expected-outcomes.json`, and the two tools are compared per template. A red run opens or updates the issue "Weekly tenant smoke test failing"; a green run closes it. The design and the result format are in [`smoke/README.md`](smoke/README.md).
 
