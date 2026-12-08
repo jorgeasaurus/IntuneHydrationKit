@@ -398,11 +398,37 @@ function Invoke-GroupBatchImport {
         # Get Graph base URI for owner reference
         $graphBaseUri = (Get-HydrationGraphEnvironmentInfo -Environment $mgContext.Environment).Endpoint
 
-        # Create each SP owner group sequentially (need to add owner after creation)
+        # Create each SP owner group sequentially. The owner is set in the create request itself
+        # (owners@odata.bind), so there is no window in which the group exists without it. Graph can
+        # answer the separate owners/$ref call with 404 for a group it created seconds ago (run
+        # 48067005821: four 404s over 7 seconds). The separate call stays as the fallback.
         foreach ($groupDef in $spOwnerGroups) {
+            $ownerRef = $null
+            $ownerSetAtCreate = $false
+            if ($servicePrincipalId) {
+                $ownerRef = @{ "@odata.id" = "$graphBaseUri/v1.0/servicePrincipals/$servicePrincipalId" }
+            }
+
             try {
                 $groupBody = ConvertTo-HydrationGroupBody -GroupDefinition $groupDef -GroupType 'Static'
-                $newGroup = Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop
+                if ($ownerRef) {
+                    $groupBodyWithOwner = $groupBody.Clone()
+                    $groupBodyWithOwner['owners@odata.bind'] = @($ownerRef['@odata.id'])
+                    try {
+                        $newGroup = Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBodyWithOwner -ErrorAction Stop
+                        $ownerSetAtCreate = $true
+                    } catch {
+                        # A 4xx means no group was created, so creating it again without the owner is safe.
+                        $createStatus = Get-GraphStatusCode -ErrorRecord $_
+                        if ($createStatus -ne 400 -and $createStatus -ne 403 -and $createStatus -ne 404) {
+                            throw
+                        }
+                        Write-Verbose "  Create with owner for '$($groupDef.displayName)' failed ($createStatus). Creating it without the owner and adding the owner afterwards."
+                        $newGroup = Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop
+                    }
+                } else {
+                    $newGroup = Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop
+                }
             } catch {
                 $errorMessage = Get-GraphErrorMessage -ErrorRecord $_
                 $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -HttpStatus (Get-GraphStatusCode -ErrorRecord $_) -Action 'Failed' -Status $errorMessage
@@ -416,10 +442,15 @@ function Invoke-GroupBatchImport {
                 continue
             }
 
+            if ($ownerSetAtCreate) {
+                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $newGroup.id -Action 'Created' -Status 'Created with service principal owner'
+                Write-Verbose "  Created: $($groupDef.displayName) (with SP owner set at creation)"
+                continue
+            }
+
             # The group exists from here on, so a failed owner add never makes the result Failed.
-            # Graph can answer 404 for a group it created a moment ago. That, 429 and 5xx are retried
-            # after 1, 2 and 4 seconds.
-            $ownerRef = @{ "@odata.id" = "$graphBaseUri/v1.0/servicePrincipals/$servicePrincipalId" }
+            # Fallback when the create-with-owner request was refused: add the owner afterwards. Graph can
+            # answer 404 for a group it created a moment ago. That, 429 and 5xx are retried after 1, 2 and 4 seconds.
             $ownerError = $null
             foreach ($delaySeconds in 0, 1, 2, 4) {
                 if ($delaySeconds -gt 0) {

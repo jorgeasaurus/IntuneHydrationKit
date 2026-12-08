@@ -528,13 +528,129 @@ Describe 'Invoke-GroupBatchImport' {
 
             Should -Invoke Invoke-MgGraphRequest -ParameterFilter {
                 $Method -eq 'POST' -and
-                $Uri -like '*owners*' -and
-                $Body.'@odata.id' -eq 'https://dod-graph.microsoft.us/v1.0/servicePrincipals/sp-id-123'
+                $Uri -eq 'v1.0/groups' -and
+                @($Body['owners@odata.bind']) -contains 'https://dod-graph.microsoft.us/v1.0/servicePrincipals/sp-id-123'
             } -Times 1
         }
     }
 
-    Context 'When the owner add fails after the group was created' {
+    Context 'When the service principal owner is set in the create request' {
+        BeforeEach {
+            $script:spOwnerGroupDefs = @(
+                @{
+                    displayName                   = 'Windows Autopilot device preparation'
+                    description                   = 'Autopilot prep group'
+                    requiresServicePrincipalOwner = $true
+                }
+            )
+            $script:createBodies = [System.Collections.Generic.List[object]]::new()
+            $script:ownerAddCalls = 0
+            $script:createErrors = @()
+            $script:spLookupValue = @(@{ id = 'sp-id-123' })
+
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
+                return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like '*servicePrincipals*' } {
+                return @{ value = $script:spLookupValue }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
+                $script:createBodies.Add($Body)
+                $attempt = $script:createBodies.Count
+                if ($script:createErrors.Count -ge $attempt -and $script:createErrors[$attempt - 1]) {
+                    $exception = [System.Exception]::new('{"error":{"code":"Request_BadRequest","message":"refused"}}')
+                    $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue $script:createErrors[$attempt - 1]
+                    throw $exception
+                }
+                return @{ id = 'new-group-id'; displayName = 'Windows Autopilot device preparation' }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups/new-group-id/owners/$ref' } {
+                $script:ownerAddCalls++
+            }
+        }
+
+        It 'Should send the owner in the group POST body as owners@odata.bind with the service principal object id' {
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $script:createBodies | Should -HaveCount 1
+            $body = $script:createBodies[0]
+            $body.ContainsKey('owners@odata.bind') | Should -BeTrue
+            @($body['owners@odata.bind']) | Should -HaveCount 1
+            @($body['owners@odata.bind'])[0] | Should -BeExactly 'https://graph.microsoft.com/v1.0/servicePrincipals/sp-id-123'
+            $body.displayName | Should -BeExactly '[IHD] Windows Autopilot device preparation'
+            $body.securityEnabled | Should -BeTrue
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -BeExactly 'Created'
+            $result[0].Id | Should -BeExactly 'new-group-id'
+            $result[0].Status | Should -BeExactly 'Created with service principal owner'
+        }
+
+        It 'Should not call owners/$ref or sleep when the owner is set at creation' {
+            $null = Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static'
+
+            $script:ownerAddCalls | Should -Be 0
+            Should -Invoke Start-Sleep -Times 0 -Exactly -Scope It
+        }
+
+        It 'Should create the group without an owner key when no service principal is available' {
+            $script:spLookupValue = @()
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/servicePrincipals' } {
+                throw 'service principal create refused'
+            }
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static' -WarningAction SilentlyContinue)
+
+            $script:createBodies | Should -HaveCount 1
+            $script:createBodies[0].ContainsKey('owners@odata.bind') | Should -BeFalse
+            $result[0].Action | Should -BeExactly 'Created'
+            $result[0].Status | Should -BeExactly 'Created (SP owner not available)'
+        }
+
+        It 'Should create the group again without the owner and add the owner afterwards when the create-with-owner request is refused with <Status>' -ForEach @(
+            @{ Status = 400 }
+            @{ Status = 403 }
+            @{ Status = 404 }
+        ) {
+            $script:createErrors = @($Status)
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $script:createBodies | Should -HaveCount 2
+            $script:createBodies[0].ContainsKey('owners@odata.bind') | Should -BeTrue
+            $script:createBodies[1].ContainsKey('owners@odata.bind') | Should -BeFalse
+            $script:ownerAddCalls | Should -Be 1
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -BeExactly 'Created'
+            $result[0].Id | Should -BeExactly 'new-group-id'
+            $result[0].Status | Should -BeExactly 'Created with service principal owner'
+        }
+
+        It 'Should not create the group a second time when the create-with-owner request fails with a server error' {
+            $script:createErrors = @(500)
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static' -WarningAction SilentlyContinue)
+
+            $script:createBodies | Should -HaveCount 1
+            $script:ownerAddCalls | Should -Be 0
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -BeExactly 'Failed'
+            $result[0].HttpStatus | Should -Be 500
+        }
+
+        It 'Should report Failed when the create-with-owner request and the plain create are both refused' {
+            $script:createErrors = @(400, 400)
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static' -WarningAction SilentlyContinue)
+
+            $script:createBodies | Should -HaveCount 2
+            $script:ownerAddCalls | Should -Be 0
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -BeExactly 'Failed'
+            $result[0].HttpStatus | Should -Be 400
+        }
+    }
+
+    Context 'When the create-with-owner request is refused and the owner add fails after the group was created' {
         BeforeEach {
             $script:spOwnerGroupDefs = @(
                 @{
@@ -547,6 +663,8 @@ Describe 'Invoke-GroupBatchImport' {
             $script:ownerAddFailures = 0
             $script:ownerAddStatus = 404
             $script:groupCreateFails = $false
+            # The create-with-owner request is refused, so the owner is added afterwards (the fallback).
+            $script:createWithOwnerRefused = $true
 
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
                 return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
@@ -557,6 +675,11 @@ Describe 'Invoke-GroupBatchImport' {
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
                 if ($script:groupCreateFails) {
                     $exception = [System.Exception]::new('{"error":{"code":"Request_BadRequest","message":"Invalid group"}}')
+                    $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 400
+                    throw $exception
+                }
+                if ($script:createWithOwnerRefused -and $Body.ContainsKey('owners@odata.bind')) {
+                    $exception = [System.Exception]::new('{"error":{"code":"Request_BadRequest","message":"owners@odata.bind refused"}}')
                     $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 400
                     throw $exception
                 }
