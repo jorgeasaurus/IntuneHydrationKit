@@ -6,9 +6,10 @@ BeforeAll {
 
 Describe 'Get-SmokeTag' {
     It 'Should trim <Prefix> to <Tag>' -ForEach @(
+        @{ Prefix = '[smokeps] '; Tag = '[smokeps]' }
+        @{ Prefix = '[smokeweb] '; Tag = '[smokeweb]' }
+        @{ Prefix = '[smokeps]'; Tag = '[smokeps]' }
         @{ Prefix = '[smoke-ps] '; Tag = '[smoke-ps]' }
-        @{ Prefix = '[smoke-web] '; Tag = '[smoke-web]' }
-        @{ Prefix = '[smoke-ps]'; Tag = '[smoke-ps]' }
     ) {
         Get-SmokeTag -Prefix $Prefix | Should -BeExactly $Tag
     }
@@ -17,41 +18,44 @@ Describe 'Get-SmokeTag' {
         @{ Prefix = '[IHD] ' }
         @{ Prefix = '' }
         @{ Prefix = '   ' }
-        @{ Prefix = 'smoke-ps' }
+        @{ Prefix = 'smokeps' }
         @{ Prefix = '[smoke-] ' }
-        @{ Prefix = '[smoke-ps] [IHD]' }
+        @{ Prefix = '[smoke] ' }
+        @{ Prefix = '[smokeps-] ' }
+        @{ Prefix = '[smokeps] [IHD]' }
     ) {
         { Get-SmokeTag -Prefix $Prefix } | Should -Throw '*is not a smoke prefix*'
     }
 }
 
 Describe 'Test-SmokeName' {
-    It "Should treat '<Name>' as smoke-named for [smoke-ps]" -ForEach @(
-        @{ Name = '[smoke-ps] Block legacy authentication' }
-        @{ Name = '7-Zip - [smoke-ps]' }
-        @{ Name = '[SMOKE-PS] Block legacy authentication' }
-        @{ Name = '7-Zip - [Smoke-PS]' }
+    It "Should treat '<Name>' as smoke-named for [smokeps]" -ForEach @(
+        @{ Name = '[smokeps] Block legacy authentication' }
+        @{ Name = '7-Zip - [smokeps]' }
+        @{ Name = '[SMOKEPS] Block legacy authentication' }
+        @{ Name = '7-Zip - [SmokePS]' }
     ) {
-        Test-SmokeName -Name $Name -Tag '[smoke-ps]' | Should -BeTrue
+        Test-SmokeName -Name $Name -Tag '[smokeps]' | Should -BeTrue
     }
 
-    It "Should not treat '<Name>' as smoke-named for [smoke-ps]" -ForEach @(
-        @{ Name = '[smoke-ps]Block legacy authentication' }
-        @{ Name = 'Block legacy authentication [smoke-ps]' }
-        @{ Name = '[IHD] [smoke-ps] Block legacy authentication' }
+    It "Should not treat '<Name>' as smoke-named for [smokeps]" -ForEach @(
+        @{ Name = '[smokeps]Block legacy authentication' }
+        @{ Name = 'Block legacy authentication [smokeps]' }
+        @{ Name = '[IHD] [smokeps] Block legacy authentication' }
         @{ Name = '[IHD] Block legacy authentication' }
         @{ Name = '7-Zip - [IHD]' }
-        @{ Name = '[smoke-psx] Block legacy authentication' }
-        @{ Name = '[smoke-web] Block legacy authentication' }
+        @{ Name = '[smokepsx] Block legacy authentication' }
+        @{ Name = '[smoke-ps] Block legacy authentication' }
+        @{ Name = '[smokeweb] Block legacy authentication' }
         @{ Name = 'Block legacy authentication' }
         @{ Name = '' }
         @{ Name = $null }
     ) {
-        Test-SmokeName -Name $Name -Tag '[smoke-ps]' | Should -BeFalse
+        Test-SmokeName -Name $Name -Tag '[smokeps]' | Should -BeFalse
     }
 
     It 'Should accept the prefix in place of the tag' {
-        Test-SmokeName -Name '[smoke-ps] Block legacy authentication' -Tag '[smoke-ps] ' | Should -BeTrue
+        Test-SmokeName -Name '[smokeps] Block legacy authentication' -Tag '[smokeps] ' | Should -BeTrue
     }
 
     It 'Should refuse the production tag' {
@@ -61,14 +65,14 @@ Describe 'Test-SmokeName' {
 
 Describe 'Remove-SmokeTag' {
     It "Should turn '<Name>' into '<Expected>'" -ForEach @(
-        @{ Name = '[smoke-ps] Block legacy authentication'; Expected = 'Block legacy authentication' }
-        @{ Name = '7-Zip - [smoke-ps]'; Expected = '7-Zip' }
-        @{ Name = '[SMOKE-PS] Block legacy authentication'; Expected = 'Block legacy authentication' }
+        @{ Name = '[smokeps] Block legacy authentication'; Expected = 'Block legacy authentication' }
+        @{ Name = '7-Zip - [smokeps]'; Expected = '7-Zip' }
+        @{ Name = '[SMOKEPS] Block legacy authentication'; Expected = 'Block legacy authentication' }
         @{ Name = 'Block legacy authentication'; Expected = 'Block legacy authentication' }
-        @{ Name = '[smoke-web] Block legacy authentication'; Expected = '[smoke-web] Block legacy authentication' }
+        @{ Name = '[smokeweb] Block legacy authentication'; Expected = '[smokeweb] Block legacy authentication' }
         @{ Name = '[IHD] Block legacy authentication'; Expected = '[IHD] Block legacy authentication' }
     ) {
-        Remove-SmokeTag -Name $Name -Tag '[smoke-ps] ' | Should -BeExactly $Expected
+        Remove-SmokeTag -Name $Name -Tag '[smokeps] ' | Should -BeExactly $Expected
     }
 
     It 'Should refuse the production tag' {
@@ -156,7 +160,7 @@ Describe 'Read-SmokeResult' {
 
             $data = [ordered]@{
                 schema = 'smoke-results.v1'; tool = 'module'; toolVersion = '1.4.3'; toolSha = $null; catalogSha = $null
-                slice = 'core'; phase = 'create'; mode = 'offline'; prefix = '[smoke-ps] '; aborted = $false; abortMessage = $null
+                slice = 'core'; phase = 'create'; mode = 'offline'; prefix = '[smokeps] '; aborted = $false; abortMessage = $null
                 items = @($Items)
             }
             foreach ($key in $Change.Keys) { $data[$key] = $Change[$key] }

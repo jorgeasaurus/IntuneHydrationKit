@@ -14,14 +14,14 @@
     The fake tenant holds Microsoft 365 E3 (Intune, Entra ID P1, Windows Enterprise E3, no P2), the
     'Intune Provisioning Client' service principal, and a hostile set of objects: kit objects '[IHD] X',
     bare-named objects with and without the marker, a disabled bare-named Conditional Access policy, an
-    unprefixed WinGet remediation, look-alikes of the smoke names ('[SMOKE-PS] X', '[Smoke-Web] X', a
+    unprefixed WinGet remediation, look-alikes of the smoke names ('[SMOKEPS] X', '[SmokeWeb] X', a
     leading space) and one leftover of each tag from an earlier run. A Conditional Access policy that
     targets agents gets Graph's 400 / 1267 answer.
 
     The steps are those of a tenant job, each with the real script:
     guard (Assert-SmokeTenant.ps1, unsigned offline token) -> inventory before -> sweep of both tags ->
     for each slice: create (each recorded objectType holds its id), delete-plan + Assert-SmokeDeletePlan.ps1,
-    delete, sweep of '[smoke-ps]' with -ExpectEmpty -> inventory after -> Compare-SmokeInventory.ps1 -> no
+    delete, sweep of '[smokeps]' with -ExpectEmpty -> inventory after -> Compare-SmokeInventory.ps1 -> no
     write named a pre-existing object -> the fake answered every request.
 
     Writes, under -OutDir, what a tenant job writes: results/smoke-results.module.<slice>.<phase>.json,

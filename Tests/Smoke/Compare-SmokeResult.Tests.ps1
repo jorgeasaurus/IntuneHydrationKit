@@ -279,7 +279,7 @@ Describe 'Compare-SmokeResult' {
                 $results = Read-SmokeJson -Path (Join-Path $script:Fixtures "parity-$tool-core-create.json")
                 $results.phase = 'delete'
                 $results.items = @(if ($tool -eq 'webapp') {
-                        [ordered]@{ category = 'conditionalAccess'; templatePath = 'ConditionalAccess/Lone policy.json'; name = 'Lone policy'; rawName = '[smoke-web] Lone policy'; objectType = $null; outcome = $Outcome; graphStatus = $null; graphCode = $null; subCode = $null; message = $Message; id = $null }
+                        [ordered]@{ category = 'conditionalAccess'; templatePath = 'ConditionalAccess/Lone policy.json'; name = 'Lone policy'; rawName = '[smokeweb] Lone policy'; objectType = $null; outcome = $Outcome; graphStatus = $null; graphCode = $null; subCode = $null; message = $Message; id = $null }
                     })
                 $paths[$tool] = Join-Path $TestDrive "$tool-lone-delete.json"
                 Write-SmokeJson -InputObject $results -Path $paths[$tool]

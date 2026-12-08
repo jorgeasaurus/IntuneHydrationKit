@@ -58,6 +58,20 @@ Describe 'Bundled template contracts' {
         $releaseNotes | Should -Not -Match 'Install directly from the PowerShell Gallery'
     }
 
+    It 'Should keep hyphens out of Autopilot deployment profile names and descriptions' {
+        # Graph answers 400 BadRequest to a windowsAutopilotDeploymentProfiles POST with '-' in either field.
+        $profiles = @(Get-ChildItem -Path (Join-Path $modulePath 'Templates/Enrollment') -Filter '*.json' -File -Recurse | ForEach-Object {
+                $template = Get-Content -Path $_.FullName -Raw | ConvertFrom-Json -Depth 100
+                if ("$($template.'@odata.type')" -like '*WindowsAutopilotDeploymentProfile') {
+                    [pscustomobject]@{ File = $_.Name; DisplayName = "$($template.displayName)"; Description = "$($template.description)" }
+                }
+            })
+
+        $profiles.Count | Should -BeGreaterThan 0
+        $offenders = @($profiles | Where-Object { $_.DisplayName -like '*-*' -or $_.Description -like '*-*' } | ForEach-Object { "$($_.File): '$($_.DisplayName)' / '$($_.Description)'" })
+        $offenders | Should -BeNullOrEmpty
+    }
+
     It 'Should load bundled dynamic group templates as valid JSON with unique names' {
         $script:DynamicGroupTemplates.Count | Should -BeGreaterThan 0
         $displayNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)

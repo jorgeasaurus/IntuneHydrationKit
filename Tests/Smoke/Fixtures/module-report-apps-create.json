@@ -18,7 +18,7 @@
   },
   "Results": [
     {
-      "Name": "7-Zip - [smoke-ps]",
+      "Name": "7-Zip - [smokeps]",
       "Action": "Created",
       "Status": "24.09",
       "Timestamp": "2026-12-07 09:52:00",
@@ -29,7 +29,7 @@
       "ImportKey": "mobileApps"
     },
     {
-      "Name": "Microsoft Edge - [smoke-ps]",
+      "Name": "Microsoft Edge - [smokeps]",
       "Action": "Created",
       "Status": "Success",
       "Timestamp": "2026-12-07 09:58:00",
@@ -39,7 +39,7 @@
       "ImportKey": "mobileApps"
     },
     {
-      "Name": "Company Portal - [smoke-ps]",
+      "Name": "Company Portal - [smokeps]",
       "Action": "Failed",
       "Status": "HTTP 400 - Invalid request - The app is not available in this tenant",
       "Timestamp": "2026-12-07 09:58:01",
@@ -50,7 +50,7 @@
       "ImportKey": "mobileApps"
     },
     {
-      "Name": "[smoke-ps] WinGet App Updates (System)",
+      "Name": "[smokeps] WinGet App Updates (System)",
       "Action": "Created",
       "Status": "Packages=1",
       "Timestamp": "2026-12-07 09:59:00",

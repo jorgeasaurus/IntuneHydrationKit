@@ -79,7 +79,7 @@ function Invoke-IntuneHydration {
     .PARAMETER ReportFormats
         Report formats to generate (markdown, json)
     .PARAMETER ImportPrefix
-        Name prefix for the run, a bracketed tag and one space such as '[smoke-ps] '. Overrides options.importPrefix
+        Name prefix for the run, a bracketed tag and one space such as '[smokeps] '. Overrides options.importPrefix
         of a settings file. Defaults to '[IHD] '. With any other prefix the run is strict: an existing object counts as
         already created, or as a delete candidate, only when its name starts with exactly this prefix, so unprefixed
         and '[IHD] ' objects are never skipped over, changed or deleted.
@@ -116,7 +116,7 @@ function Invoke-IntuneHydration {
 
         Run with access token authentication and specific imports enabled.
     .EXAMPLE
-        Invoke-IntuneHydration -SettingsPath ./settings.json -ImportPrefix '[smoke-ps] '
+        Invoke-IntuneHydration -SettingsPath ./settings.json -ImportPrefix '[smokeps] '
 
         Run a settings file with its own name prefix, leaving objects without that prefix alone.
     #>

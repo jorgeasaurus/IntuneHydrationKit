@@ -5,7 +5,9 @@ function Import-HydrationAutopilotProfile {
     .DESCRIPTION
         Skips creation when any profile with a matching prefixed or legacy name
         exists. Retries with safe defaults when the tenant lacks licensing for
-        pre-provisioning or hardware hash extraction.
+        pre-provisioning or hardware hash extraction. Fails before the request,
+        also in a dry run, when the profile name or description has a hyphen,
+        because Graph rejects it with 400.
     .PARAMETER Template
         Parsed enrollment template object.
     .PARAMETER ProfileName
@@ -64,14 +66,20 @@ function Import-HydrationAutopilotProfile {
             return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDeploymentProfile' -Id $existingProfileId -Action 'Skipped' -Status 'Already exists'
         }
 
+        # Graph answers 400 BadRequest to an Autopilot deployment profile with a hyphen (-) anywhere in
+        # its displayName or description, so the hydration tag is joined with a space and a name or
+        # description with a hyphen fails here, before the dry-run result and the POST.
+        $profileDescription = New-HydrationDescription -ExistingText $Template.description -Separator ' '
+        foreach ($field in @{ displayName = $ProfileName; description = $profileDescription }.GetEnumerator()) {
+            if ($field.Value -like '*-*') {
+                throw "Autopilot deployment profile $($field.Key) '$($field.Value)' contains a hyphen (-). Graph rejects it with 400 BadRequest. Remove the hyphen from the import prefix or the template."
+            }
+        }
+
         if (-not $PSCmdlet.ShouldProcess($ProfileName, "Create Autopilot deployment profile")) {
             Write-HydrationLog -Message "  WouldCreate: $ProfileName" -Level Info
             return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDeploymentProfile' -Action 'WouldCreate' -Status 'DryRun'
         }
-
-        # Autopilot deployment profiles reject the ' - ' separator in descriptions;
-        # use a space-only separator so no dash is introduced by the hydration tag.
-        $profileDescription = New-HydrationDescription -ExistingText $Template.description -Separator ' '
 
         # Apply custom device name template if provided
         $deviceName = if ($DeviceNameTemplate) { $DeviceNameTemplate } else { $Template.deviceNameTemplate }

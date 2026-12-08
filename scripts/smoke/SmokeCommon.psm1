@@ -27,10 +27,11 @@ $script:SmokeOutcomes = [ordered]@{
 function Get-SmokeTag {
     <#
     .SYNOPSIS
-        Returns the smoke tag of a prefix: '[smoke-ps] ' gives '[smoke-ps]'.
+        Returns the smoke tag of a prefix: '[smokeps] ' gives '[smokeps]'.
     .DESCRIPTION
-        Throws unless the trimmed prefix has the form '[smoke-<name>]', so that no smoke script
-        can run with the production tag '[IHD]' or an empty tag.
+        Throws unless the trimmed prefix has the form '[smoke<name>]', for example '[smokeps]', so
+        that no smoke script can run with the production tag '[IHD]' or an empty tag. The older
+        '[smoke-<name>]' form is still accepted, so leftovers of earlier runs can be swept.
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -41,8 +42,8 @@ function Get-SmokeTag {
     )
 
     $tag = $Prefix.Trim()
-    if ($tag -notmatch '^\[smoke-[a-z0-9-]+\]$') {
-        throw "'$Prefix' is not a smoke prefix. A smoke prefix is '[smoke-<name>] ', for example '[smoke-ps] '."
+    if ($tag -notmatch '^\[smoke-?[a-z0-9]+(-[a-z0-9]+)*\]$') {
+        throw "'$Prefix' is not a smoke prefix. A smoke prefix is '[smoke<name>] ', for example '[smokeps] '."
     }
 
     return $tag
@@ -56,7 +57,7 @@ function Test-SmokeName {
         The smoke tag or the prefix it comes from.
     .PARAMETER CaseSensitive
         Compare the tag with its case. The sweeper, the inventory compare and the delete plan check use it,
-        so '[SMOKE-PS] X' is never treated as the run's own object.
+        so '[SMOKEPS] X' is never treated as the run's own object.
     #>
     [CmdletBinding()]
     [OutputType([bool])]

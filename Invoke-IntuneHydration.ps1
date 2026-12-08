@@ -70,7 +70,7 @@
 .PARAMETER ReportFormats
     Report formats to generate (markdown, json)
 .PARAMETER ImportPrefix
-    Name prefix for the run, a bracketed tag and one space such as '[smoke-ps] '. Overrides options.importPrefix
+    Name prefix for the run, a bracketed tag and one space such as '[smokeps] '. Overrides options.importPrefix
     of a settings file. With a prefix other than the default '[IHD] ', only objects whose name starts with it count
     as already created or as delete candidates.
 .PARAMETER WhatIf

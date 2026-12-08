@@ -7,10 +7,12 @@
     Knows nothing of templates or the hydration marker. It reads every collection of Get-SmokeCollection
     and nothing else, and deletes:
 
-    - every object whose name is smoke-named for one of the tags, case included ('[SMOKE-PS] X' is not);
+    - every object whose name is smoke-named for one of the tags, case included ('[SMOKEPS] X' is not);
     - every id of the -CreatedIdsPath files that is still smoke-named. The id is looked up in all those
       listings, and when none has it, with a GET on the fixed collection named by objectType. The file's url
       is never used.
+      A recorded id that answers 404 is gone. So is one that answers 400 on configurationPolicies or
+      compliancePolicies: Graph answers 400, not 404, for a deleted id there.
 
     A collection that needs a licence and answers 400, 403 or 404 is listed in unreadable. Any other failure
     to list a collection is a failed record: its smoke objects were not found. The other collections are
@@ -28,7 +30,7 @@
     Exit 1 when the report has findings: a refused object, a failed listing, read or delete, a recorded id
     that is not smoke-named, or a deletion under -ExpectEmpty.
 .PARAMETER Tag
-    Smoke tags or prefixes, for example '[smoke-ps]', '[smoke-web]'.
+    Smoke tags or prefixes, for example '[smokeps]', '[smokeweb]'.
 .PARAMETER AccessToken
     Graph token (SecureString).
 .PARAMETER OutFile
@@ -40,7 +42,7 @@
 .PARAMETER GraphBaseUri
     Graph host, https://graph.microsoft.com by default.
 .EXAMPLE
-    ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smoke-ps]', '[smoke-web]' -AccessToken $token -OutFile ./smoke-out/sweep.final.json
+    ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smokeps]', '[smokeweb]' -AccessToken $token -OutFile ./smoke-out/sweep.final.json
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -127,6 +129,9 @@ foreach ($path in $listing.Keys) {
     }
 }
 
+# Graph answers 400, not 404, to a GET by id of a deleted object in these two collections.
+$badRequestWhenGone = 'deviceManagement/configurationPolicies', 'deviceManagement/compliancePolicies'
+
 foreach ($file in @($CreatedIdsPath | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) })) {
     foreach ($entry in @(Read-SmokeJson -Path $file)) {
         $id = "$($entry['id'])"
@@ -142,7 +147,9 @@ foreach ($file in @($CreatedIdsPath | Where-Object { $_ -and (Test-Path -Literal
                 $listing[$objectType][$id] = "$(Get-SmokeProperty -InputObject $object -Name $collectionByPath[$objectType].Name)"
                 $foundIn = @($objectType)
             } catch {
-                if ((Get-SmokeHttpStatus -ErrorRecord $_) -ne 404) {
+                $status = Get-SmokeHttpStatus -ErrorRecord $_
+                $gone = $status -eq 404 -or ($status -eq 400 -and $objectType -in $badRequestWhenGone)
+                if (-not $gone) {
                     $report.failed.Add((New-SmokeRecord -Collection $objectType -Id $id -Name $entry['rawName'] -Reason $_.Exception.Message))
                 }
             }

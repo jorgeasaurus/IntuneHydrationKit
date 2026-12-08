@@ -13,7 +13,7 @@
     "slice": { "enum": ["core", "apps", "cis"] },
     "phase": { "enum": ["create", "delete-plan", "delete"] },
     "mode": { "enum": ["offline", "dry-run", "live"] },
-    "prefix": { "type": "string", "minLength": 1, "description": "Name prefix of the run, for example '[smoke-ps] '. The smoke tag is this value trimmed." },
+    "prefix": { "type": "string", "minLength": 1, "description": "Name prefix of the run, for example '[smokeps] '. The smoke tag is this value trimmed." },
     "aborted": { "type": "boolean", "description": "True when the run stopped before the end. The items are then incomplete." },
     "abortMessage": { "type": ["string", "null"] },
     "items": {

@@ -13,7 +13,7 @@ BeforeAll {
             [string]$Slice = 'core',
             [string]$Phase = 'create',
             [string]$Mode = 'live',
-            [string]$Prefix = '[smoke-ps] ',
+            [string]$Prefix = '[smokeps] ',
             [string]$AbortMessage
         )
 
@@ -67,7 +67,7 @@ Describe 'ConvertTo-SmokeResult' {
             $script:Results.slice | Should -BeExactly 'core'
             $script:Results.phase | Should -BeExactly 'create'
             $script:Results.mode | Should -BeExactly 'live'
-            $script:Results.prefix | Should -BeExactly '[smoke-ps] '
+            $script:Results.prefix | Should -BeExactly '[smokeps] '
             $script:Results.aborted | Should -BeFalse
             $script:Results.abortMessage | Should -BeNullOrEmpty
         }
@@ -82,23 +82,23 @@ Describe 'ConvertTo-SmokeResult' {
 
         It 'Should keep every result as one item, in order' {
             $script:Results.items.rawName | Should -Be @(
-                '[smoke-ps] Windows Devices'
-                '[smoke-ps] Windows 11'
-                '[smoke-ps] Block legacy authentication'
-                '[smoke-ps] Block all agent users from accessing resources'
-                '[smoke-ps] Require multifactor authentication for risky sign-ins'
-                '[smoke-ps] Secure account recovery with identity verification (Preview)'
-                '[smoke-ps] Autopilot - User Driven'
+                '[smokeps] Windows Devices'
+                '[smokeps] Windows 11'
+                '[smokeps] Block legacy authentication'
+                '[smokeps] Block all agent users from accessing resources'
+                '[smokeps] Require multifactor authentication for risky sign-ins'
+                '[smokeps] Secure account recovery with identity verification (Preview)'
+                '[smokeps] Autopilot - User Driven'
             )
         }
 
         It "Should turn '<RawName>' into '<Name>' in <Category> with outcome <Outcome>" -ForEach @(
-            @{ RawName = '[smoke-ps] Windows Devices'; Name = 'Windows Devices'; Category = 'dynamicGroups'; Outcome = 'created'; TemplatePath = 'DynamicGroups/OS-Groups.json' }
-            @{ RawName = '[smoke-ps] Windows 11'; Name = 'Windows 11'; Category = 'deviceFilters'; Outcome = 'created'; TemplatePath = 'Filters/Windows-OSVersion-Filters.json' }
-            @{ RawName = '[smoke-ps] Block legacy authentication'; Name = 'Block legacy authentication'; Category = 'conditionalAccess'; Outcome = 'created'; TemplatePath = 'ConditionalAccess/Block legacy authentication.json' }
-            @{ RawName = '[smoke-ps] Require multifactor authentication for risky sign-ins'; Name = 'Require multifactor authentication for risky sign-ins'; Category = 'conditionalAccess'; Outcome = 'skipped-gated'; TemplatePath = 'ConditionalAccess/Require multifactor authentication for risky sign-ins.json' }
-            @{ RawName = '[smoke-ps] Secure account recovery with identity verification (Preview)'; Name = 'Secure account recovery with identity verification (Preview)'; Category = 'conditionalAccess'; Outcome = 'skipped-gated'; TemplatePath = 'ConditionalAccess/Secure account recovery with identity verification (Preview).json' }
-            @{ RawName = '[smoke-ps] Autopilot - User Driven'; Name = 'Autopilot - User Driven'; Category = 'enrollmentProfiles'; Outcome = 'failed'; TemplatePath = 'Enrollment/Windows-Autopilot-Profile.json' }
+            @{ RawName = '[smokeps] Windows Devices'; Name = 'Windows Devices'; Category = 'dynamicGroups'; Outcome = 'created'; TemplatePath = 'DynamicGroups/OS-Groups.json' }
+            @{ RawName = '[smokeps] Windows 11'; Name = 'Windows 11'; Category = 'deviceFilters'; Outcome = 'created'; TemplatePath = 'Filters/Windows-OSVersion-Filters.json' }
+            @{ RawName = '[smokeps] Block legacy authentication'; Name = 'Block legacy authentication'; Category = 'conditionalAccess'; Outcome = 'created'; TemplatePath = 'ConditionalAccess/Block legacy authentication.json' }
+            @{ RawName = '[smokeps] Require multifactor authentication for risky sign-ins'; Name = 'Require multifactor authentication for risky sign-ins'; Category = 'conditionalAccess'; Outcome = 'skipped-gated'; TemplatePath = 'ConditionalAccess/Require multifactor authentication for risky sign-ins.json' }
+            @{ RawName = '[smokeps] Secure account recovery with identity verification (Preview)'; Name = 'Secure account recovery with identity verification (Preview)'; Category = 'conditionalAccess'; Outcome = 'skipped-gated'; TemplatePath = 'ConditionalAccess/Secure account recovery with identity verification (Preview).json' }
+            @{ RawName = '[smokeps] Autopilot - User Driven'; Name = 'Autopilot - User Driven'; Category = 'enrollmentProfiles'; Outcome = 'failed'; TemplatePath = 'Enrollment/Windows-Autopilot-Profile.json' }
         ) {
             $item = Get-ResultItem -Results $script:Results -RawName $RawName
 
@@ -109,7 +109,7 @@ Describe 'ConvertTo-SmokeResult' {
         }
 
         It 'Should keep the Graph status, code, sub code and message of the batch failure' {
-            $item = Get-ResultItem -Results $script:Results -RawName '[smoke-ps] Block all agent users from accessing resources'
+            $item = Get-ResultItem -Results $script:Results -RawName '[smokeps] Block all agent users from accessing resources'
 
             $item.outcome | Should -BeExactly 'failed'
             $item.graphStatus | Should -Be 400
@@ -121,7 +121,7 @@ Describe 'ConvertTo-SmokeResult' {
         }
 
         It 'Should give an item without a Graph error null status, code and sub code' {
-            $item = Get-ResultItem -Results $script:Results -RawName '[smoke-ps] Block legacy authentication'
+            $item = Get-ResultItem -Results $script:Results -RawName '[smokeps] Block legacy authentication'
 
             $item.graphStatus | Should -BeNullOrEmpty
             $item.graphCode | Should -BeNullOrEmpty
@@ -152,10 +152,10 @@ Describe 'ConvertTo-SmokeResult' {
         }
 
         It "Should turn '<RawName>' into '<Name>'" -ForEach @(
-            @{ RawName = '7-Zip - [smoke-ps]'; Name = '7-Zip'; Outcome = 'created'; TemplatePath = 'MobileApps/Windows/WinGet/Apps/7-zip.json' }
-            @{ RawName = 'Microsoft Edge - [smoke-ps]'; Name = 'Microsoft Edge'; Outcome = 'created'; TemplatePath = 'MobileApps/macOS/MicrosoftEdge.json' }
-            @{ RawName = 'Company Portal - [smoke-ps]'; Name = 'Company Portal'; Outcome = 'failed'; TemplatePath = 'MobileApps/Windows/Store/CompanyPortal.json' }
-            @{ RawName = '[smoke-ps] WinGet App Updates (System)'; Name = 'WinGet App Updates (System)'; Outcome = 'created'; TemplatePath = $null }
+            @{ RawName = '7-Zip - [smokeps]'; Name = '7-Zip'; Outcome = 'created'; TemplatePath = 'MobileApps/Windows/WinGet/Apps/7-zip.json' }
+            @{ RawName = 'Microsoft Edge - [smokeps]'; Name = 'Microsoft Edge'; Outcome = 'created'; TemplatePath = 'MobileApps/macOS/MicrosoftEdge.json' }
+            @{ RawName = 'Company Portal - [smokeps]'; Name = 'Company Portal'; Outcome = 'failed'; TemplatePath = 'MobileApps/Windows/Store/CompanyPortal.json' }
+            @{ RawName = '[smokeps] WinGet App Updates (System)'; Name = 'WinGet App Updates (System)'; Outcome = 'created'; TemplatePath = $null }
         ) {
             $item = Get-ResultItem -Results $script:Results -RawName $RawName
 
@@ -166,7 +166,7 @@ Describe 'ConvertTo-SmokeResult' {
         }
 
         It 'Should keep the status and code of the failed app' {
-            $item = Get-ResultItem -Results $script:Results -RawName 'Company Portal - [smoke-ps]'
+            $item = Get-ResultItem -Results $script:Results -RawName 'Company Portal - [smokeps]'
 
             $item.graphStatus | Should -Be 400
             $item.graphCode | Should -BeExactly 'BadRequest'
@@ -184,7 +184,7 @@ Describe 'ConvertTo-SmokeResult' {
             @{ Action = 'WouldDelete'; Outcome = 'would-delete' }
             @{ Action = 'Failed'; Outcome = 'failed' }
         ) {
-            $report = New-Report -Result @{ Name = '[smoke-ps] Item'; Action = $Action; Status = 'Success'; ImportKey = 'deviceFilters' }
+            $report = New-Report -Result @{ Name = '[smokeps] Item'; Action = $Action; Status = 'Success'; ImportKey = 'deviceFilters' }
 
             $results = Read-SmokeResult -Path (Invoke-Converter -ReportPath $report)
 
@@ -221,7 +221,7 @@ Describe 'ConvertTo-SmokeResult' {
             @{ Status = 'No macOS enrollment templates found; DEP enrollment profile delete skipped to avoid unscoped cleanup'; Outcome = 'skipped-other' }
             @{ Status = 'Skipped for a reason nobody wrote down yet'; Outcome = 'skipped-other' }
         ) {
-            $report = New-Report -Result @{ Name = '[smoke-ps] Item'; Action = 'Skipped'; Status = $Status; ImportKey = 'conditionalAccess' }
+            $report = New-Report -Result @{ Name = '[smokeps] Item'; Action = 'Skipped'; Status = $Status; ImportKey = 'conditionalAccess' }
 
             $results = Read-SmokeResult -Path (Invoke-Converter -ReportPath $report)
 
@@ -230,7 +230,7 @@ Describe 'ConvertTo-SmokeResult' {
         }
 
         It "Should not read 'in user' as in use" {
-            $report = New-Report -Result @{ Name = '[smoke-ps] Item'; Action = 'Skipped'; Status = 'Not supported in user scope'; ImportKey = 'mobileApps' }
+            $report = New-Report -Result @{ Name = '[smokeps] Item'; Action = 'Skipped'; Status = 'Not supported in user scope'; ImportKey = 'mobileApps' }
 
             $results = Read-SmokeResult -Path (Invoke-Converter -ReportPath $report)
 
@@ -273,7 +273,7 @@ Describe 'ConvertTo-SmokeResult' {
         }
 
         It 'Should write an items array for a report with one result' {
-            $report = New-Report -Result @{ Name = '[smoke-ps] Only'; Action = 'Created'; Status = 'Success'; ImportKey = 'deviceFilters' }
+            $report = New-Report -Result @{ Name = '[smokeps] Only'; Action = 'Created'; Status = 'Success'; ImportKey = 'deviceFilters' }
 
             $outFile = Invoke-Converter -ReportPath $report
 
@@ -287,15 +287,15 @@ Describe 'ConvertTo-SmokeResult' {
             $report = Join-Path $TestDrive 'stray.json'
             @{
                 Results = @(
-                    @{ Name = '[smoke-ps] Alert'; Action = 'Created'; Status = 'Success'; ImportKey = 'notificationTemplates' }
+                    @{ Name = '[smokeps] Alert'; Action = 'Created'; Status = 'Success'; ImportKey = 'notificationTemplates' }
                     @{ '@odata.context' = 'https://graph.microsoft.com/beta/$metadata#localizedNotificationMessages'; id = 'loc-1'; locale = 'en-us' }
                     'text'
-                    @{ Name = '[smoke-ps] Next'; Action = 'Created'; Status = 'Success'; ImportKey = 'notificationTemplates' }
+                    @{ Name = '[smokeps] Next'; Action = 'Created'; Status = 'Success'; ImportKey = 'notificationTemplates' }
                 )
             } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $report -Encoding utf8
 
             $outFile = Join-Path $TestDrive 'stray-results.json'
-            & $script:ScriptPath -ReportPath $report -Slice 'core' -Phase 'create' -Mode 'live' -Prefix '[smoke-ps] ' -OutFile $outFile -WarningVariable warnings -WarningAction SilentlyContinue
+            & $script:ScriptPath -ReportPath $report -Slice 'core' -Phase 'create' -Mode 'live' -Prefix '[smokeps] ' -OutFile $outFile -WarningVariable warnings -WarningAction SilentlyContinue
 
             (Read-SmokeResult -Path $outFile).items.name | Should -Be @('Alert', 'Next')
             $warnings | Should -HaveCount 1
@@ -306,7 +306,7 @@ Describe 'ConvertTo-SmokeResult' {
     Context 'Input it refuses' {
         It "Should throw for the prefix '<Prefix>', with or without a report" -ForEach @(
             @{ Prefix = '[IHD] ' }
-            @{ Prefix = 'smoke-ps ' }
+            @{ Prefix = 'smokeps ' }
         ) {
             $report = New-Report -Result @{ Name = '[IHD] Item'; Action = 'Created'; Status = 'Success'; ImportKey = 'deviceFilters' }
 
@@ -315,19 +315,19 @@ Describe 'ConvertTo-SmokeResult' {
         }
 
         It 'Should throw for a result without an ImportKey' {
-            $report = New-Report -Result @{ Name = '[smoke-ps] Item'; Action = 'Created'; Status = 'Success' }
+            $report = New-Report -Result @{ Name = '[smokeps] Item'; Action = 'Created'; Status = 'Success' }
 
-            { Invoke-Converter -ReportPath $report } | Should -Throw "*'[[]smoke-ps] Item'*no ImportKey*"
+            { Invoke-Converter -ReportPath $report } | Should -Throw "*'[[]smokeps] Item'*no ImportKey*"
         }
 
         It 'Should throw for a result without a name' {
-            $report = New-Report -Result @{ Name = '[smoke-ps] '; Action = 'Created'; Status = 'Success'; ImportKey = 'deviceFilters' }
+            $report = New-Report -Result @{ Name = '[smokeps] '; Action = 'Created'; Status = 'Success'; ImportKey = 'deviceFilters' }
 
             { Invoke-Converter -ReportPath $report } | Should -Throw '*no name*'
         }
 
         It 'Should throw for an Action it does not know' {
-            $report = New-Report -Result @{ Name = '[smoke-ps] Item'; Action = 'Repaired'; Status = 'Success'; ImportKey = 'deviceFilters' }
+            $report = New-Report -Result @{ Name = '[smokeps] Item'; Action = 'Repaired'; Status = 'Success'; ImportKey = 'deviceFilters' }
 
             { Invoke-Converter -ReportPath $report } | Should -Throw "*Unknown result Action 'Repaired'*"
         }
@@ -364,7 +364,7 @@ Describe 'A Conditional Access run of the module, converted and classified' {
 
         $reportFolder = Join-Path $TestDrive 'module/core/create'
         InModuleScope IntuneHydrationKit -Parameters @{ ReportFolder = $reportFolder } {
-            $script:ImportPrefix = '[smoke-ps] '
+            $script:ImportPrefix = '[smokeps] '
             try {
                 $results = @(Import-IntuneConditionalAccessPolicy -WarningAction SilentlyContinue | Add-HydrationResultImportKey -ImportKey 'conditionalAccess')
                 $settings = @{
@@ -386,7 +386,7 @@ Describe 'A Conditional Access run of the module, converted and classified' {
     }
 
     It 'Should give the agent template failure its status, code, sub code and template path' {
-        $item = Get-ResultItem -Results $script:Results -RawName '[smoke-ps] Block all agent users from accessing resources'
+        $item = Get-ResultItem -Results $script:Results -RawName '[smokeps] Block all agent users from accessing resources'
 
         $item.name | Should -BeExactly 'Block all agent users from accessing resources'
         $item.category | Should -BeExactly 'conditionalAccess'
@@ -460,7 +460,7 @@ Describe 'A core create run of the module against a fake tenant, converted and c
         @{
             tenant         = @{ tenantId = '00000000-0000-0000-0000-000000000000' }
             authentication = @{ mode = 'interactive'; environment = 'Global' }
-            options        = @{ dryRun = $false; create = $true; delete = $false; force = $true; verbose = $false; importPrefix = '[smoke-ps] ' }
+            options        = @{ dryRun = $false; create = $true; delete = $false; force = $true; verbose = $false; importPrefix = '[smokeps] ' }
             imports        = @{
                 dynamicGroups = $true; staticGroups = $true; deviceFilters = $true; openIntuneBaseline = $true
                 complianceTemplates = $true; appProtection = $true; notificationTemplates = $true
@@ -480,7 +480,7 @@ Describe 'A core create run of the module against a fake tenant, converted and c
         }
 
         $script:ResultsPath = Join-Path $TestDrive 'module.core.create.json'
-        & $script:ScriptPath -ReportPath (Join-Path $reportFolder 'Hydration-Summary.json') -Slice 'core' -Phase 'create' -Mode 'offline' -Prefix '[smoke-ps] ' -OutFile $script:ResultsPath -WarningAction SilentlyContinue
+        & $script:ScriptPath -ReportPath (Join-Path $reportFolder 'Hydration-Summary.json') -Slice 'core' -Phase 'create' -Mode 'offline' -Prefix '[smokeps] ' -OutFile $script:ResultsPath -WarningAction SilentlyContinue
         $script:Results = Read-SmokeResult -Path $script:ResultsPath
         $classificationPath = Join-Path $TestDrive 'core-classification.json'
         & (Join-Path $script:RepoRoot 'scripts/smoke/Get-SmokeClassification.ps1') -ResultsPath $script:ResultsPath -ExpectedOutcomesPath (Join-Path $script:RepoRoot 'smoke/expected-outcomes.json') -OutFile $classificationPath

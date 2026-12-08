@@ -7,7 +7,7 @@
   "slice": "core",
   "phase": "create",
   "mode": "live",
-  "prefix": "[smoke-web] ",
+  "prefix": "[smokeweb] ",
   "aborted": true,
   "abortMessage": "The tenant guard failed.",
   "items": []

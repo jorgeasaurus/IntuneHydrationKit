@@ -45,7 +45,7 @@ function Get-HydrationMobileAppNameSuffix {
         Returns the suffix of hydration mobile app names, ' - <tag>'.
     .DESCRIPTION
         The tag is the import prefix trimmed, so the default prefix '[IHD] ' gives ' - [IHD]'
-        and '[smoke-ps] ' gives ' - [smoke-ps]'.
+        and '[smokeps] ' gives ' - [smokeps]'.
     #>
     [CmdletBinding()]
     [OutputType([string])]

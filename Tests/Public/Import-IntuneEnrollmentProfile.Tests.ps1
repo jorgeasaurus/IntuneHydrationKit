@@ -190,6 +190,58 @@ Describe 'Import-IntuneEnrollmentProfile' {
         }
     }
 
+    Context 'Create Mode - Autopilot Profile hyphen guard' {
+        BeforeEach {
+            Mock Get-FilteredTemplates {
+                @([PSCustomObject]@{ FullName = 'TestPath\Windows-Autopilot-Profile.json'; Name = 'Windows-Autopilot-Profile.json' })
+            } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method)
+                if ($Method -eq 'GET') { return @{ value = @() } }
+                return @{ id = 'new-profile-id' }
+            } -ModuleName IntuneHydrationKit
+            Mock Get-GraphErrorMessage { param($ErrorRecord) $ErrorRecord.Exception.Message } -ModuleName IntuneHydrationKit
+            $script:PreviousImportPrefix = InModuleScope IntuneHydrationKit { $script:ImportPrefix }
+        }
+
+        AfterEach {
+            InModuleScope IntuneHydrationKit -Parameters @{ Value = $script:PreviousImportPrefix } { $script:ImportPrefix = $Value }
+        }
+
+        It 'Fails before the POST when <Case>, also with -WhatIf' -ForEach @(
+            @{ Case = 'the template displayName has a hyphen'; Prefix = '[IHD] '; DisplayName = 'Self-Deploy Profile'; Description = 'User driven'; Field = 'displayName' }
+            @{ Case = 'the template description has a hyphen'; Prefix = '[IHD] '; DisplayName = 'Default Profile'; Description = 'User driven - standard user'; Field = 'description' }
+            @{ Case = 'the import prefix has a hyphen'; Prefix = '[my-co] '; DisplayName = 'Default Profile'; Description = 'User driven'; Field = 'displayName' }
+        ) {
+            $json = @{ '@odata.type' = '#microsoft.graph.azureADWindowsAutopilotDeploymentProfile'; displayName = $DisplayName; description = $Description; outOfBoxExperienceSetting = @{} } | ConvertTo-Json
+            Mock Get-Content { $json }.GetNewClosure() -ModuleName IntuneHydrationKit
+            InModuleScope IntuneHydrationKit -Parameters @{ Value = $Prefix } { $script:ImportPrefix = $Value }
+
+            $created = Import-IntuneEnrollmentProfile -Platform Windows
+            $planned = Import-IntuneEnrollmentProfile -Platform Windows -WhatIf
+
+            foreach ($result in $created[0], $planned[0]) {
+                $result.Action | Should -Be 'Failed'
+                $result.Status | Should -BeLike "*$Field*hyphen*"
+            }
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0 -ParameterFilter { $Method -eq 'POST' }
+        }
+
+        It 'Creates a profile whose name and description have no hyphen' {
+            Mock Get-Content {
+                '{"@odata.type": "#microsoft.graph.azureADWindowsAutopilotDeploymentProfile", "displayName": "Default Profile", "description": "User driven", "outOfBoxExperienceSetting": {}}'
+            } -ModuleName IntuneHydrationKit
+            InModuleScope IntuneHydrationKit { $script:ImportPrefix = '[smokeps] ' }
+
+            $result = Import-IntuneEnrollmentProfile -Platform Windows
+
+            $result[0].Action | Should -Be 'Created'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 1 -ParameterFilter {
+                $Method -eq 'POST' -and ($Body | ConvertFrom-Json).displayName -eq '[smokeps] Default Profile' -and ($Body | ConvertFrom-Json).description -notlike '*-*'
+            }
+        }
+    }
+
     Context 'Create Mode - Enrollment Status Page' {
         BeforeEach {
             Mock Get-FilteredTemplates {
