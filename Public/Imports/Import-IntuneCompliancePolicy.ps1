@@ -128,20 +128,22 @@ function Import-IntuneCompliancePolicy {
 
         if ($policiesToDelete.Count -eq 0) {
             Write-Verbose "No compliance policies found to delete"
-            return $results
-        }
-
-        # Handle WhatIf mode
-        if (-not $PSCmdlet.ShouldProcess("$($policiesToDelete.Count) compliance policies", "Delete")) {
+        } elseif (-not $PSCmdlet.ShouldProcess("$($policiesToDelete.Count) compliance policies", "Delete")) {
+            # Handle WhatIf mode
             foreach ($policy in $policiesToDelete) {
                 Write-HydrationLog -Message "  WouldDelete: $($policy.Name)" -Level Info
                 $results += New-HydrationResult -Name $policy.Name -Type 'CompliancePolicy' -Action 'WouldDelete' -Status 'DryRun'
             }
-            return $results
+        } else {
+            # Batch delete policies using centralized helper
+            $results += Invoke-GraphBatchOperation -Items $policiesToDelete -Operation 'DELETE' -ResultType 'CompliancePolicy'
         }
 
-        # Batch delete policies using centralized helper
-        $results += Invoke-GraphBatchOperation -Items $policiesToDelete -Operation 'DELETE' -ResultType 'CompliancePolicy'
+        # A custom import prefix (strict mode) also deletes the run's own compliance scripts, after the
+        # policies that use them. The default prefix never deletes a compliance script.
+        if ($script:StrictImportPrefix -eq $true) {
+            $results += Remove-HydrationComplianceScript -TemplateFiles $templateFiles -PSCmdlet $PSCmdlet -WhatIfEnabled $WhatIfPreference
+        }
 
         return $results
     }
@@ -296,13 +298,20 @@ function Import-IntuneCompliancePolicy {
         $results += Invoke-GraphBatchOperation -Items $standardPoliciesToCreate -Operation 'POST' -ResultType 'CompliancePolicy'
     }
 
-    $existingComplianceScripts = @{}
+    # The default prefix reuses any compliance script with the bare name. A custom import prefix (strict
+    # mode) reuses only a script with exactly the prefixed name and the hydration marker.
+    $existingComplianceScripts = New-HydrationNameTable
+    $strictScriptMatch = $script:StrictImportPrefix -eq $true
+    $scriptSelect = if ($strictScriptMatch) { 'id,displayName,description' } else { 'id,displayName' }
     if ($customPoliciesToCreate.Count -gt 0) {
         try {
-            Get-GraphPagedResults -Uri "beta/deviceManagement/deviceComplianceScripts?`$select=id,displayName" -ProcessItems {
+            Get-GraphPagedResults -Uri "beta/deviceManagement/deviceComplianceScripts?`$select=$scriptSelect" -ProcessItems {
                 param($items)
 
                 foreach ($script in $items) {
+                    if ($strictScriptMatch -and -not (Test-HydrationKitObject -Description $script.description)) {
+                        continue
+                    }
                     if ($script.displayName -and -not $existingComplianceScripts.ContainsKey($script.displayName)) {
                         $existingComplianceScripts[$script.displayName] = $script.id
                     }
@@ -323,7 +332,7 @@ function Import-IntuneCompliancePolicy {
 
         try {
             $scriptDefinition = $template.deviceCompliancePolicyScriptDefinition
-            $scriptDisplayName = if ($scriptDefinition.displayName) { $scriptDefinition.displayName } else { "$displayName Script" }
+            $scriptDisplayName = Get-HydrationComplianceScriptName -Template $template
 
             # Step 1: Check if compliance script already exists or create it
             $scriptId = $null
@@ -331,8 +340,12 @@ function Import-IntuneCompliancePolicy {
                 $scriptId = $existingComplianceScripts[$scriptDisplayName]
             } elseif ($scriptDefinition -and $scriptDefinition.detectionScriptContentBase64) {
                 # Create the compliance script
+                $scriptDescription = if ($scriptDefinition.description) { $scriptDefinition.description } else { "" }
+                if ($strictScriptMatch) {
+                    $scriptDescription = New-HydrationDescription -ExistingText $scriptDescription
+                }
                 $scriptBody = @{
-                    description            = if ($scriptDefinition.description) { $scriptDefinition.description } else { "" }
+                    description            = $scriptDescription
                     detectionScriptContent = $scriptDefinition.detectionScriptContentBase64
                     displayName            = $scriptDisplayName
                     enforceSignatureCheck  = [bool]$scriptDefinition.enforceSignatureCheck

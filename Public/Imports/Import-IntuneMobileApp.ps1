@@ -85,7 +85,7 @@ function Import-IntuneMobileApp {
     }
 
     # Prefetch existing mobile apps (paged)
-    $existingApps = @{}
+    $existingApps = New-HydrationNameTable
     $listUri = "beta/deviceAppManagement/mobileApps?`$select=id,displayName,notes"
     try {
         do {

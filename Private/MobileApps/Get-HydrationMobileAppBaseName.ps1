@@ -15,7 +15,7 @@ function Get-HydrationMobileAppBaseName {
         return $DisplayName
     }
 
-    $suffix = ' - [IHD]'
+    $suffix = Get-HydrationMobileAppNameSuffix
     $prefix = [string]$script:ImportPrefix
     if ([string]::IsNullOrWhiteSpace($prefix)) {
         $prefix = '[IHD] '
@@ -35,4 +35,26 @@ function Get-HydrationMobileAppBaseName {
     }
 
     return $baseName
+}
+
+# Lives in this file, not its own: tests that dot-source the mobile app name helpers file by file
+# already load this one.
+function Get-HydrationMobileAppNameSuffix {
+    <#
+    .SYNOPSIS
+        Returns the suffix of hydration mobile app names, ' - <tag>'.
+    .DESCRIPTION
+        The tag is the import prefix trimmed, so the default prefix '[IHD] ' gives ' - [IHD]'
+        and '[smoke-ps] ' gives ' - [smoke-ps]'.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param()
+
+    $prefix = [string]$script:ImportPrefix
+    if ([string]::IsNullOrWhiteSpace($prefix)) {
+        $prefix = '[IHD] '
+    }
+
+    return " - $($prefix.Trim())"
 }

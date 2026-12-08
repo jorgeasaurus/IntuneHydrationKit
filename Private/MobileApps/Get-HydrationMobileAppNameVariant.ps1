@@ -4,7 +4,8 @@ function Get-HydrationMobileAppNameVariant {
         Returns all supported Intune Hydration Kit mobile app display-name variants.
     .DESCRIPTION
         Centralizes the current suffix format and legacy raw/prefixed formats used
-        for idempotency and template-scoped deletes.
+        for idempotency and template-scoped deletes. A run with a custom import prefix
+        (strict mode) returns the current suffixed name only.
     #>
     [CmdletBinding()]
     [OutputType([string[]])]
@@ -18,11 +19,15 @@ function Get-HydrationMobileAppNameVariant {
         return @()
     }
 
-    $suffix = ' - [IHD]'
     $rawName = $DisplayName.Trim()
     $baseName = Get-HydrationMobileAppBaseName -DisplayName $rawName
 
     $currentName = Get-HydrationMobileAppDisplayName -DisplayName $baseName
+    if ($script:StrictImportPrefix -eq $true) {
+        return @($currentName)
+    }
+
+    $suffix = Get-HydrationMobileAppNameSuffix
     $legacyPrefixedName = "$($script:ImportPrefix)$baseName"
     $rawNameWithoutSuffix = $rawName
     if ($rawNameWithoutSuffix.EndsWith($suffix, [System.StringComparison]::OrdinalIgnoreCase)) {
