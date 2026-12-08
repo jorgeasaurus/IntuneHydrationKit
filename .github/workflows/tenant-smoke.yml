@@ -199,14 +199,14 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smokeps]', '[smokeweb]', '[smoke-ps]', '[smoke-web]' -AccessToken $token -OutFile "$env:SMOKE_OUT/sweep.preflight.json" -WhatIf:($env:SMOKE_GRAPH_READ_ONLY -eq 'true')
+          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smokeps]', '[smokeweb]' -AccessToken $token -OutFile "$env:SMOKE_OUT/sweep.preflight.json" -WhatIf:($env:SMOKE_GRAPH_READ_ONLY -eq 'true')
       - name: Inventory after and verify
         if: ${{ !cancelled() && steps.before.outcome == 'success' }}
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
-          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]', '[smoke-ps]', '[smoke-web]' -OutFile "$env:SMOKE_OUT/inventory-diff.preflight.json"
+          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]' -OutFile "$env:SMOKE_OUT/inventory-diff.preflight.json"
       - name: Secret scan
         id: scan
         if: always()
@@ -816,14 +816,14 @@ jobs:
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           $createdIds = @(Get-ChildItem -Path "$env:RUNNER_TEMP/artifacts" -Recurse -File -Filter 'created-ids.*.json' -ErrorAction SilentlyContinue).FullName
-          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smokeps]', '[smokeweb]', '[smoke-ps]', '[smoke-web]' -AccessToken $token -CreatedIdsPath $createdIds -OutFile "$env:SMOKE_OUT/sweep.final.json"
+          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smokeps]', '[smokeweb]' -AccessToken $token -CreatedIdsPath $createdIds -OutFile "$env:SMOKE_OUT/sweep.final.json"
       - name: Inventory after and verify
         if: ${{ always() && steps.before.outcome == 'success' }}
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
-          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]', '[smoke-ps]', '[smoke-web]' -OutFile "$env:SMOKE_OUT/inventory-diff.final.json"
+          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]' -OutFile "$env:SMOKE_OUT/inventory-diff.final.json"
       - name: Secret scan
         id: scan
         if: always()
