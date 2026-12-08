@@ -242,6 +242,17 @@ BeforeAll {
     Mock Expand-IntuneWinPackageEncryptedContent { Set-Content -LiteralPath $DestinationPath -Value 'encrypted' -Encoding utf8; $DestinationPath } -ModuleName IntuneHydrationKit
     Mock Send-IntuneWinAzureStorageChunkedUpload {
         if ($script:FailUpload) { throw 'Azure Storage upload failed.' }
+        # Apps import one after another, so odd uploads are each app's first.
+        $script:UploadCount++
+        if ($script:RejectFirstUploadPerApp -and $script:UploadCount % 2 -eq 1) {
+            $null = Get-Command -Name Invoke-WebRequest
+            throw [System.Management.Automation.ErrorRecord]::new(
+                [Microsoft.PowerShell.Commands.HttpResponseException]::new('Azure Storage rejected the upload URL (403 AuthenticationFailed) during block upload. Renewal outcome ''renewalRefused''.', [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::Forbidden)),
+                'IntuneWin32ContentAttemptFailed',
+                [System.Management.Automation.ErrorCategory]::InvalidResult,
+                'renewalRefused'
+            )
+        }
         [pscustomobject]@{ ChunkCount = 1 }
     } -ModuleName IntuneHydrationKit
 
@@ -494,6 +505,59 @@ Describe 'A failed WinGet content upload with the prefix [smokeps]' {
         Get-SeededWrite -Tenant $script:Run.Tenant -Requests $script:Run.Create.Requests | Should -HaveCount 0
         Assert-SeededUnchanged -Run $script:Run
         $script:Run.Tenant.Unhandled | Should -HaveCount 0
+    }
+}
+
+Describe 'A WinGet upload whose first URL is rejected, with the prefix [smokeps]' {
+    BeforeAll {
+        $script:RejectFirstUploadPerApp = $true
+        $script:UploadCount = 0
+        try {
+            $script:Run = Invoke-AppsScenario -Prefix $script:SmokePrefix -Import $script:ImportWinGet -Seed @(
+                { param($Tenant) Add-WinGetAppSeed -Tenant $Tenant }
+            )
+        } finally {
+            $script:RejectFirstUploadPerApp = $false
+        }
+    }
+
+    It 'Should recreate the app and leave one app that the delete phase removes' {
+        $apps = @($script:Run.Create.Results | Where-Object Type -EQ 'WinGetWin32App')
+        $appPosts = @($script:Run.Create.Requests | Where-Object { $_.Method -eq 'POST' -and $_.Path -eq 'deviceAppManagement/mobileApps' })
+        $createDeletes = @($script:Run.Create.Requests | Where-Object Method -EQ 'DELETE')
+        $createdApps = @($script:Run.CreatedIn['deviceAppManagement/mobileApps'])
+
+        $apps | Should -HaveCount $script:WinGetApps.Count
+        foreach ($app in $apps) {
+            $app.Action | Should -BeExactly 'Created'
+            $app.Attempts | Should -Be 2
+            $app.Id | Should -BeIn $createdApps
+        }
+        $appPosts | Should -HaveCount (2 * $script:WinGetApps.Count)
+        $createDeletes | Should -HaveCount $script:WinGetApps.Count
+        foreach ($delete in $createDeletes) {
+            $delete.Path | Should -Match '^deviceAppManagement/mobileApps/new-\d+$'
+            ($delete.Path -split '/')[-1] | Should -Not -BeIn $apps.Id
+        }
+        $createdApps | Should -HaveCount $script:WinGetApps.Count
+        @($script:Run.Tenant.Requests | Where-Object { $_.Method -eq 'DELETE' -and $_.Path -like '*/contentVersions/*' }) | Should -HaveCount 0
+        @(Get-DeletedId -Requests $script:Run.Delete.Requests | Where-Object { $_ -in $createdApps } | Sort-Object) | Should -Be @($createdApps | Sort-Object)
+        @($script:Run.Tenant.Collections['deviceAppManagement/mobileApps'] | Where-Object { $_['id'] -like 'new-*' }) | Should -HaveCount 0
+        Assert-SeededUnchanged -Run $script:Run
+        $script:Run.Tenant.Unhandled | Should -HaveCount 0
+    }
+
+    It 'Should have the fake tenant refuse a second content version before the first is committed' {
+        $tenant = New-HostileTenant -Collection 'deviceAppManagement/mobileApps'
+        $appId = Add-HostileTenantObject -Tenant $tenant -Collection 'deviceAppManagement/mobileApps' -Object @{ displayName = 'App' }
+        $versionsUri = "beta/deviceAppManagement/mobileApps/$appId/microsoft.graph.win32LobApp/contentVersions"
+
+        $null = Invoke-HostileTenantRequest -Tenant $tenant -Method POST -Uri $versionsUri -Body @{}
+
+        { Invoke-HostileTenantRequest -Tenant $tenant -Method POST -Uri $versionsUri -Body @{} } |
+            Should -Throw -ExpectedMessage '*BadRequest*'
+        $thrown = try { Invoke-HostileTenantRequest -Tenant $tenant -Method POST -Uri $versionsUri -Body @{} } catch { $_ }
+        $thrown.ErrorDetails.Message | Should -BeLike '*cannot be updated before the first content version is committed*'
     }
 }
 
