@@ -534,6 +534,119 @@ Describe 'Invoke-GroupBatchImport' {
         }
     }
 
+    Context 'When the owner add fails after the group was created' {
+        BeforeEach {
+            $script:spOwnerGroupDefs = @(
+                @{
+                    displayName                   = 'Windows Autopilot device preparation'
+                    description                   = 'Autopilot prep group'
+                    requiresServicePrincipalOwner = $true
+                }
+            )
+            $script:ownerAddCalls = 0
+            $script:ownerAddFailures = 0
+            $script:ownerAddStatus = 404
+            $script:groupCreateFails = $false
+
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
+                return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like '*servicePrincipals*' } {
+                return @{ value = @(@{ id = 'sp-id-123' }) }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
+                if ($script:groupCreateFails) {
+                    $exception = [System.Exception]::new('{"error":{"code":"Request_BadRequest","message":"Invalid group"}}')
+                    $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 400
+                    throw $exception
+                }
+                return @{ id = 'new-group-id'; displayName = 'Windows Autopilot device preparation' }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups/new-group-id/owners/$ref' } {
+                $script:ownerAddCalls++
+                if ($script:ownerAddCalls -le $script:ownerAddFailures) {
+                    $exception = [System.Exception]::new('{"error":{"code":"Request_ResourceNotFound","message":"Resource ''new-group-id'' does not exist or one of its queried reference-property objects are not present."}}')
+                    $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue $script:ownerAddStatus
+                    throw $exception
+                }
+            }
+        }
+
+        It 'Should retry the owner add after a 404 and report the group as created with its id' {
+            $script:ownerAddFailures = 1
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -BeExactly 'Created'
+            $result[0].Id | Should -BeExactly 'new-group-id'
+            $result[0].Status | Should -BeExactly 'Created with service principal owner'
+            $script:ownerAddCalls | Should -Be 2
+            Should -Invoke Start-Sleep -Times 1 -Exactly -Scope It
+            Should -Invoke Start-Sleep -Times 1 -Exactly -Scope It -ParameterFilter { $Seconds -eq 1 }
+        }
+
+        It 'Should retry the owner add after status <Status>' -ForEach @(
+            @{ Status = 429 }
+            @{ Status = 503 }
+        ) {
+            $script:ownerAddFailures = 2
+            $script:ownerAddStatus = $Status
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $result[0].Status | Should -BeExactly 'Created with service principal owner'
+            $script:ownerAddCalls | Should -Be 3
+        }
+
+        It 'Should report the group as created with its id and a warning when every owner add returns 404' {
+            $script:ownerAddFailures = 99
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static' -WarningAction SilentlyContinue)
+
+            $result | Should -HaveCount 1
+            $result[0].Name | Should -BeExactly '[IHD] Windows Autopilot device preparation'
+            $result[0].Action | Should -BeExactly 'Created'
+            $result[0].Id | Should -BeExactly 'new-group-id'
+            $result[0].Status | Should -BeLike 'Created, but the service principal owner was not added: *Request_ResourceNotFound*'
+            $result[0].PSObject.Properties.Name | Should -Not -Contain 'HttpStatus'
+            $script:ownerAddCalls | Should -Be 4
+            Should -Invoke Start-Sleep -Times 3 -Exactly -Scope It
+            foreach ($expectedDelay in 1, 2, 4) {
+                Should -Invoke Start-Sleep -Times 1 -Exactly -Scope It -ParameterFilter { $Seconds -eq $expectedDelay }
+            }
+            Should -Invoke Write-HydrationLog -Times 1 -Exactly -Scope It -ParameterFilter {
+                $Level -eq 'Warning' -and $Message -like '*Windows Autopilot device preparation*owner was not added*'
+            }
+        }
+
+        It 'Should not retry an owner add that fails with status 403, and still report the group as created' {
+            $script:ownerAddFailures = 99
+            $script:ownerAddStatus = 403
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static' -WarningAction SilentlyContinue)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -BeExactly 'Created'
+            $result[0].Id | Should -BeExactly 'new-group-id'
+            $result[0].Status | Should -BeLike 'Created, but the service principal owner was not added: *'
+            $script:ownerAddCalls | Should -Be 1
+            Should -Invoke Start-Sleep -Times 0 -Exactly -Scope It
+        }
+
+        It 'Should report Failed and add no owner when the group itself cannot be created' {
+            $script:groupCreateFails = $true
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static' -WarningAction SilentlyContinue)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -BeExactly 'Failed'
+            $result[0].HttpStatus | Should -Be 400
+            $result[0].PSObject.Properties.Name | Should -Not -Contain 'Id'
+            $script:ownerAddCalls | Should -Be 0
+        }
+    }
+
     Context 'When handling WhatIf mode' {
         BeforeEach {
             $script:testGroupDefs = @(
