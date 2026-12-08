@@ -97,7 +97,7 @@ Describe 'Get-SmokeClassification in the delete phases' {
 
             $results = [ordered]@{
                 schema = 'smoke-results.v1'; tool = 'webapp'; toolVersion = '2.6.106'; toolSha = $null; catalogSha = $null
-                slice = 'core'; phase = $Phase; mode = 'live'; prefix = '[smoke-web] '; aborted = $false; abortMessage = $null
+                slice = 'core'; phase = $Phase; mode = 'live'; prefix = '[smokeweb] '; aborted = $false; abortMessage = $null
                 items = @([ordered]@{
                         category = 'conditionalAccess'; templatePath = $null; name = 'Require password change for high-risk users'; rawName = $null; objectType = $null
                         outcome = $Outcome; graphStatus = $null; graphCode = $null; subCode = $null; message = $Message; id = $null
@@ -135,7 +135,7 @@ Describe 'New-SmokeSettings' {
         $path | Should -Be (Join-Path $TestDrive "settings/settings.core.$Phase.json")
         $settings.tenant.tenantId | Should -Be $script:TenantId
         $settings.authentication.mode | Should -Be 'accessToken'
-        $settings.options.importPrefix | Should -BeExactly '[smoke-ps] '
+        $settings.options.importPrefix | Should -BeExactly '[smokeps] '
         $settings.options.create | Should -Be $Create
         $settings.options.delete | Should -Be $Delete
         $settings.options.dryRun | Should -Be $DryRun
@@ -224,12 +224,12 @@ Describe 'Invoke-SmokeModulePhase with a module report' {
             if ($ModulePhaseTestThrow) { throw $ModulePhaseTestThrow }
         }
         $script:ModulePhaseTestResults = @(
-            @{ Name = '[smoke-ps] Windows - Physical Devices'; Action = 'Created'; Status = 'Success'; ImportKey = 'deviceFilters'; Type = 'DeviceFilter'; Id = 'filter-1' }
-            @{ Name = '[smoke-ps] Windows - All Devices'; Action = 'Created'; Status = 'New group created'; ImportKey = 'dynamicGroups'; Type = 'DynamicGroup'; Id = 'group-1' }
-            @{ Name = '7-Zip - [smoke-ps]'; Action = 'Created'; Status = '24.09'; ImportKey = 'mobileApps'; Type = 'WinGetWin32App'; Id = 'app-1' }
-            @{ Name = '[smoke-ps] WinGet App Updates (System)'; Action = 'Created'; Status = 'Packages=1'; ImportKey = 'mobileApps'; Type = 'WinGetRemediation'; Id = 'script-1' }
-            @{ Name = '[smoke-ps] Win - OIB - Defender'; Action = 'Created'; Status = 'Success'; ImportKey = 'openIntuneBaseline'; Type = 'WINDOWS/IntuneManagement'; Id = 'policy-1' }
-            @{ Name = '[smoke-ps] Existing filter'; Action = 'Skipped'; Status = 'Already exists'; ImportKey = 'deviceFilters'; Type = 'DeviceFilter'; Id = 'filter-0' }
+            @{ Name = '[smokeps] Windows - Physical Devices'; Action = 'Created'; Status = 'Success'; ImportKey = 'deviceFilters'; Type = 'DeviceFilter'; Id = 'filter-1' }
+            @{ Name = '[smokeps] Windows - All Devices'; Action = 'Created'; Status = 'New group created'; ImportKey = 'dynamicGroups'; Type = 'DynamicGroup'; Id = 'group-1' }
+            @{ Name = '7-Zip - [smokeps]'; Action = 'Created'; Status = '24.09'; ImportKey = 'mobileApps'; Type = 'WinGetWin32App'; Id = 'app-1' }
+            @{ Name = '[smokeps] WinGet App Updates (System)'; Action = 'Created'; Status = 'Packages=1'; ImportKey = 'mobileApps'; Type = 'WinGetRemediation'; Id = 'script-1' }
+            @{ Name = '[smokeps] Win - OIB - Defender'; Action = 'Created'; Status = 'Success'; ImportKey = 'openIntuneBaseline'; Type = 'WINDOWS/IntuneManagement'; Id = 'policy-1' }
+            @{ Name = '[smokeps] Existing filter'; Action = 'Skipped'; Status = 'Already exists'; ImportKey = 'deviceFilters'; Type = 'DeviceFilter'; Id = 'filter-0' }
         )
 
         function Invoke-Phase {
@@ -295,7 +295,7 @@ Describe 'Invoke-SmokeWebAppPhase' {
                 $null = New-Item -Path $out -ItemType Directory -Force
                 $phase = $args[[array]::IndexOf($args, '--phase') + 1]
                 Copy-Item -LiteralPath $NpmTestFixture -Destination (Join-Path $out 'smoke-results.json')
-                Set-Content -LiteralPath (Join-Path $out 'created-ids.json') -Value "[{`"category`":null,`"objectType`":`"groups`",`"id`":`"$phase-1`",`"rawName`":`"[smoke-web] G`",`"url`":`"x`"}]"
+                Set-Content -LiteralPath (Join-Path $out 'created-ids.json') -Value "[{`"category`":null,`"objectType`":`"groups`",`"id`":`"$phase-1`",`"rawName`":`"[smokeweb] G`",`"url`":`"x`"}]"
             }
             $global:LASTEXITCODE = $NpmTestExit
         }
@@ -315,7 +315,7 @@ Describe 'Invoke-SmokeWebAppPhase' {
         $LASTEXITCODE | Should -Be 0
         $call = $script:NpmTestCalls[0]
         $call.Arguments[0..2] | Should -Be @('run', 'smoke', '--')
-        ($call.Arguments -join ' ') | Should -Match '--mode offline --slice core --phase create --out .+ --prefix \[smoke-web\]  --state .+fake-tenant\.json$'
+        ($call.Arguments -join ' ') | Should -Match '--mode offline --slice core --phase create --out .+ --prefix \[smokeweb\]  --state .+fake-tenant\.json$'
         $call.Location | Should -Be (Get-Item -LiteralPath $script:WebApp).FullName
         $call.Token | Should -BeNullOrEmpty
         $call.ToolSha | Should -Be 'abc'
@@ -398,7 +398,7 @@ Describe 'The module offline mode end to end' {
         foreach ($slice in 'core', 'apps', 'cis') {
             $created = @((Read-SmokeResult -Path (Join-Path $script:OutDir "results/smoke-results.module.$slice.create.json")).items | Where-Object outcome -EQ 'created')
             foreach ($item in $created) {
-                Test-SmokeName -Name $item.rawName -Tag '[smoke-ps]' -CaseSensitive | Should -BeTrue -Because $item.rawName
+                Test-SmokeName -Name $item.rawName -Tag '[smokeps]' -CaseSensitive | Should -BeTrue -Because $item.rawName
             }
             @(Read-SmokeJson -Path (Join-Path $script:OutDir "created-ids.module.$slice.json")).Count | Should -Be @($created | Where-Object id).Count
         }
@@ -421,7 +421,7 @@ Describe 'The module offline mode end to end' {
     It 'Swept the leftovers of earlier runs, of both tags' {
         $sweep = Read-SmokeJson -Path (Join-Path $script:OutDir 'sweep.offline-pre.json')
 
-        @($sweep.deleted.name | Sort-Object) | Should -Be @('[smoke-ps] Leftover policy of an earlier run', 'Leftover app of an earlier run - [smoke-web]')
+        @($sweep.deleted.name | Sort-Object) | Should -Be @('[smokeps] Leftover policy of an earlier run', 'Leftover app of an earlier run - [smokeweb]')
         $sweep.findings | Should -Be 0
     }
 

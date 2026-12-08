@@ -188,7 +188,7 @@ Describe 'Write-SmokeSummary' {
             param([string]$Dir, [string]$Job, [string]$At = '2026-12-07T10:00:00Z', [string[]]$Left = @(), [object[]]$Unreadable = @(), [switch]$AllowLeftover)
 
             Write-SmokeJson -Path (Join-Path $Dir "inventory-diff.$Job.json") -InputObject ([ordered]@{
-                    schema = 'smoke-inventory-diff.v1'; tags = @('[smoke-ps]', '[smoke-web]'); beforeTakenAt = $At; afterTakenAt = $At; allowLeftover = [bool]$AllowLeftover
+                    schema = 'smoke-inventory-diff.v1'; tags = @('[smokeps]', '[smokeweb]'); beforeTakenAt = $At; afterTakenAt = $At; allowLeftover = [bool]$AllowLeftover
                     leftovers = @($Left | ForEach-Object { [ordered]@{ collection = 'groups'; id = "id-$_"; name = $_ } })
                     added = @(); missing = @(); changed = @(); unreadable = @($Unreadable); collections = @(); skus = @('SPE_E3'); kitObjects = @(); unchanged = $true
                     findings = if ($AllowLeftover) { 0 } else { $Left.Count }
@@ -198,7 +198,7 @@ Describe 'Write-SmokeSummary' {
         function New-Sweep {
             param([string]$Id, [string]$Name)
             return [ordered]@{
-                schema = 'smoke-sweep.v1'; tags = @('[smoke-ps]'); whatIf = $false; expectEmpty = $true
+                schema = 'smoke-sweep.v1'; tags = @('[smokeps]'); whatIf = $false; expectEmpty = $true
                 deleted = @([ordered]@{ collection = 'groups'; id = $Id; name = $Name }); wouldDelete = @(); refused = @(); failed = @(); notSmokeNamed = @(); unreadable = @(); findings = 1
             }
         }
@@ -226,8 +226,8 @@ Describe 'Write-SmokeSummary' {
     It 'Gives the same fingerprint for the same findings with other object ids' {
         $first = New-InputDir
         $second = New-InputDir
-        Write-SmokeJson -InputObject (New-Sweep -Id 'id-1' -Name '[smoke-ps] Missed') -Path (Join-Path $first 'sweep.module-core.json')
-        Write-SmokeJson -InputObject (New-Sweep -Id 'id-2' -Name '[smoke-ps] Missed') -Path (Join-Path $second 'sweep.module-core.json')
+        Write-SmokeJson -InputObject (New-Sweep -Id 'id-1' -Name '[smokeps] Missed') -Path (Join-Path $first 'sweep.module-core.json')
+        Write-SmokeJson -InputObject (New-Sweep -Id 'id-2' -Name '[smokeps] Missed') -Path (Join-Path $second 'sweep.module-core.json')
 
         $a = Invoke-Summary -InputDir $first
         $b = Invoke-Summary -InputDir $second
@@ -261,16 +261,16 @@ Describe 'Write-SmokeSummary' {
 
     It 'Lists the smoke objects of the last inventory for the leftover issue' {
         $dir = New-InputDir
-        Write-Diff -Dir $dir -Job 'module-core' -At '2026-12-07T10:00:00Z' -Left '[smoke-ps] Early' -AllowLeftover
-        Write-Diff -Dir $dir -Job 'webapp-core' -At '2026-12-07T11:00:00Z' -Left '[smoke-ps] Early', 'App - [smoke-web]' -AllowLeftover
+        Write-Diff -Dir $dir -Job 'module-core' -At '2026-12-07T10:00:00Z' -Left '[smokeps] Early' -AllowLeftover
+        Write-Diff -Dir $dir -Job 'webapp-core' -At '2026-12-07T11:00:00Z' -Left '[smokeps] Early', 'App - [smokeweb]' -AllowLeftover
 
         $result = Invoke-Summary -InputDir $dir -KeepObjects -Jobs '{"preflight":{"result":"success"},"module-core":{"result":"success"},"webapp-core":{"result":"success"},"final-sweep":{"result":"skipped"}}'
 
         $result.Verdict.red | Should -BeFalse
         $result.Verdict.inventoryTaken | Should -BeTrue
-        @($result.Verdict.leftovers.name) | Should -Be @('[smoke-ps] Early', 'App - [smoke-web]')
+        @($result.Verdict.leftovers.name) | Should -Be @('[smokeps] Early', 'App - [smokeweb]')
         $result.Verdict.leftoverFingerprint | Should -Match '^[0-9a-f]{64}$'
-        $result.Leftovers | Should -Match '\| groups \| App - \[smoke-web\] \| id-App - \[smoke-web\] \|'
+        $result.Leftovers | Should -Match '\| groups \| App - \[smokeweb\] \| id-App - \[smokeweb\] \|'
         $result.Leftovers | Should -Match 'keep_objects'
         $result.Summary | Should -Match 'Licence SKUs: SPE_E3'
     }
@@ -289,7 +289,7 @@ Describe 'Write-SmokeSummary' {
 
     It 'Takes the final state from the final sweep''s inventory' {
         $dir = New-InputDir
-        Write-Diff -Dir $dir -Job 'module-core' -Left '[smoke-ps] Kept' -AllowLeftover
+        Write-Diff -Dir $dir -Job 'module-core' -Left '[smokeps] Kept' -AllowLeftover
         Write-Diff -Dir $dir -Job 'final' -At '2026-12-07T12:00:00Z'
 
         $result = Invoke-Summary -InputDir $dir -Jobs '{"preflight":{"result":"success"},"module-core":{"result":"success"},"final-sweep":{"result":"success"}}'
@@ -457,7 +457,7 @@ Describe 'The tenant-smoke workflow' {
 
         $planSteps | Should -HaveCount 6
         foreach ($step in $planSteps) {
-            $tag = if ($step -match 'Invoke-SmokeWebAppPhase') { '[smoke-web]' } else { '[smoke-ps]' }
+            $tag = if ($step -match 'Invoke-SmokeWebAppPhase') { '[smokeweb]' } else { '[smokeps]' }
             $step | Should -Match ([regex]::Escape("if (`$LASTEXITCODE -ne 0) { exit `$LASTEXITCODE }") + '\s+\./scripts/smoke/Assert-SmokeDeletePlan\.ps1')
             $step | Should -Match ([regex]::Escape("-Tag '$tag' -InventoryPath `"`$env:RUNNER_TEMP/inventory-before.json`""))
         }
@@ -532,6 +532,20 @@ Describe 'The tenant-smoke workflow' {
         }
         $checkouts = @($uses | Where-Object { $_ -match 'actions/checkout@' }).Count
         @($script:Workflow | Where-Object { $_ -match '^\s+persist-credentials: false$' }).Count | Should -Be $checkouts
+    }
+
+    It 'Sweeps and compares the pre-rename tags in the preflight and final sweep only' {
+        # '[smoke-ps]' and '[smoke-web]' are the tags before the hyphen-free rename. Remove them here once
+        # the dev tenant has had one clean run with the new prefixes.
+        $allTags = "-Tag '[smokeps]', '[smokeweb]', '[smoke-ps]', '[smoke-web]' "
+        foreach ($job in 'preflight', 'final-sweep') {
+            $lines = @($script:Jobs[$job] | Where-Object { $_ -match 'Remove-SmokeObject\.ps1|Compare-SmokeInventory\.ps1' })
+            $lines | Should -HaveCount 2 -Because $job
+            $lines | ForEach-Object { $_.Contains($allTags) | Should -BeTrue -Because "${job}: $_" }
+        }
+        foreach ($job in $script:ToolJobs) {
+            $script:Jobs[$job] | Should -Not -Match '\[smoke-(ps|web)\]' -Because $job
+        }
     }
 
     It 'Uses no secret and installs the web app without its scripts' {

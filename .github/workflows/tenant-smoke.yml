@@ -196,14 +196,14 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smoke-ps]', '[smoke-web]' -AccessToken $token -OutFile "$env:SMOKE_OUT/sweep.preflight.json" -WhatIf:($env:SMOKE_GRAPH_READ_ONLY -eq 'true')
+          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smokeps]', '[smokeweb]', '[smoke-ps]', '[smoke-web]' -AccessToken $token -OutFile "$env:SMOKE_OUT/sweep.preflight.json" -WhatIf:($env:SMOKE_GRAPH_READ_ONLY -eq 'true')
       - name: Inventory after and verify
         if: ${{ !cancelled() && steps.before.outcome == 'success' }}
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
-          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smoke-ps]', '[smoke-web]' -OutFile "$env:SMOKE_OUT/inventory-diff.preflight.json"
+          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]', '[smoke-ps]', '[smoke-web]' -OutFile "$env:SMOKE_OUT/inventory-diff.preflight.json"
       - name: Secret scan
         id: scan
         if: always()
@@ -272,7 +272,7 @@ jobs:
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           ./scripts/smoke/Invoke-SmokeModulePhase.ps1 -Slice $env:SLICE -Phase delete-plan -Mode $env:MODE -OutDir $env:SMOKE_OUT -AccessToken $token -TenantId $env:EXPECTED_TENANT_ID -Category ($env:CATEGORIES -split ',' | Where-Object { $_ }) -ToolSha $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./scripts/smoke/Assert-SmokeDeletePlan.ps1 -ResultsPath "$env:SMOKE_OUT/results/smoke-results.module.$env:SLICE.delete-plan.json" -Tag '[smoke-ps]' -InventoryPath "$env:RUNNER_TEMP/inventory-before.json"
+          ./scripts/smoke/Assert-SmokeDeletePlan.ps1 -ResultsPath "$env:SMOKE_OUT/results/smoke-results.module.$env:SLICE.delete-plan.json" -Tag '[smokeps]' -InventoryPath "$env:RUNNER_TEMP/inventory-before.json"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Delete
         id: delete
@@ -289,14 +289,14 @@ jobs:
           DELETE_OUTCOME: ${{ steps.delete.outcome }}
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smoke-ps]' -AccessToken $token -CreatedIdsPath "$env:SMOKE_OUT/created-ids.module.$env:SLICE.json" -ExpectEmpty:($env:DELETE_OUTCOME -eq 'success') -OutFile "$env:SMOKE_OUT/sweep.module-$env:SLICE.json" -WhatIf:($env:SMOKE_GRAPH_READ_ONLY -eq 'true')
+          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smokeps]' -AccessToken $token -CreatedIdsPath "$env:SMOKE_OUT/created-ids.module.$env:SLICE.json" -ExpectEmpty:($env:DELETE_OUTCOME -eq 'success') -OutFile "$env:SMOKE_OUT/sweep.module-$env:SLICE.json" -WhatIf:($env:SMOKE_GRAPH_READ_ONLY -eq 'true')
       - name: Inventory after and verify
         if: ${{ always() && steps.before.outcome == 'success' }}
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
-          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smoke-ps]', '[smoke-web]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.module-$env:SLICE.json"
+          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.module-$env:SLICE.json"
       - name: Secret scan
         id: scan
         if: always()
@@ -368,7 +368,7 @@ jobs:
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           ./scripts/smoke/Invoke-SmokeWebAppPhase.ps1 -Slice $env:SLICE -Phase delete-plan -Mode $env:MODE -OutDir $env:SMOKE_OUT -WebAppPath webapp -AccessToken $token -ExpectedTenantId $env:EXPECTED_TENANT_ID -ClientId $env:SMOKE_CLIENT_ID -ToolSha (git -C webapp rev-parse HEAD)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./scripts/smoke/Assert-SmokeDeletePlan.ps1 -ResultsPath "$env:SMOKE_OUT/results/smoke-results.webapp.$env:SLICE.delete-plan.json" -Tag '[smoke-web]' -InventoryPath "$env:RUNNER_TEMP/inventory-before.json"
+          ./scripts/smoke/Assert-SmokeDeletePlan.ps1 -ResultsPath "$env:SMOKE_OUT/results/smoke-results.webapp.$env:SLICE.delete-plan.json" -Tag '[smokeweb]' -InventoryPath "$env:RUNNER_TEMP/inventory-before.json"
       - name: Delete
         id: delete
         if: ${{ !cancelled() && env.MODE == 'live' && env.KEEP_OBJECTS != 'true' && steps.plan.outcome == 'success' }}
@@ -383,14 +383,14 @@ jobs:
           DELETE_OUTCOME: ${{ steps.delete.outcome }}
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smoke-web]' -AccessToken $token -CreatedIdsPath "$env:SMOKE_OUT/created-ids.webapp.$env:SLICE.json" -ExpectEmpty:($env:DELETE_OUTCOME -eq 'success') -OutFile "$env:SMOKE_OUT/sweep.webapp-$env:SLICE.json" -WhatIf:($env:SMOKE_GRAPH_READ_ONLY -eq 'true')
+          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smokeweb]' -AccessToken $token -CreatedIdsPath "$env:SMOKE_OUT/created-ids.webapp.$env:SLICE.json" -ExpectEmpty:($env:DELETE_OUTCOME -eq 'success') -OutFile "$env:SMOKE_OUT/sweep.webapp-$env:SLICE.json" -WhatIf:($env:SMOKE_GRAPH_READ_ONLY -eq 'true')
       - name: Inventory after and verify
         if: ${{ always() && steps.before.outcome == 'success' }}
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
-          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smoke-ps]', '[smoke-web]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.webapp-$env:SLICE.json"
+          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.webapp-$env:SLICE.json"
       - name: Secret scan
         id: scan
         if: always()
@@ -458,7 +458,7 @@ jobs:
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           ./scripts/smoke/Invoke-SmokeModulePhase.ps1 -Slice $env:SLICE -Phase delete-plan -Mode $env:MODE -OutDir $env:SMOKE_OUT -AccessToken $token -TenantId $env:EXPECTED_TENANT_ID -Category ($env:CATEGORIES -split ',' | Where-Object { $_ }) -ToolSha $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./scripts/smoke/Assert-SmokeDeletePlan.ps1 -ResultsPath "$env:SMOKE_OUT/results/smoke-results.module.$env:SLICE.delete-plan.json" -Tag '[smoke-ps]' -InventoryPath "$env:RUNNER_TEMP/inventory-before.json"
+          ./scripts/smoke/Assert-SmokeDeletePlan.ps1 -ResultsPath "$env:SMOKE_OUT/results/smoke-results.module.$env:SLICE.delete-plan.json" -Tag '[smokeps]' -InventoryPath "$env:RUNNER_TEMP/inventory-before.json"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Delete
         id: delete
@@ -475,14 +475,14 @@ jobs:
           DELETE_OUTCOME: ${{ steps.delete.outcome }}
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smoke-ps]' -AccessToken $token -CreatedIdsPath "$env:SMOKE_OUT/created-ids.module.$env:SLICE.json" -ExpectEmpty:($env:DELETE_OUTCOME -eq 'success') -OutFile "$env:SMOKE_OUT/sweep.module-$env:SLICE.json" -WhatIf:($env:SMOKE_GRAPH_READ_ONLY -eq 'true')
+          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smokeps]' -AccessToken $token -CreatedIdsPath "$env:SMOKE_OUT/created-ids.module.$env:SLICE.json" -ExpectEmpty:($env:DELETE_OUTCOME -eq 'success') -OutFile "$env:SMOKE_OUT/sweep.module-$env:SLICE.json" -WhatIf:($env:SMOKE_GRAPH_READ_ONLY -eq 'true')
       - name: Inventory after and verify
         if: ${{ always() && steps.before.outcome == 'success' }}
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
-          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smoke-ps]', '[smoke-web]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.module-$env:SLICE.json"
+          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.module-$env:SLICE.json"
       - name: Secret scan
         id: scan
         if: always()
@@ -554,7 +554,7 @@ jobs:
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           ./scripts/smoke/Invoke-SmokeWebAppPhase.ps1 -Slice $env:SLICE -Phase delete-plan -Mode $env:MODE -OutDir $env:SMOKE_OUT -WebAppPath webapp -AccessToken $token -ExpectedTenantId $env:EXPECTED_TENANT_ID -ClientId $env:SMOKE_CLIENT_ID -ToolSha (git -C webapp rev-parse HEAD)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./scripts/smoke/Assert-SmokeDeletePlan.ps1 -ResultsPath "$env:SMOKE_OUT/results/smoke-results.webapp.$env:SLICE.delete-plan.json" -Tag '[smoke-web]' -InventoryPath "$env:RUNNER_TEMP/inventory-before.json"
+          ./scripts/smoke/Assert-SmokeDeletePlan.ps1 -ResultsPath "$env:SMOKE_OUT/results/smoke-results.webapp.$env:SLICE.delete-plan.json" -Tag '[smokeweb]' -InventoryPath "$env:RUNNER_TEMP/inventory-before.json"
       - name: Delete
         id: delete
         if: ${{ !cancelled() && env.MODE == 'live' && env.KEEP_OBJECTS != 'true' && steps.plan.outcome == 'success' }}
@@ -569,14 +569,14 @@ jobs:
           DELETE_OUTCOME: ${{ steps.delete.outcome }}
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smoke-web]' -AccessToken $token -CreatedIdsPath "$env:SMOKE_OUT/created-ids.webapp.$env:SLICE.json" -ExpectEmpty:($env:DELETE_OUTCOME -eq 'success') -OutFile "$env:SMOKE_OUT/sweep.webapp-$env:SLICE.json" -WhatIf:($env:SMOKE_GRAPH_READ_ONLY -eq 'true')
+          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smokeweb]' -AccessToken $token -CreatedIdsPath "$env:SMOKE_OUT/created-ids.webapp.$env:SLICE.json" -ExpectEmpty:($env:DELETE_OUTCOME -eq 'success') -OutFile "$env:SMOKE_OUT/sweep.webapp-$env:SLICE.json" -WhatIf:($env:SMOKE_GRAPH_READ_ONLY -eq 'true')
       - name: Inventory after and verify
         if: ${{ always() && steps.before.outcome == 'success' }}
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
-          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smoke-ps]', '[smoke-web]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.webapp-$env:SLICE.json"
+          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.webapp-$env:SLICE.json"
       - name: Secret scan
         id: scan
         if: always()
@@ -644,7 +644,7 @@ jobs:
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           ./scripts/smoke/Invoke-SmokeModulePhase.ps1 -Slice $env:SLICE -Phase delete-plan -Mode $env:MODE -OutDir $env:SMOKE_OUT -AccessToken $token -TenantId $env:EXPECTED_TENANT_ID -Category ($env:CATEGORIES -split ',' | Where-Object { $_ }) -ToolSha $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./scripts/smoke/Assert-SmokeDeletePlan.ps1 -ResultsPath "$env:SMOKE_OUT/results/smoke-results.module.$env:SLICE.delete-plan.json" -Tag '[smoke-ps]' -InventoryPath "$env:RUNNER_TEMP/inventory-before.json"
+          ./scripts/smoke/Assert-SmokeDeletePlan.ps1 -ResultsPath "$env:SMOKE_OUT/results/smoke-results.module.$env:SLICE.delete-plan.json" -Tag '[smokeps]' -InventoryPath "$env:RUNNER_TEMP/inventory-before.json"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Delete
         id: delete
@@ -661,14 +661,14 @@ jobs:
           DELETE_OUTCOME: ${{ steps.delete.outcome }}
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smoke-ps]' -AccessToken $token -CreatedIdsPath "$env:SMOKE_OUT/created-ids.module.$env:SLICE.json" -ExpectEmpty:($env:DELETE_OUTCOME -eq 'success') -OutFile "$env:SMOKE_OUT/sweep.module-$env:SLICE.json" -WhatIf:($env:SMOKE_GRAPH_READ_ONLY -eq 'true')
+          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smokeps]' -AccessToken $token -CreatedIdsPath "$env:SMOKE_OUT/created-ids.module.$env:SLICE.json" -ExpectEmpty:($env:DELETE_OUTCOME -eq 'success') -OutFile "$env:SMOKE_OUT/sweep.module-$env:SLICE.json" -WhatIf:($env:SMOKE_GRAPH_READ_ONLY -eq 'true')
       - name: Inventory after and verify
         if: ${{ always() && steps.before.outcome == 'success' }}
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
-          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smoke-ps]', '[smoke-web]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.module-$env:SLICE.json"
+          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.module-$env:SLICE.json"
       - name: Secret scan
         id: scan
         if: always()
@@ -740,7 +740,7 @@ jobs:
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           ./scripts/smoke/Invoke-SmokeWebAppPhase.ps1 -Slice $env:SLICE -Phase delete-plan -Mode $env:MODE -OutDir $env:SMOKE_OUT -WebAppPath webapp -AccessToken $token -ExpectedTenantId $env:EXPECTED_TENANT_ID -ClientId $env:SMOKE_CLIENT_ID -ToolSha (git -C webapp rev-parse HEAD)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./scripts/smoke/Assert-SmokeDeletePlan.ps1 -ResultsPath "$env:SMOKE_OUT/results/smoke-results.webapp.$env:SLICE.delete-plan.json" -Tag '[smoke-web]' -InventoryPath "$env:RUNNER_TEMP/inventory-before.json"
+          ./scripts/smoke/Assert-SmokeDeletePlan.ps1 -ResultsPath "$env:SMOKE_OUT/results/smoke-results.webapp.$env:SLICE.delete-plan.json" -Tag '[smokeweb]' -InventoryPath "$env:RUNNER_TEMP/inventory-before.json"
       - name: Delete
         id: delete
         if: ${{ !cancelled() && env.MODE == 'live' && env.KEEP_OBJECTS != 'true' && steps.plan.outcome == 'success' }}
@@ -755,14 +755,14 @@ jobs:
           DELETE_OUTCOME: ${{ steps.delete.outcome }}
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smoke-web]' -AccessToken $token -CreatedIdsPath "$env:SMOKE_OUT/created-ids.webapp.$env:SLICE.json" -ExpectEmpty:($env:DELETE_OUTCOME -eq 'success') -OutFile "$env:SMOKE_OUT/sweep.webapp-$env:SLICE.json" -WhatIf:($env:SMOKE_GRAPH_READ_ONLY -eq 'true')
+          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smokeweb]' -AccessToken $token -CreatedIdsPath "$env:SMOKE_OUT/created-ids.webapp.$env:SLICE.json" -ExpectEmpty:($env:DELETE_OUTCOME -eq 'success') -OutFile "$env:SMOKE_OUT/sweep.webapp-$env:SLICE.json" -WhatIf:($env:SMOKE_GRAPH_READ_ONLY -eq 'true')
       - name: Inventory after and verify
         if: ${{ always() && steps.before.outcome == 'success' }}
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
-          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smoke-ps]', '[smoke-web]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.webapp-$env:SLICE.json"
+          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.webapp-$env:SLICE.json"
       - name: Secret scan
         id: scan
         if: always()
@@ -813,14 +813,14 @@ jobs:
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           $createdIds = @(Get-ChildItem -Path "$env:RUNNER_TEMP/artifacts" -Recurse -File -Filter 'created-ids.*.json' -ErrorAction SilentlyContinue).FullName
-          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smoke-ps]', '[smoke-web]' -AccessToken $token -CreatedIdsPath $createdIds -OutFile "$env:SMOKE_OUT/sweep.final.json"
+          ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smokeps]', '[smokeweb]', '[smoke-ps]', '[smoke-web]' -AccessToken $token -CreatedIdsPath $createdIds -OutFile "$env:SMOKE_OUT/sweep.final.json"
       - name: Inventory after and verify
         if: ${{ always() && steps.before.outcome == 'success' }}
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
           ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
-          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smoke-ps]', '[smoke-web]' -OutFile "$env:SMOKE_OUT/inventory-diff.final.json"
+          ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]', '[smoke-ps]', '[smoke-web]' -OutFile "$env:SMOKE_OUT/inventory-diff.final.json"
       - name: Secret scan
         id: scan
         if: always()

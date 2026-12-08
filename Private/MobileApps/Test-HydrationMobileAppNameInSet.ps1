@@ -4,8 +4,8 @@ function Test-HydrationMobileAppNameInSet {
         Checks whether any supported hydration mobile app name variant exists in a name set.
     .DESCRIPTION
         A run with a custom import prefix (strict mode) checks the exact name, case included, even
-        when the set ignores case: a bare or differently tagged app name, or 'X - [SMOKE-PS]' for
-        '[smoke-ps] ', never matches the run's 'X - <tag>' names.
+        when the set ignores case: a bare or differently tagged app name, or 'X - [SMOKEPS]' for
+        '[smokeps] ', never matches the run's 'X - <tag>' names.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
