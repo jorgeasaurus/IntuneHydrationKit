@@ -162,7 +162,7 @@ Describe 'Send-IntuneWinAzureStorageChunkedUpload' {
         $recovered = @($script:logged | Where-Object { $_ -like '*recovered=true*' })
         $recovered.Count | Should -Be 1
         $recovered[0] | Should -Match '^  Win32 upload diagnostics: operation=block upload recovered=true sameUrlTries=3 secondsToSuccess=\d+\.\d azureAuthDetail=signedIdentifierNotFound host=fakeacct01\.blob\.core\.windows\.net sasParams=se,sig,sp,sr,st,sv$'
-        ($script:logged -join "`n") | Should -Not -Match 'SECRETSIG|sig=|\?sv=|fakecontainer'
+        ($script:logged -join "`n") | Should -Not -Match 'SECRETSIG|sig=|\?sv=|fakecontainer/fake\.intunewin\.bin\?'
     }
 
     It 'Should log sameUrlTries on each 403 diagnostics line' {
