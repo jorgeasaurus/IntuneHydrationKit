@@ -57,7 +57,8 @@ function Publish-IntuneWin32AppContent {
 
         $renewUploadAction = ${function:Get-IntuneWin32RenewedUploadUri}
         $renewUploadUri = {
-            $renewedUploadUri = & $renewUploadAction -AppId $AppId -ContentVersionId $contentVersionId -ContentFileId $contentFileId -ContentFileUri $contentFileUri -TimeoutSeconds $TimeoutSeconds
+            param($rejectedUploadUri)
+            $renewedUploadUri = & $renewUploadAction -AppId $AppId -ContentVersionId $contentVersionId -ContentFileId $contentFileId -ContentFileUri $contentFileUri -RejectedUploadUri $rejectedUploadUri -TimeoutSeconds $TimeoutSeconds
             Write-Debug "Received renewed Azure Storage upload target for content file '$contentFileId': '$(Get-UploadUriForLogging -Uri $renewedUploadUri)'."
             return $renewedUploadUri
         }
