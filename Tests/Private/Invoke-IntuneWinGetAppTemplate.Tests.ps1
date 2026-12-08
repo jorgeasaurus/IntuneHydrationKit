@@ -386,7 +386,7 @@ Describe 'Invoke-IntuneWinGetAppTemplate' {
             # Runs one import against a fake Graph. Each app attempt's upload follows one outcome:
             # 'ok', a recreate reason (the typed IntuneWin32ContentAttemptFailed), or 'other' (an untyped error).
             function Invoke-AttemptScenario {
-                param([string[]]$Outcomes, [switch]$DeleteFails, [switch]$NeverGone)
+                param([string[]]$Outcomes, [switch]$DeleteFails, [switch]$NeverGone, [int]$PostFailsAt)
 
                 $template = New-TestWinGetTemplate -WorkingRoot $script:testWorkingRoot
                 InModuleScope IntuneHydrationKit -Parameters @{
@@ -395,13 +395,16 @@ Describe 'Invoke-IntuneWinGetAppTemplate' {
                     Outcomes    = $Outcomes
                     DeleteFails = [bool]$DeleteFails
                     NeverGone   = [bool]$NeverGone
+                    PostFailsAt = $PostFailsAt
                 } {
-                    param($WorkingRoot, $Template, $Outcomes, $DeleteFails, $NeverGone)
+                    param($WorkingRoot, $Template, $Outcomes, $DeleteFails, $NeverGone, $PostFailsAt)
 
                     $fake = @{
                         Outcomes    = $Outcomes
                         DeleteFails = $DeleteFails
                         NeverGone   = $NeverGone
+                        PostFailsAt = $PostFailsAt
+                        PostCount   = 0
                         AppCount    = 0
                         Calls       = [System.Collections.Generic.List[string]]::new()
                         PostBodies  = [System.Collections.Generic.List[object]]::new()
@@ -436,6 +439,11 @@ Describe 'Invoke-IntuneWinGetAppTemplate' {
                     Mock Invoke-HydrationGraphRequest {
                         $fake = $script:AttemptFake
                         if ($Method -eq 'POST' -and $Uri -eq 'beta/deviceAppManagement/mobileApps') {
+                            $fake.PostCount++
+                            if ($fake.PostCount -eq $fake.PostFailsAt) {
+                                $fake.Calls.Add('POST app refused')
+                                throw 'Graph refused the app.'
+                            }
                             $fake.AppCount++
                             $fake.PostBodies.Add(($Body | ConvertTo-Json -Depth 10 -Compress))
                             $fake.Calls.Add('POST app')
@@ -541,6 +549,21 @@ Describe 'Invoke-IntuneWinGetAppTemplate' {
             $run.Result.Status | Should -BeExactly $script:E2
             $run.Result.Attempts | Should -Be 1
             $run.Calls | Should -Be @('POST app', 'PUBLISH app-1', 'DELETE app-1', 'WAIT app-1')
+        }
+
+        It 'Should count only the apps created when the new app POST fails' {
+            $run = Invoke-AttemptScenario -Outcomes 'renewalRefused', 'ok' -PostFailsAt 2
+
+            $run.Result.Action | Should -BeExactly 'Failed'
+            $run.Result.Attempts | Should -Be 1
+            $run.Calls | Should -Be @('POST app', 'PUBLISH app-1', 'DELETE app-1', 'WAIT app-1', 'POST app refused')
+        }
+
+        It 'Should give no Attempts when the first app POST fails' {
+            $run = Invoke-AttemptScenario -Outcomes 'ok' -PostFailsAt 1
+
+            $run.Result.Action | Should -BeExactly 'Failed'
+            $run.Result.PSObject.Properties.Name | Should -Not -Contain 'Attempts'
         }
 
         It 'Should not recreate after another error' {
