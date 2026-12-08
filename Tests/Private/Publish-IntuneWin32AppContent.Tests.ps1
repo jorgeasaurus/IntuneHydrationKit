@@ -1,6 +1,8 @@
 #Requires -Modules Pester
 
 BeforeAll {
+    . $PSScriptRoot/../../Public/Logging/Write-HydrationLog.ps1
+    . $PSScriptRoot/../../Private/WinGet/Get-IntuneWin32UploadPolicy.ps1
     . $PSScriptRoot/../../Private/WinGet/Get-IntuneWin32RenewedUploadUri.ps1
     . $PSScriptRoot/../../Private/WinGet/Get-UploadUriForLogging.ps1
     . $PSScriptRoot/../../Private/WinGet/Publish-IntuneWin32AppContent.ps1
@@ -93,8 +95,11 @@ Describe 'Publish-IntuneWin32AppContent' {
         }
     }
 
-    It 'Should wait for SAS renewal success before returning a renewed upload URI' {
+    It 'Should pass the rejected upload URI to renewUpload and return the renewed URI' {
         $script:renewedUploadUri = $null
+        $script:fileState = @{ uploadState = 'azureStorageUriRequestSuccess'; azureStorageUri = 'https://storage.example/upload?sig=123' }
+        $fileUri = 'beta/deviceAppManagement/mobileApps/app-123/microsoft.graph.win32LobApp/contentVersions/content-version-1/files/file-1'
+        Mock Start-Sleep {}
 
         Mock Send-IntuneWinAzureStorageChunkedUpload {
             param(
@@ -103,8 +108,21 @@ Describe 'Publish-IntuneWin32AppContent' {
                 [scriptblock]$RenewUploadUri
             )
 
-            $script:renewedUploadUri = & $RenewUploadUri
+            $script:renewedUploadUri = & $RenewUploadUri $UploadUri
             [pscustomobject]@{ ChunkCount = 3 }
+        }
+
+        Mock Invoke-HydrationGraphRequest {
+            switch -Wildcard ($Uri) {
+                '*/contentVersions' { return @{ id = 'content-version-1' } }
+                '*/content-version-1/files' { return @{ id = 'file-1' } }
+                '*/file-1/renewUpload' {
+                    $script:fileState = @{ uploadState = 'azureStorageUriRenewalPending'; azureStorageUri = $null }
+                    return @{}
+                }
+                '*/file-1' { return [pscustomobject]$script:fileState }
+                default { return @{} }
+            }
         }
 
         Mock Wait-IntuneWin32ContentState {
@@ -124,9 +142,8 @@ Describe 'Publish-IntuneWin32AppContent' {
         $null = Publish-IntuneWin32AppContent -AppId 'app-123' -IntuneWinPath './fake.intunewin' -WorkingDirectory $script:artifactRoot
 
         $script:renewedUploadUri | Should -Be 'https://storage.example/renewed?sig=456'
-
         Should -Invoke Invoke-HydrationGraphRequest -Exactly 1 -ParameterFilter {
-            $Method -eq 'POST' -and $Uri -eq 'beta/deviceAppManagement/mobileApps/app-123/microsoft.graph.win32LobApp/contentVersions/content-version-1/files/file-1/renewUpload'
+            $Method -eq 'POST' -and $Uri -eq "$fileUri/renewUpload"
         }
         Should -Invoke Wait-IntuneWin32ContentState -Exactly 1 -ParameterFilter {
             $DesiredState -eq 'azureStorageUriRenewalSuccess'

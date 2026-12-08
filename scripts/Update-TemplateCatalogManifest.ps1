@@ -5,7 +5,7 @@
     Generates Templates/catalog.manifest.json, the machine-readable inventory of the bundled templates.
 
 .DESCRIPTION
-    Records the module version, the import keys, the Graph scopes, and one content hash per file
+    Records the module version, the import keys, the Graph scopes, the Win32 upload policy, and one content hash per file
     under Templates/. Consumers that vendor these templates (the IntuneHydrationKit web app)
     compare their copy against this manifest.
 
@@ -91,6 +91,7 @@ if (-not (Test-Path -Path $templatesPath -PathType Container)) {
 
 . (Join-Path -Path $RepoRoot -ChildPath 'Private/Configuration/Get-HydrationWorkloadCatalog.ps1')
 . (Join-Path -Path $RepoRoot -ChildPath 'Private/Auth/Get-HydrationGraphScopes.ps1')
+. (Join-Path -Path $RepoRoot -ChildPath 'Private/WinGet/Get-IntuneWin32UploadPolicy.ps1')
 
 $moduleVersion = (Import-PowerShellDataFile -Path (Join-Path -Path $RepoRoot -ChildPath 'IntuneHydrationKit.psd1')).ModuleVersion
 $importKeys = [string[]]@(Get-HydrationWorkloadCatalog | ForEach-Object { $_.ImportKey })
@@ -108,6 +109,7 @@ $lines.Add("  `"moduleVersion`": $(ConvertTo-JsonString -Value $moduleVersion),"
 $lines.Add('  "hashAlgorithm": "sha256 of the text as UTF-8 without BOM and with LF line endings; .png files as raw bytes",')
 $lines.Add("  `"importKeys`": [$(Join-JsonStringArray -Value $importKeys)],")
 $lines.Add("  `"graphScopes`": [$(Join-JsonStringArray -Value $graphScopes)],")
+$lines.Add("  `"win32Upload`": $(Get-IntuneWin32UploadPolicy | ConvertTo-Json -Compress),")
 $lines.Add('  "categories": {')
 
 $totalFiles = 0

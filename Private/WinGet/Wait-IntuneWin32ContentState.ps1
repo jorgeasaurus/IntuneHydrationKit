@@ -27,6 +27,8 @@ function Wait-IntuneWin32ContentState {
         [int]$TimeoutSeconds = 180
     )
 
+    $terminalSuffixes = (Get-IntuneWin32UploadPolicy).terminalStateSuffixes | ForEach-Object { [regex]::Escape($_) }
+    $terminalStatePattern = "($($terminalSuffixes -join '|'))`$"
     $fileUri = "beta/deviceAppManagement/mobileApps/$AppId/microsoft.graph.win32LobApp/contentVersions/$ContentVersionId/files/$FileId"
     Write-Debug "Waiting for Win32 content file '$FileId' for app '$AppId' to reach upload state '$DesiredState' (PollIntervalSeconds=$PollIntervalSeconds, TimeoutSeconds=$TimeoutSeconds)."
 
@@ -40,8 +42,15 @@ function Wait-IntuneWin32ContentState {
             return $file
         }
 
-        if ($file.uploadState -eq 'commitFileFailed') {
-            throw "Win32 content file commit failed for file '$FileId'."
+        if ([string]$file.uploadState -cmatch $terminalStatePattern) {
+            $message = "Intune reported Win32 content upload state '$($file.uploadState)' for file '$FileId' while waiting for '$DesiredState'."
+            $errorRecord = [System.Management.Automation.ErrorRecord]::new(
+                [System.InvalidOperationException]::new($message),
+                'IntuneWin32ContentTerminalState',
+                [System.Management.Automation.ErrorCategory]::InvalidResult,
+                [string]$file.uploadState
+            )
+            $PSCmdlet.ThrowTerminatingError($errorRecord)
         }
 
         $remainingSeconds = $TimeoutSeconds - $elapsedSeconds
