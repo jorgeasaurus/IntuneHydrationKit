@@ -22,6 +22,10 @@ function Write-HydrationExecutionSettingsSummary {
         (Format-HydrationDisplayMessage -Message "Platform Filter: $($Settings.platforms -join ', ')" -Style 'Info' -Emoji '🧭')
     )
 
+    if ($Settings.options.importPrefix) {
+        $summaryLines += Format-HydrationDisplayMessage -Message "Import Prefix: '$($Settings.options.importPrefix)' (only objects named with it count as existing or are deleted)" -Style 'Warning' -Emoji '🏷️'
+    }
+
     foreach ($summaryLine in $summaryLines) {
         Write-Information $summaryLine -InformationAction Continue
     }

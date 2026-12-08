@@ -69,7 +69,7 @@ function New-HydrationExecutionSetting {
 
     $resolvedEnvironment = if ($Environment) { $Environment } else { 'Global' }
 
-    return @{
+    $executionSetting = @{
         tenant         = @{
             tenantId   = $TenantId
             tenantName = $TenantName
@@ -96,4 +96,11 @@ function New-HydrationExecutionSetting {
         }
         platforms      = if ($Platforms) { $Platforms } else { @('All') }
     }
+
+    # Present only for a custom prefix, so a default run's settings stay as they were
+    if ($Options.Contains('importPrefix') -and -not [string]::IsNullOrEmpty($Options.importPrefix) -and $Options.importPrefix -cne '[IHD] ') {
+        $executionSetting.options['importPrefix'] = [string]$Options.importPrefix
+    }
+
+    return $executionSetting
 }

@@ -31,10 +31,11 @@ function Import-HydrationEnrollmentStatusPage {
     )
 
     try {
-        # Check if ESP exists - check both prefixed and unprefixed names (backward compat)
+        # Check if ESP exists - check both prefixed and unprefixed names (backward compat);
+        # strict prefix mode queries the prefixed name only
         $safeEspName = $ProfileName -replace "'", "''"
         $espFilter = "displayName eq '$safeEspName'"
-        if (-not [string]::IsNullOrWhiteSpace($TemplateBaseName) -and $TemplateBaseName -ne $ProfileName) {
+        if ($script:StrictImportPrefix -ne $true -and -not [string]::IsNullOrWhiteSpace($TemplateBaseName) -and $TemplateBaseName -ne $ProfileName) {
             $safeOrigEspName = $TemplateBaseName -replace "'", "''"
             $espFilter += " or displayName eq '$safeOrigEspName'"
         }

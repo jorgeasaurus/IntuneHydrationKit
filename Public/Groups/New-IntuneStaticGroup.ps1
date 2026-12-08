@@ -59,11 +59,20 @@ function New-IntuneStaticGroup {
             }
         }
 
-        # Check if group already exists — look for both prefixed and unprefixed names (backward compat)
+        # Check if group already exists — look for both prefixed and unprefixed names (backward compat);
+        # strict prefix mode looks for the prefixed name only
         $finalDisplayName = "$($script:ImportPrefix)$DisplayName"
         $safeFinalName = $finalDisplayName -replace "'", "''"
         $safeOrigName = $DisplayName -replace "'", "''"
-        $allMatches = Get-GraphPagedResults -Uri "v1.0/groups?`$select=id,displayName,description&`$filter=displayName eq '$safeFinalName' or displayName eq '$safeOrigName'"
+        $nameFilter = "displayName eq '$safeFinalName'"
+        if ($script:StrictImportPrefix -ne $true) {
+            $nameFilter += " or displayName eq '$safeOrigName'"
+        }
+        $allMatches = Get-GraphPagedResults -Uri "v1.0/groups?`$select=id,displayName,description&`$filter=$nameFilter"
+        if ($script:StrictImportPrefix -eq $true) {
+            # Graph matches names without case; a strict run owns only the exact prefixed name.
+            $allMatches = @($allMatches | Where-Object { $_.displayName -ceq $finalDisplayName })
+        }
 
         # Prefer prefixed+tagged match, then any tagged match, then exact prefixed name (to avoid duplicates)
         $existingGroup = $null

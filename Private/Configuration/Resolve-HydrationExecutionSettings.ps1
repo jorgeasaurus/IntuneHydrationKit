@@ -89,6 +89,9 @@ function Resolve-HydrationExecutionSettings {
         [string[]]$ReportFormats,
 
         [Parameter()]
+        [string]$ImportPrefix,
+
+        [Parameter()]
         [bool]$WhatIfEnabled,
 
         [Parameter()]
@@ -163,6 +166,9 @@ function Resolve-HydrationExecutionSettings {
         }
 
         $settings.options.force = $Force.IsPresent -or ($settings.options.Contains('force') -and $settings.options.force)
+        if ($ImportPrefix) {
+            $settings.options['importPrefix'] = $ImportPrefix
+        }
         if ($Delete.IsPresent) {
             $settings.options.create = $false
             $settings.options.delete = $true
@@ -226,6 +232,9 @@ function Resolve-HydrationExecutionSettings {
         dryRun       = $WhatIfEnabled
         verbose      = $VerboseOutput.IsPresent -or $CommonVerboseEnabled
         forceConsent = $false
+    }
+    if ($ImportPrefix) {
+        $options['importPrefix'] = $ImportPrefix
     }
     $authenticationMode = if ($Interactive) { 'interactive' } elseif ($AccessTokenProvided) { 'accessToken' } else { 'clientSecret' }
     $resolvedPlatforms = if ($Platform) { $Platform } else { @('All') }

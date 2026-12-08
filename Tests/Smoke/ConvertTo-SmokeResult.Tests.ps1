@@ -460,7 +460,7 @@ Describe 'A core create run of the module against a fake tenant, converted and c
         @{
             tenant         = @{ tenantId = '00000000-0000-0000-0000-000000000000' }
             authentication = @{ mode = 'interactive'; environment = 'Global' }
-            options        = @{ dryRun = $false; create = $true; delete = $false; force = $true; verbose = $false }
+            options        = @{ dryRun = $false; create = $true; delete = $false; force = $true; verbose = $false; importPrefix = '[smoke-ps] ' }
             imports        = @{
                 dynamicGroups = $true; staticGroups = $true; deviceFilters = $true; openIntuneBaseline = $true
                 complianceTemplates = $true; appProtection = $true; notificationTemplates = $true
@@ -471,13 +471,12 @@ Describe 'A core create run of the module against a fake tenant, converted and c
         } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $settingsPath -Encoding utf8
 
         InModuleScope IntuneHydrationKit {
-            $script:ImportPrefix = '[smoke-ps] '
             $script:HydrationState.TenantId = '00000000-0000-0000-0000-000000000000'
         }
         try {
             $script:Run = Invoke-IntuneHydration -SettingsPath $settingsPath -WarningAction SilentlyContinue
         } finally {
-            InModuleScope IntuneHydrationKit { $script:ImportPrefix = '[IHD] ' }
+            InModuleScope IntuneHydrationKit { $script:ImportPrefix = '[IHD] '; $script:StrictImportPrefix = $false }
         }
 
         $script:ResultsPath = Join-Path $TestDrive 'module.core.create.json'

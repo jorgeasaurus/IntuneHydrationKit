@@ -36,6 +36,10 @@ $script:MaxBatchSize = 10  # Graph API batch limit (max 20, using 10 for safety)
 # Prefix prepended to every imported resource's displayName/name for easy identification
 $script:ImportPrefix = '[IHD] '
 
+# Set by a run with a custom import prefix: an existing object is the kit's only when its name
+# carries that prefix (no unprefixed legacy names). Invoke-IntuneHydration sets both per run.
+$script:StrictImportPrefix = $false
+
 # Hydration kit marker embedded in descriptions/notes to identify objects created by this kit
 $script:HydrationMarker = 'Imported by Intune Hydration Kit'
 $script:HydrationMarkerAlt = 'Imported by Intune-Hydration-Kit'

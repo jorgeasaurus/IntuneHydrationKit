@@ -39,8 +39,13 @@ function New-IntuneDynamicGroup {
         $safeFinalName = $finalDisplayName -replace "'", "''"
         $safeOrigName = $DisplayName -replace "'", "''"
 
-        # Check for both prefixed and unprefixed names (backward compat with pre-prefix groups)
-        $allMatches = Get-GraphPagedResults -Uri "beta/groups?`$select=id,displayName,description&`$filter=displayName eq '$safeFinalName' or displayName eq '$safeOrigName'"
+        # Check for both prefixed and unprefixed names (backward compat with pre-prefix groups);
+        # strict prefix mode queries the prefixed name only
+        $nameFilter = "displayName eq '$safeFinalName'"
+        if ($script:StrictImportPrefix -ne $true) {
+            $nameFilter += " or displayName eq '$safeOrigName'"
+        }
+        $allMatches = Get-GraphPagedResults -Uri "beta/groups?`$select=id,displayName,description&`$filter=$nameFilter"
 
         # Prefer prefixed+tagged match, then any tagged match, then exact prefixed name (to avoid duplicates)
         $existingGroup = $null

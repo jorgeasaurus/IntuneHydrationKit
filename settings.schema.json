@@ -101,6 +101,11 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Enable verbose logging output"
+                },
+                "importPrefix": {
+                    "type": "string",
+                    "pattern": "^\\[[A-Za-z0-9][A-Za-z0-9-]{0,18}\\] $",
+                    "description": "Name prefix for the run, a bracketed tag and one space such as '[smoke-ps] '. Defaults to '[IHD] '. With any other prefix only objects whose name starts with it count as already created or as delete candidates. -ImportPrefix overrides it."
                 }
             }
         },

@@ -53,7 +53,7 @@ function Import-IntuneDeviceFilter {
 
     # Prefetch existing filters with pagination (OData filter on displayName not supported for this endpoint)
     # Store full filter objects so we can check descriptions later
-    $existingFilters = @{}
+    $existingFilters = New-HydrationNameTable
     try {
         $listUri = "beta/deviceManagement/assignmentFilters?`$select=id,displayName,description"
         do {
@@ -163,13 +163,13 @@ function Import-IntuneDeviceFilter {
                 # Compute canonical prefixed name
                 $prefixedName = "$($script:ImportPrefix)$($filter.displayName)"
 
-                # Dual lookup: check both prefixed and unprefixed (legacy) names
+                # Dual lookup: check both prefixed and unprefixed (legacy) names; strict prefix mode checks the prefixed name only
                 $existingName = $null
                 $existingEntry = $null
                 if ($existingFilters.ContainsKey($prefixedName) -and $existingFilters[$prefixedName].IsTagged) {
                     $existingName = $prefixedName
                     $existingEntry = $existingFilters[$prefixedName]
-                } elseif ($existingFilters.ContainsKey($filter.displayName) -and $existingFilters[$filter.displayName].IsTagged) {
+                } elseif ($script:StrictImportPrefix -ne $true -and $existingFilters.ContainsKey($filter.displayName) -and $existingFilters[$filter.displayName].IsTagged) {
                     $existingName = $filter.displayName
                     $existingEntry = $existingFilters[$filter.displayName]
                 }
