@@ -1,8 +1,10 @@
-# In-process fake Microsoft Graph tenant for the hostile-tenant tests of the import prefix.
-# Dot-source it, then mock Invoke-MgGraphRequest with Invoke-HostileTenantRequest. Every request is
-# recorded, the sub-requests of a $batch one by one. A request the fake does not know is recorded in
-# Unhandled and throws, so a test that swallows the throw still sees it. It also serves the Win32 content
+# In-process fake Microsoft Graph tenant for the hostile-tenant tests and the offline smoke run.
+# Dot-source it, then route Invoke-MgGraphRequest (or Invoke-RestMethod) to Invoke-HostileTenantRequest. Every
+# request is recorded, the sub-requests of a $batch one by one. A request the fake does not know is recorded in
+# Unhandled and throws, so a caller that swallows the throw still sees it. It also serves the Win32 content
 # upload of a mobile app and, like Intune, refuses to delete a compliance script a policy still uses.
+# Optional per tenant: Rules (script blocks that may answer a request first) and PageSize (lists come back in
+# pages with an @odata.nextLink).
 
 function New-HostileTenant {
     param([string[]]$Collection)
@@ -15,6 +17,9 @@ function New-HostileTenant {
         NextId      = 0
         # Win32 content of mobile apps: '<app id>/<content version id>' -> files by id
         Content     = @{}
+        # Script blocks param($Tenant, $Method, $Path, $Body) that return a response (@{ Status; Body }) or $null.
+        Rules       = [System.Collections.Generic.List[scriptblock]]::new()
+        PageSize    = 0
     }
     foreach ($path in $Collection) {
         $tenant.Collections[$path] = [System.Collections.Generic.List[hashtable]]::new()
@@ -244,6 +249,13 @@ function Invoke-HostileTenantCall {
 
     $Tenant.Requests.Add(@{ Method = $Method.ToUpperInvariant(); Uri = $Uri; Path = $path; Filter = $filter; Body = $requestBody; InBatch = $InBatch })
 
+    foreach ($rule in $Tenant.Rules) {
+        $answer = & $rule $Tenant $Method.ToUpperInvariant() $path $requestBody
+        if ($answer) {
+            return $answer
+        }
+    }
+
     $target = Resolve-HostileTenantTarget -Tenant $Tenant -Path $path
     if ($target -and $target.Kind -eq 'Action' -and $target.Action -like 'microsoft.graph.win32LobApp/*') {
         return Invoke-HostileTenantContentCall -Tenant $Tenant -Method $Method -Uri $Uri -Target $target
@@ -275,6 +287,14 @@ function Invoke-HostileTenantCall {
                         }
                         if ($matched) { Copy-HostileTenantValue -Value $item }
                     })
+                $skip = if ($query -match '(?:^|&)\$skip=(\d+)') { [int]$Matches[1] } else { 0 }
+                if ($Tenant.PageSize -gt 0 -and $value.Count -gt $skip + $Tenant.PageSize) {
+                    $nextQuery = (@($query -split '&' | Where-Object { $_ -and $_ -notlike '$skip=*' }) + "`$skip=$($skip + $Tenant.PageSize)") -join '&'
+                    return @{ Status = 200; Body = @{ value = @($value[$skip..($skip + $Tenant.PageSize - 1)]); '@odata.nextLink' = "https://graph.microsoft.com/beta/$($path)?$nextQuery" } }
+                }
+                if ($skip -gt 0) {
+                    $value = @($value | Select-Object -Skip $skip)
+                }
                 return @{ Status = 200; Body = @{ value = $value } }
             }
 

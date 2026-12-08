@@ -58,3 +58,6 @@ playwright-report/*
 package.json
 tasks/*
 testResults.xml
+
+# Smoke test output
+smoke-out/

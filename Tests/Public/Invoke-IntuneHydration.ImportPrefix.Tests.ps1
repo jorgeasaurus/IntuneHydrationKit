@@ -7,7 +7,7 @@
 BeforeAll {
     $script:ModuleRoot = Join-Path $PSScriptRoot '../..'
     Import-Module (Join-Path $script:ModuleRoot 'IntuneHydrationKit.psd1') -Force
-    . (Join-Path $script:ModuleRoot 'Tests/Smoke/HostileTenant.ps1')
+    . (Join-Path $script:ModuleRoot 'scripts/smoke/SmokeFakeTenant.ps1')
 
     $script:TenantId = '00000000-0000-0000-0000-000000000000'
     $script:Marker = 'Seeded - Imported by Intune Hydration Kit'

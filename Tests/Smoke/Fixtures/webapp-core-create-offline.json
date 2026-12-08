@@ -1,0 +1,93 @@
+{
+  "schema": "smoke-results.v1",
+  "tool": "webapp",
+  "toolVersion": "2.6.106",
+  "toolSha": "4444444444444444444444444444444444444444",
+  "catalogSha": "5555555555555555555555555555555555555555",
+  "slice": "core",
+  "phase": "create",
+  "mode": "offline",
+  "prefix": "[smoke-web] ",
+  "aborted": false,
+  "abortMessage": null,
+  "items": [
+    {
+      "category": "conditionalAccess",
+      "templatePath": "ConditionalAccess/Block legacy authentication.json",
+      "name": "Block legacy authentication",
+      "rawName": "[smoke-web] Block legacy authentication",
+      "objectType": "identity/conditionalAccess/policies",
+      "outcome": "created",
+      "graphStatus": null,
+      "graphCode": null,
+      "subCode": null,
+      "message": null,
+      "id": "web-0001"
+    },
+    {
+      "category": "conditionalAccess",
+      "templatePath": "ConditionalAccess/Block all agent users from accessing resources.json",
+      "name": "Block all agent users from accessing resources",
+      "rawName": "[smoke-web] Block all agent users from accessing resources",
+      "objectType": null,
+      "outcome": "skipped-gated",
+      "graphStatus": 400,
+      "graphCode": "BadRequest",
+      "subCode": "1267",
+      "message": "Agent licence required",
+      "id": null
+    },
+    {
+      "category": "conditionalAccess",
+      "templatePath": "ConditionalAccess/Block all agent identities from accessing resources.json",
+      "name": "Block all agent identities from accessing resources",
+      "rawName": "[smoke-web] Block all agent identities from accessing resources",
+      "objectType": null,
+      "outcome": "skipped-gated",
+      "graphStatus": 400,
+      "graphCode": "BadRequest",
+      "subCode": "1267",
+      "message": "Agent licence required",
+      "id": null
+    },
+    {
+      "category": "conditionalAccess",
+      "templatePath": "ConditionalAccess/Require multifactor authentication for all users.json",
+      "name": "Require multifactor authentication for all users",
+      "rawName": "[smoke-web] Require multifactor authentication for all users",
+      "objectType": null,
+      "outcome": "failed",
+      "graphStatus": 400,
+      "graphCode": "BadRequest",
+      "subCode": null,
+      "message": "Invalid request",
+      "id": null
+    },
+    {
+      "category": "notificationTemplates",
+      "templatePath": "Notifications/First-Warning.json",
+      "name": "First Alert",
+      "rawName": "[smoke-web] First Alert",
+      "objectType": "deviceManagement/notificationMessageTemplates",
+      "outcome": "created",
+      "graphStatus": null,
+      "graphCode": null,
+      "subCode": null,
+      "message": null,
+      "id": "web-0002"
+    },
+    {
+      "category": "conditionalAccess",
+      "templatePath": null,
+      "name": "Only in the web app",
+      "rawName": "[smoke-web] Only in the web app",
+      "objectType": "identity/conditionalAccess/policies",
+      "outcome": "created",
+      "graphStatus": null,
+      "graphCode": null,
+      "subCode": null,
+      "message": null,
+      "id": "web-0003"
+    }
+  ]
+}

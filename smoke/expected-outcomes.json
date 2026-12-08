@@ -44,6 +44,26 @@
       "reason": "Needs a Microsoft Agent 365 or Microsoft 365 E7 licence",
       "issue": "jorgeasaurus/IntuneHydrationKit#48",
       "added": "2026-12-07"
+    },
+    {
+      "category": "enrollmentProfiles",
+      "name": "macOS DEP enrollment profiles",
+      "phase": "delete-plan",
+      "expect": {
+        "module": { "outcome": "skipped-other", "messagePattern": "^No macOS enrollment templates found" }
+      },
+      "reason": "No macOS enrollment template ships, so the module skips the DEP profile delete instead of an unscoped delete.",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "enrollmentProfiles",
+      "name": "macOS DEP enrollment profiles",
+      "phase": "delete",
+      "expect": {
+        "module": { "outcome": "skipped-other", "messagePattern": "^No macOS enrollment templates found" }
+      },
+      "reason": "No macOS enrollment template ships, so the module skips the DEP profile delete instead of an unscoped delete.",
+      "added": "2026-12-07"
     }
   ]
 }

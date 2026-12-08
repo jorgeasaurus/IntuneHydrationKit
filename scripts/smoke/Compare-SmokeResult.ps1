@@ -23,8 +23,10 @@
     catalog-differs    one tool succeeded, or the item is in one tool only, and the template's hash
                        differs between the two catalog manifests
     parity-regression  one tool succeeded and the other did not (finding)
-    only-in-module     in the module only (finding unless onlyIn names it)
-    only-in-webapp     in the web app only (finding unless onlyIn names it)
+    only-in-module     in the module only (finding unless onlyIn names it, or, in a delete-plan or
+                       delete phase, the item is a 'Not found in tenant' / 'Already deleted' skip or
+                       an expected outcome: then neither tool deleted anything)
+    only-in-webapp     in the web app only (same rule)
     ambiguous          the key is not unique within one tool, so the items were not compared
 
     The script throws when an input cannot be read, a file holds the other tool's results, or
@@ -230,6 +232,15 @@ if ($problems.Count -eq 0) {
         } else {
             $tool = if ($moduleItems.Count -eq 1) { 'module' } else { 'webapp' }
             $explainedBy = Find-SmokeEntry -Entry @($expected['onlyIn'] | Where-Object { $_['tool'] -eq $tool }) -Item $any[0]
+            $lone = $any[0]
+            $loneEntry = Find-SmokeEntry -Entry $entries -Item $lone
+            $loneExpected = $loneEntry -and $loneEntry['expect'].Contains($tool) -and (Test-SmokeExpectation -Expectation $loneEntry['expect'][$tool] -Item $lone)
+            $loneNotFound = $lone['outcome'] -eq 'skipped-other' -and $lone['message'] -cmatch '^(Not found in tenant|Already deleted)$'
+            if (-not $explainedBy -and $first['phase'] -ne 'create' -and ($loneNotFound -or $loneExpected)) {
+                # The web app plans every template on delete; the module only what it finds. A lone "not found"
+                # or expected skip deleted nothing on either side.
+                $explainedBy = if ($loneExpected) { $loneEntry } else { [ordered]@{ reason = 'Neither tool deleted it: one did not plan it, the other found nothing.'; issue = $null } }
+            }
             $case = if (-not $explainedBy -and $catalogDiffers) { 'catalog-differs' } else { "only-in-$tool" }
         }
 
