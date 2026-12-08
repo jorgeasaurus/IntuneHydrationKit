@@ -58,9 +58,11 @@ function Get-IntuneWin32RenewedUploadUri {
         Invoke-HydrationGraphRequest -Method POST -Uri "$fileUri/renewUpload" -Body @{} | Out-Null
 
         # A file read right after renewUpload can still show the previous attempt's failure.
+        $stateChanged = $false
         for ($settledMs = 0; $settledMs -lt $policy.renewalSettleMs; $settledMs += $settlePollMs) {
             $current = Invoke-HydrationGraphRequest -Method GET -Uri $fileUri
             if ($current.uploadState -cne $snapshot.uploadState -or $current.azureStorageUri -cne $snapshot.azureStorageUri) {
+                $stateChanged = $true
                 break
             }
             Start-Sleep -Milliseconds $settlePollMs
@@ -74,13 +76,13 @@ function Get-IntuneWin32RenewedUploadUri {
             }
 
             $lastState = $_.TargetObject
-            Write-HydrationLog -Message "  Win32 upload renewal: attempt=$attempt/$($policy.renewalAttempts) state=$lastState" -Level Warning
+            Write-HydrationLog -Message "  Win32 upload renewal: attempt=$attempt/$($policy.renewalAttempts) state=$lastState stateChanged=$stateChanged" -Level Warning
             continue
         }
 
         if ($renewedFileInfo.azureStorageUri -ceq $RejectedUploadUri) {
             $lastState = $renewedFileInfo.uploadState
-            Write-HydrationLog -Message "  Win32 upload renewal: attempt=$attempt/$($policy.renewalAttempts) state=$lastState reason=unchangedUri" -Level Warning
+            Write-HydrationLog -Message "  Win32 upload renewal: attempt=$attempt/$($policy.renewalAttempts) state=$lastState stateChanged=$stateChanged reason=unchangedUri" -Level Warning
             continue
         }
 

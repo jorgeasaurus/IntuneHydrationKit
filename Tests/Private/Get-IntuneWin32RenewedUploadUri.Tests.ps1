@@ -57,7 +57,7 @@ Describe 'Get-IntuneWin32RenewedUploadUri' {
         $result | Should -BeExactly 'https://fakeacct01.blob.core.windows.net/c/fake.bin?sv=1&sig=NEW'
         Should -Invoke Invoke-HydrationGraphRequest -Exactly 2 -ParameterFilter { $Method -eq 'POST' -and $Uri -eq "$script:ContentFileUri/file-1/renewUpload" }
         Should -Invoke Start-Sleep -Exactly 1 -ParameterFilter { $Milliseconds -eq 2000 }
-        Should -Invoke Write-HydrationLog -Exactly 1 -ParameterFilter { $Level -eq 'Warning' -and $Message -match 'attempt=1/3 state=azureStorageUriRenewalFailed' }
+        Should -Invoke Write-HydrationLog -Exactly 1 -ParameterFilter { $Level -eq 'Warning' -and $Message -match 'attempt=1/3 state=azureStorageUriRenewalFailed stateChanged=True$' }
     }
 
     It 'Should ignore a stale azureStorageUriRenewalFailed read after the second POST' {
@@ -102,6 +102,21 @@ Describe 'Get-IntuneWin32RenewedUploadUri' {
         Should -Invoke Invoke-HydrationGraphRequest -Exactly 3 -ParameterFilter { $Method -eq 'POST' }
         Should -Invoke Start-Sleep -Exactly 1 -ParameterFilter { $Milliseconds -eq 2000 }
         Should -Invoke Start-Sleep -Exactly 1 -ParameterFilter { $Milliseconds -eq 4000 }
+    }
+
+    It 'Should count an attempt whose state never changes from the earlier failure and log stateChanged=False' {
+        Initialize-FakeContentFile -RenewalReads @(
+            , @('azureStorageUriRenewalPending', 'azureStorageUriRenewalFailed')
+            , @('azureStorageUriRenewalFailed')
+            , @('azureStorageUriRenewalPending', 'azureStorageUriRenewalSuccess|https://fakeacct01.blob.core.windows.net/c/fake.bin?sv=1&sig=NEW')
+        )
+
+        $result = Invoke-Renewal
+
+        $result | Should -BeExactly 'https://fakeacct01.blob.core.windows.net/c/fake.bin?sv=1&sig=NEW'
+        Should -Invoke Invoke-HydrationGraphRequest -Exactly 3 -ParameterFilter { $Method -eq 'POST' }
+        Should -Invoke Write-HydrationLog -Exactly 1 -ParameterFilter { $Message -match 'attempt=2/3 state=azureStorageUriRenewalFailed stateChanged=False$' }
+        Should -Invoke Start-Sleep -Exactly 6 -ParameterFilter { $Milliseconds -eq 2000 }
     }
 
     It 'Should not retry azureStorageUriRenewalTimedOut' {
