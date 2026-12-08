@@ -4,7 +4,7 @@
 # fake tenant that already holds, per template, '[IHD] <Alpha>' with the hydration marker and '<Alpha>'
 # with and without it, and per bare-only template '<Bravo>' with and without it (Conditional Access and
 # notification templates carry no marker and are matched by name only). With the default prefix the
-# control shows today's behaviour: create skips them, delete removes them. With '[smoke-ps] ' create
+# control shows today's behaviour: create skips them, delete removes them. With '[smokeps] ' create
 # makes its own objects, never reads a bare or '[IHD]' name, never writes to a pre-existing object, and
 # delete (live and -WhatIf) touches only the objects that create made.
 
@@ -13,7 +13,7 @@ BeforeAll {
     . (Join-Path $PSScriptRoot '../../scripts/smoke/SmokeFakeTenant.ps1')
 
     $script:TemplatesRoot = Join-Path $PSScriptRoot '../../Templates'
-    $script:SmokePrefix = '[smoke-ps] '
+    $script:SmokePrefix = '[smokeps] '
     $script:TenantId = '00000000-0000-0000-0000-000000000000'
     $script:SeedMarker = 'Seeded by the hostile tenant - Imported by Intune Hydration Kit'
     $script:Collections = @(
@@ -284,7 +284,7 @@ BeforeAll {
                 $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'deviceManagement/depOnboardingSettings' -Object @{ id = 'token-1'; displayName = 'Hostile DEP token' }
                 $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'groups' -Object @{ displayName = '[IHD] Windows Autopilot device preparation'; description = $script:SeedMarker; securityEnabled = $true } -Seeded
                 $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'groups' -Object @{ displayName = 'Windows Autopilot device preparation'; description = $script:SeedMarker; securityEnabled = $true } -Seeded
-                $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'groups' -Object @{ id = 'smoke-device-preparation-group'; displayName = '[smoke-ps] Windows Autopilot device preparation'; description = $script:SeedMarker; securityEnabled = $true }
+                $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'groups' -Object @{ id = 'smoke-device-preparation-group'; displayName = '[smokeps] Windows Autopilot device preparation'; description = $script:SeedMarker; securityEnabled = $true }
             }
             Write     = {
                 param($Root)
@@ -359,7 +359,7 @@ Describe 'Import prefix against a hostile tenant: <TypeName>' -ForEach @(
         }
     }
 
-    Context 'Strict: the prefix [smoke-ps]' {
+    Context 'Strict: the prefix [smokeps]' {
         BeforeAll {
             $script:Run = Invoke-HostileScenario -Type $script:ObjectTypes[$TypeName] -Prefix $script:SmokePrefix
         }
@@ -368,18 +368,18 @@ Describe 'Import prefix against a hostile tenant: <TypeName>' -ForEach @(
             $script:Run.Create.Results | Should -HaveCount $script:Run.TemplateNames.Count
             foreach ($result in $script:Run.Create.Results) {
                 $result.Action | Should -BeExactly 'Created' -Because "'$($result.Name)' ($($result.Status)) must not match a pre-existing object"
-                $result.Name | Should -BeLike '`[smoke-ps`] *'
+                $result.Name | Should -BeLike '`[smokeps`] *'
             }
             $creates = @(Get-HostileTenantCreate -Tenant $script:Run.Tenant -Requests $script:Run.Create.Requests)
             $creates | Should -HaveCount $script:Run.TemplateNames.Count
             foreach ($create in $creates) {
-                $create.Name | Should -BeLike '`[smoke-ps`] *' -Because "POST $($create.Path) creates a smoke object"
+                $create.Name | Should -BeLike '`[smokeps`] *' -Because "POST $($create.Path) creates a smoke object"
             }
         }
 
         It 'Should look up only prefixed names' {
             foreach ($name in (Get-NameLookup -Requests $script:Run.Create.Requests)) {
-                $name | Should -BeLike '`[smoke-ps`] *'
+                $name | Should -BeLike '`[smokeps`] *'
             }
         }
 
@@ -399,7 +399,7 @@ Describe 'Import prefix against a hostile tenant: <TypeName>' -ForEach @(
             $planned = @($script:Run.DeletePlan.Results | Where-Object Action -EQ 'WouldDelete')
 
             $planned | Should -HaveCount $script:Run.CreatedIds.Count
-            $planned.Name | ForEach-Object { $_ | Should -BeLike '`[smoke-ps`] *' }
+            $planned.Name | ForEach-Object { $_ | Should -BeLike '`[smokeps`] *' }
             @($script:Run.DeletePlan.Requests | Where-Object Method -NE 'GET') | Should -HaveCount 0
         }
 
@@ -424,7 +424,7 @@ Describe 'Import prefix against a hostile tenant: <TypeName>' -ForEach @(
     }
 }
 
-Describe "A marked '[SMOKE-PS] X' next to an unmarked '[smoke-ps] X' with the prefix [smoke-ps]: <TypeName>" -ForEach @(
+Describe "A marked '[SMOKEPS] X' next to an unmarked '[smokeps] X' with the prefix [smokeps]: <TypeName>" -ForEach @(
     @{ TypeName = 'device filters' }
     @{ TypeName = 'compliance policies' }
     @{ TypeName = 'app protection policies' }
@@ -440,7 +440,7 @@ Describe "A marked '[SMOKE-PS] X' next to an unmarked '[smoke-ps] X' with the pr
         $script:Seeded = @{}
         foreach ($seed in @(
                 @{ Kind = 'HandMade'; Name = $script:TemplateName; Description = 'Made by hand' }
-                @{ Kind = 'Variant'; Name = "[SMOKE-PS] $($set.Full[0])"; Description = $script:SeedMarker }
+                @{ Kind = 'Variant'; Name = "[SMOKEPS] $($set.Full[0])"; Description = $script:SeedMarker }
             )) {
             $object = @{} + $set.Shape
             $object['displayName'] = $seed.Name
@@ -468,7 +468,7 @@ Describe "A marked '[SMOKE-PS] X' next to an unmarked '[smoke-ps] X' with the pr
     }
 }
 
-Describe 'Device preparation with the prefix [smoke-ps]' {
+Describe 'Device preparation with the prefix [smokeps]' {
     BeforeAll {
         $type = $script:ObjectTypes['enrollment profiles']
         $script:Run = Invoke-HostileScenario -Type $type -Prefix $script:SmokePrefix
@@ -479,7 +479,7 @@ Describe 'Device preparation with the prefix [smoke-ps]' {
         $groupLookups = @($script:Run.Create.Requests | Where-Object { $_.Path -eq 'groups' -and $_.Filter })
 
         $groupLookups | Should -HaveCount 1
-        $groupLookups[0].Filter | Should -BeExactly "displayName eq '[smoke-ps] Windows Autopilot device preparation'"
+        $groupLookups[0].Filter | Should -BeExactly "displayName eq '[smokeps] Windows Autopilot device preparation'"
     }
 
     It "Should assign the run's own group to the policy it created" {
@@ -488,13 +488,13 @@ Describe 'Device preparation with the prefix [smoke-ps]' {
         $script:Assignment[0].Body.enrollmentTimeDeviceMembershipTargets[0].targetId | Should -BeExactly 'smoke-device-preparation-group'
     }
 
-    It "Should not assign '[SMOKE-PS] Windows Autopilot device preparation', which Graph's name filter also returns" {
+    It "Should not assign '[SMOKEPS] Windows Autopilot device preparation', which Graph's name filter also returns" {
         $root = Join-Path $TestDrive 'device-preparation-case-variant'
         Write-HostileTemplate -Path (Join-Path $root 'Windows-Autopilot-Device-Preparation-UserDriven.json') -From 'Enrollment/Windows-Autopilot-Device-Preparation-UserDriven.json'
         $tenant = New-HostileTenant -Collection $script:Collections
         # Listed first, so it is the first match of the case-insensitive name filter.
-        $variantId = Add-HostileTenantObject -Tenant $tenant -Collection 'groups' -Object @{ displayName = '[SMOKE-PS] Windows Autopilot device preparation'; description = $script:SeedMarker; securityEnabled = $true } -Seeded
-        $null = Add-HostileTenantObject -Tenant $tenant -Collection 'groups' -Object @{ id = 'smoke-device-preparation-group'; displayName = '[smoke-ps] Windows Autopilot device preparation'; description = $script:SeedMarker; securityEnabled = $true }
+        $variantId = Add-HostileTenantObject -Tenant $tenant -Collection 'groups' -Object @{ displayName = '[SMOKEPS] Windows Autopilot device preparation'; description = $script:SeedMarker; securityEnabled = $true } -Seeded
+        $null = Add-HostileTenantObject -Tenant $tenant -Collection 'groups' -Object @{ id = 'smoke-device-preparation-group'; displayName = '[smokeps] Windows Autopilot device preparation'; description = $script:SeedMarker; securityEnabled = $true }
         $import = { param($Path, $Delete, $WhatIf) Import-IntuneEnrollmentProfile -TemplatePath $Path -RemoveExisting:$Delete -WhatIf:$WhatIf -WarningAction SilentlyContinue }
 
         $run = Invoke-HostilePhase -Tenant $tenant -Prefix $script:SmokePrefix -Import $import -TemplatePath $root -Delete $false -DryRun $false
@@ -547,11 +547,11 @@ Describe 'New-IntuneStaticGroup and New-IntuneDynamicGroup against a hostile ten
         $run = Invoke-StandaloneGroupRun -Prefix $script:SmokePrefix
 
         $run.Static.Action | Should -BeExactly 'Created'
-        $run.Static.Name | Should -BeExactly '[smoke-ps] Hostile Standalone Static'
+        $run.Static.Name | Should -BeExactly '[smokeps] Hostile Standalone Static'
         $run.Dynamic.Action | Should -BeExactly 'Created'
-        $run.Dynamic.Name | Should -BeExactly '[smoke-ps] Hostile Standalone Dynamic'
+        $run.Dynamic.Name | Should -BeExactly '[smokeps] Hostile Standalone Dynamic'
         foreach ($name in (Get-NameLookup -Requests $run.Tenant.Requests)) {
-            $name | Should -BeLike '`[smoke-ps`] *'
+            $name | Should -BeLike '`[smokeps`] *'
         }
         foreach ($write in @($run.Tenant.Requests | Where-Object Method -NE 'GET')) {
             foreach ($id in $run.Tenant.SeededIds) {
@@ -561,10 +561,10 @@ Describe 'New-IntuneStaticGroup and New-IntuneDynamicGroup against a hostile ten
         $run.Tenant.Unhandled | Should -HaveCount 0
     }
 
-    It "Strict: should not add the owner to '[SMOKE-PS] Hostile Standalone Static', which Graph's name filter also returns" {
+    It "Strict: should not add the owner to '[SMOKEPS] Hostile Standalone Static', which Graph's name filter also returns" {
         $tenant = New-HostileTenant -Collection $script:Collections
         $null = Add-HostileTenantObject -Tenant $tenant -Collection 'servicePrincipals' -Object @{ id = 'sp-intune-provisioning'; appId = 'f1346770-5b25-470b-88bd-d5744ab7952c' }
-        $variantId = Add-HostileTenantObject -Tenant $tenant -Collection 'groups' -Object @{ displayName = '[SMOKE-PS] Hostile Standalone Static'; description = $script:SeedMarker; securityEnabled = $true } -Seeded
+        $variantId = Add-HostileTenantObject -Tenant $tenant -Collection 'groups' -Object @{ displayName = '[SMOKEPS] Hostile Standalone Static'; description = $script:SeedMarker; securityEnabled = $true } -Seeded
 
         $script:HostileTenant = $tenant
         Set-TestImportPrefix -Prefix $script:SmokePrefix
@@ -575,7 +575,7 @@ Describe 'New-IntuneStaticGroup and New-IntuneDynamicGroup against a hostile ten
         }
 
         $static.Action | Should -BeExactly 'Created'
-        $static.Name | Should -BeExactly '[smoke-ps] Hostile Standalone Static'
+        $static.Name | Should -BeExactly '[smokeps] Hostile Standalone Static'
         $static.Id | Should -Not -BeExactly $variantId
         @($tenant.Requests | Where-Object { $_.Method -ne 'GET' -and $_.Path -like "*$variantId*" }) | Should -HaveCount 0
         $tenant.Unhandled | Should -HaveCount 0

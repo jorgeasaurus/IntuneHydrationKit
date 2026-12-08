@@ -18,7 +18,7 @@ BeforeAll {
 
     $script:SmokeOfflineTenantId = '5a0b1e00-0000-4000-8000-00000000f4ce'
     $script:ClientId = '5a0b1e00-0000-4000-8000-0000000c11e7'
-    $script:Tags = '[smoke-ps]', '[smoke-web]'
+    $script:Tags = '[smokeps]', '[smokeweb]'
     $script:Marker = 'Imported by Intune Hydration Kit'
     $script:Before = Join-Path -Path $WorkDir -ChildPath 'inventory-before.json'
     $script:After = Join-Path -Path $WorkDir -ChildPath 'inventory-after.json'
@@ -49,22 +49,22 @@ BeforeAll {
     $seed = @(
         @{ Collection = 'groups'; Object = @{ displayName = '[IHD] Windows - All Devices'; description = $script:Marker; groupTypes = @('DynamicMembership'); securityEnabled = $true } }
         @{ Collection = 'groups'; Object = @{ displayName = 'Windows - All Devices'; description = $script:Marker; groupTypes = @('DynamicMembership'); securityEnabled = $true } }
-        @{ Collection = 'groups'; Object = @{ displayName = '[SMOKE-PS] Look-alike group'; description = $script:Marker; groupTypes = @(); securityEnabled = $true } }
+        @{ Collection = 'groups'; Object = @{ displayName = '[SMOKEPS] Look-alike group'; description = $script:Marker; groupTypes = @(); securityEnabled = $true } }
         @{ Collection = 'deviceManagement/assignmentFilters'; Object = @{ displayName = '[IHD] Windows - Physical Devices'; description = $script:Marker; platform = 'windows10AndLater' } }
-        @{ Collection = 'deviceManagement/assignmentFilters'; Object = @{ displayName = ' [smoke-ps] Leading space filter'; description = 'Made by hand'; platform = 'windows10AndLater' } }
+        @{ Collection = 'deviceManagement/assignmentFilters'; Object = @{ displayName = ' [smokeps] Leading space filter'; description = 'Made by hand'; platform = 'windows10AndLater' } }
         @{ Collection = 'deviceManagement/configurationPolicies'; Object = @{ name = '[IHD] Win - OIB - Defender Antivirus - D - AV Configuration - v3.7'; description = $script:Marker } }
-        @{ Collection = 'deviceManagement/configurationPolicies'; Object = @{ name = '[smoke-ps] Leftover policy of an earlier run'; description = $script:Marker } }
-        @{ Collection = 'deviceManagement/configurationPolicies'; Object = @{ name = '[Smoke-Web] Look-alike policy'; description = 'Made by hand' } }
+        @{ Collection = 'deviceManagement/configurationPolicies'; Object = @{ name = '[smokeps] Leftover policy of an earlier run'; description = $script:Marker } }
+        @{ Collection = 'deviceManagement/configurationPolicies'; Object = @{ name = '[SmokeWeb] Look-alike policy'; description = 'Made by hand' } }
         @{ Collection = 'deviceManagement/deviceCompliancePolicies'; Object = @{ displayName = '[IHD] Windows - Default Compliance'; description = $script:Marker; '@odata.type' = '#microsoft.graph.windows10CompliancePolicy' } }
         @{ Collection = 'identity/conditionalAccess/policies'; Object = @{ displayName = 'Block legacy authentication'; state = 'disabled' } }
         @{ Collection = 'identity/conditionalAccess/policies'; Object = @{ displayName = '[IHD] Block legacy authentication'; state = 'disabled' } }
-        @{ Collection = 'identity/conditionalAccess/policies'; Object = @{ displayName = '[SMOKE-WEB] Look-alike policy'; state = 'enabled' } }
+        @{ Collection = 'identity/conditionalAccess/policies'; Object = @{ displayName = '[SMOKEWEB] Look-alike policy'; state = 'enabled' } }
         @{ Collection = 'deviceManagement/notificationMessageTemplates'; Object = @{ displayName = 'First Alert' } }
         @{ Collection = 'deviceManagement/notificationMessageTemplates'; Object = @{ displayName = '[IHD] First Alert'; description = $script:Marker } }
         @{ Collection = 'deviceManagement/deviceHealthScripts'; Object = @{ displayName = 'WinGet App Updates (System)'; description = "Keeps WinGet apps current. WinGetRemediationScope: system. WinGetPackageFingerprint: stale - $script:Marker" } }
         @{ Collection = 'deviceAppManagement/mobileApps'; Object = @{ '@odata.type' = '#microsoft.graph.win32LobApp'; displayName = '7-Zip - [IHD]'; description = "7-Zip - $script:Marker"; notes = "Imported from WinGet`nWinGetPackageIdentifier: 7zip.7zip"; committedContentVersion = '1'; size = 1024 } }
-        @{ Collection = 'deviceAppManagement/mobileApps'; Object = @{ '@odata.type' = '#microsoft.graph.win32LobApp'; displayName = 'Look-alike app - [SMOKE-PS]'; committedContentVersion = '1'; size = 2048 } }
-        @{ Collection = 'deviceAppManagement/mobileApps'; Object = @{ '@odata.type' = '#microsoft.graph.win32LobApp'; displayName = 'Leftover app of an earlier run - [smoke-web]'; notes = $script:Marker; committedContentVersion = '1'; size = 512 } }
+        @{ Collection = 'deviceAppManagement/mobileApps'; Object = @{ '@odata.type' = '#microsoft.graph.win32LobApp'; displayName = 'Look-alike app - [SMOKEPS]'; committedContentVersion = '1'; size = 2048 } }
+        @{ Collection = 'deviceAppManagement/mobileApps'; Object = @{ '@odata.type' = '#microsoft.graph.win32LobApp'; displayName = 'Leftover app of an earlier run - [smokeweb]'; notes = $script:Marker; committedContentVersion = '1'; size = 512 } }
         @{ Collection = 'deviceManagement/deviceComplianceScripts'; Object = @{ displayName = 'Windows Custom Compliance Script'; description = 'Made by hand' } }
         @{ Collection = 'deviceManagement/windowsAutopilotDeploymentProfiles'; Object = @{ displayName = '[IHD] Windows Autopilot User-Driven'; description = $script:Marker } }
     )
@@ -160,12 +160,12 @@ Describe 'Module offline smoke run' {
         }
         if ($PhaseName -eq 'delete-plan') {
             Invoke-SmokeStep -Name 'Assert-SmokeDeletePlan.ps1' -Parameters @{
-                ResultsPath = (Join-Path $OutDir "results/smoke-results.module.$SliceName.delete-plan.json"); Tag = '[smoke-ps]'; InventoryPath = $script:Before
+                ResultsPath = (Join-Path $OutDir "results/smoke-results.module.$SliceName.delete-plan.json"); Tag = '[smokeps]'; InventoryPath = $script:Before
             } | Should -Be 0
         }
         if ($PhaseName -eq 'delete') {
             Invoke-SmokeStep -Name 'Remove-SmokeObject.ps1' -Parameters @{
-                Tag = '[smoke-ps]'; AccessToken = $script:Token; ExpectEmpty = $true
+                Tag = '[smokeps]'; AccessToken = $script:Token; ExpectEmpty = $true
                 CreatedIdsPath = (Join-Path $OutDir "created-ids.module.$SliceName.json"); OutFile = (Join-Path $OutDir "sweep.offline-$SliceName.json")
             } | Should -Be 0
         }

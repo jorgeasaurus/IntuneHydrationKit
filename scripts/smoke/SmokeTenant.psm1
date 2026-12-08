@@ -98,7 +98,7 @@ function Get-SmokeRequiredRole {
 function Test-SmokeOwnedName {
     <#
     .SYNOPSIS
-        Tests whether a name is smoke-named for any of the tags, case included: '[SMOKE-PS] X' is not.
+        Tests whether a name is smoke-named for any of the tags, case included: '[SMOKEPS] X' is not.
     #>
     [CmdletBinding()]
     [OutputType([bool])]

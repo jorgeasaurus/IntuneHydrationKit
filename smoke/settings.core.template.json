@@ -12,7 +12,7 @@
     "delete": false,
     "force": true,
     "verbose": true,
-    "importPrefix": "[smoke-ps] "
+    "importPrefix": "[smokeps] "
   },
   "imports": {
     "dynamicGroups": true,

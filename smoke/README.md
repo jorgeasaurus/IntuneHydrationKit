@@ -22,16 +22,18 @@ They throw when an input cannot be read. Findings never make the classifier or t
 
 ## Naming rule
 
-A run has one prefix, for example `[smoke-ps] `. Its tag is the prefix trimmed, `[smoke-ps]`. A name is smoke-named when it starts with `<tag> ` or ends with ` - <tag>`, ignoring case. The suffix form exists because the module names mobile apps `X - [IHD]`.
+A run has one prefix, for example `[smokeps] `. Its tag is the prefix trimmed, `[smokeps]`. A name is smoke-named when it starts with `<tag> ` or ends with ` - <tag>`, ignoring case. The suffix form exists because the module names mobile apps `X - [IHD]`.
 
 | Tool | Prefix | Tag |
 |---|---|---|
-| Module | `[smoke-ps] ` | `[smoke-ps]` |
-| Web app | `[smoke-web] ` | `[smoke-web]` |
+| Module | `[smokeps] ` | `[smokeps]` |
+| Web app | `[smokeweb] ` | `[smokeweb]` |
 
-The sweeper, the inventory compare and the delete plan check compare the tag with its case (`Test-SmokeName -CaseSensitive`), so `[SMOKE-PS] X` is never treated as the run's own object.
+The tags have no hyphen because Graph answers 400 to an Autopilot deployment profile whose name or description has one.
 
-`Get-SmokeTag`, `Test-SmokeName` and `Remove-SmokeTag` implement the rule. They throw for any tag that is not `[smoke-<name>]`, so a smoke script cannot match `[IHD]` objects.
+The sweeper, the inventory compare and the delete plan check compare the tag with its case (`Test-SmokeName -CaseSensitive`), so `[SMOKEPS] X` is never treated as the run's own object.
+
+`Get-SmokeTag`, `Test-SmokeName` and `Remove-SmokeTag` implement the rule. They throw for any tag that is not `[smoke<name>]` (the older `[smoke-<name>]` is still accepted for sweeping leftovers), so a smoke script cannot match `[IHD]` objects.
 
 ## Results format
 
@@ -47,7 +49,7 @@ Each tool writes one `smoke-results.v1` file per slice (`core`, `apps`, `cis`) a
   "slice": "core",
   "phase": "create",
   "mode": "live",
-  "prefix": "[smoke-ps] ",
+  "prefix": "[smokeps] ",
   "aborted": false,
   "abortMessage": null,
   "items": [
@@ -55,7 +57,7 @@ Each tool writes one `smoke-results.v1` file per slice (`core`, `apps`, `cis`) a
       "category": "conditionalAccess",
       "templatePath": "ConditionalAccess/Block legacy authentication.json",
       "name": "Block legacy authentication",
-      "rawName": "[smoke-ps] Block legacy authentication",
+      "rawName": "[smokeps] Block legacy authentication",
       "objectType": "ConditionalAccessPolicy",
       "outcome": "created",
       "graphStatus": null,

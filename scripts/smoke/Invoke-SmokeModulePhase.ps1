@@ -75,7 +75,7 @@ if (-not (Get-Module -Name IntuneHydrationKit)) {
     Import-Module (Join-Path -Path $PSScriptRoot -ChildPath '../../IntuneHydrationKit.psd1')
 }
 
-$prefix = '[smoke-ps] '
+$prefix = '[smokeps] '
 $outRoot = [System.IO.Path]::GetFullPath($OutDir)
 $reportDir = Join-Path -Path $outRoot -ChildPath "module/$Slice/$Phase"
 $reportPath = Join-Path -Path $reportDir -ChildPath 'Hydration-Summary.json'

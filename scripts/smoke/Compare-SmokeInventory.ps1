@@ -5,7 +5,7 @@
     Compares two inventory files of one job and writes only the diff and the smoke-object list.
 .DESCRIPTION
     No Graph and no tenant access. Objects are matched on collection and id. Smoke-named means smoke-named
-    for one of the tags, case included ('[SMOKE-PS] X' is a pre-existing object like any other).
+    for one of the tags, case included ('[SMOKEPS] X' is a pre-existing object like any other).
 
     leftover   an object of the after inventory that is smoke-named (finding unless -AllowLeftover)
     notDisabled a smoke-named Conditional Access policy left in a state other than 'disabled' (finding,
@@ -29,13 +29,13 @@
 .PARAMETER After
     Inventory taken at the end of the job.
 .PARAMETER Tag
-    Smoke tags or prefixes, for example '[smoke-ps]', '[smoke-web]'.
+    Smoke tags or prefixes, for example '[smokeps]', '[smokeweb]'.
 .PARAMETER OutFile
     Path of the diff (smoke-inventory-diff.v1).
 .PARAMETER AllowLeftover
     keep_objects: smoke objects are listed but are not a finding.
 .EXAMPLE
-    ./scripts/smoke/Compare-SmokeInventory.ps1 -Before before.json -After after.json -Tag '[smoke-ps]', '[smoke-web]' -OutFile ./smoke-out/inventory-diff.module-core.json
+    ./scripts/smoke/Compare-SmokeInventory.ps1 -Before before.json -After after.json -Tag '[smokeps]', '[smokeweb]' -OutFile ./smoke-out/inventory-diff.module-core.json
 #>
 [CmdletBinding()]
 param(

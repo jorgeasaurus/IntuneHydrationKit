@@ -2,11 +2,11 @@
 
 # Hostile-tenant tests for the import prefix on mobile apps, WinGet apps, the WinGet remediations and the
 # custom compliance script. The fake tenant already holds, per app template X, 'X - [IHD]', 'X' and
-# '[IHD] X' with the hydration marker (and the WinGet marker for WinGet apps), one 'X - [smoke-ps]' the
+# '[IHD] X' with the hydration marker (and the WinGet marker for WinGet apps), one 'X - [smokeps]' the
 # kit does not own, the kit's unprefixed remediations 'WinGet App Updates (System)' and '(User)' or a
 # hand-made one of that name, and compliance scripts named like the template's script. With the default
 # prefix the control shows today's behaviour: skip, PATCH and DELETE during create, name collision, script
-# reuse. With '[smoke-ps] ' a run creates and deletes only its own objects, and the Win32 content upload
+# reuse. With '[smokeps] ' a run creates and deletes only its own objects, and the Win32 content upload
 # touches only the apps the run created.
 
 BeforeAll {
@@ -14,7 +14,7 @@ BeforeAll {
     . (Join-Path $PSScriptRoot '../../scripts/smoke/SmokeFakeTenant.ps1')
 
     $script:RepoRoot = Join-Path $PSScriptRoot '../..'
-    $script:SmokePrefix = '[smoke-ps] '
+    $script:SmokePrefix = '[smokeps] '
     $script:Marker = 'Imported by Intune Hydration Kit'
     $script:Collections = @(
         'deviceAppManagement/mobileApps', 'deviceManagement/deviceHealthScripts', 'deviceManagement/deviceComplianceScripts'
@@ -64,7 +64,7 @@ BeforeAll {
         }
         # Smoke-named but not the WinGet importer's: a strict run must neither reuse nor delete it.
         $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'deviceAppManagement/mobileApps' -Seeded -Object @{
-            '@odata.type' = '#microsoft.graph.win32LobApp'; displayName = "$($script:WinGetApps[0].Name) - [smoke-ps]"; description = 'Made by hand'
+            '@odata.type' = '#microsoft.graph.win32LobApp'; displayName = "$($script:WinGetApps[0].Name) - [smokeps]"; description = 'Made by hand'
         }
     }
 
@@ -91,7 +91,7 @@ BeforeAll {
         }
         # Smoke-named but without the hydration marker: a strict run must neither reuse nor delete it.
         $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'deviceAppManagement/mobileApps' -Seeded -Object @{
-            '@odata.type' = '#microsoft.graph.macOSMicrosoftEdgeApp'; displayName = "$($script:MobileApps[0].Name) - [smoke-ps]"; notes = 'Made by hand'
+            '@odata.type' = '#microsoft.graph.macOSMicrosoftEdgeApp'; displayName = "$($script:MobileApps[0].Name) - [smokeps]"; notes = 'Made by hand'
         }
     }
 
@@ -321,7 +321,7 @@ Describe 'WinGet apps and their remediations against a hostile tenant' {
         }
     }
 
-    Context 'Strict: the prefix [smoke-ps]' {
+    Context 'Strict: the prefix [smokeps]' {
         BeforeAll {
             $script:Run = Invoke-AppsScenario -Prefix $script:SmokePrefix -Import $script:ImportWinGet -Seed @(
                 { param($Tenant) Add-WinGetAppSeed -Tenant $Tenant }
@@ -330,27 +330,27 @@ Describe 'WinGet apps and their remediations against a hostile tenant' {
             $script:CreatedAppIds = @($script:Run.Create.Results | Where-Object { $_.Type -eq 'WinGetWin32App' -and $_.Action -eq 'Created' } | ForEach-Object Id)
         }
 
-        It "Should create both apps anew as 'X - [smoke-ps]'" {
+        It "Should create both apps anew as 'X - [smokeps]'" {
             $apps = @($script:Run.Create.Results | Where-Object Type -EQ 'WinGetWin32App')
             $posted = @(Get-HostileTenantCreate -Tenant $script:Run.Tenant -Requests $script:Run.Create.Requests | Where-Object Path -EQ 'deviceAppManagement/mobileApps')
 
             $apps | Should -HaveCount $script:WinGetApps.Count
             $apps.Action | ForEach-Object { $_ | Should -BeExactly 'Created' }
-            @($apps.Name | Sort-Object) | Should -Be @($script:WinGetApps | ForEach-Object { "$($_.Name) - [smoke-ps]" } | Sort-Object)
-            @($posted.Name | Sort-Object) | Should -Be @($script:WinGetApps | ForEach-Object { "$($_.Name) - [smoke-ps]" } | Sort-Object)
+            @($apps.Name | Sort-Object) | Should -Be @($script:WinGetApps | ForEach-Object { "$($_.Name) - [smokeps]" } | Sort-Object)
+            @($posted.Name | Sort-Object) | Should -Be @($script:WinGetApps | ForEach-Object { "$($_.Name) - [smokeps]" } | Sort-Object)
             $script:CreatedAppIds | Should -HaveCount $script:WinGetApps.Count
             $script:CreatedAppIds | ForEach-Object { $_ | Should -BeIn $script:Run.CreatedIds }
         }
 
-        It 'Should look up, create and skip only the [smoke-ps] remediations' {
+        It 'Should look up, create and skip only the [smokeps] remediations' {
             @(Get-NameLookup -Requests $script:Run.Create.Requests | Sort-Object -Unique) |
-                Should -Be @('[smoke-ps] WinGet App Updates (System)', '[smoke-ps] WinGet App Updates (User)' | Sort-Object)
-            ($script:Run.Create.Results | Where-Object Name -EQ '[smoke-ps] WinGet App Updates (System)').Action | Should -BeExactly 'Created'
-            $user = $script:Run.Create.Results | Where-Object Name -EQ '[smoke-ps] WinGet App Updates (User)'
+                Should -Be @('[smokeps] WinGet App Updates (System)', '[smokeps] WinGet App Updates (User)' | Sort-Object)
+            ($script:Run.Create.Results | Where-Object Name -EQ '[smokeps] WinGet App Updates (System)').Action | Should -BeExactly 'Created'
+            $user = $script:Run.Create.Results | Where-Object Name -EQ '[smokeps] WinGet App Updates (User)'
             $user.Action | Should -BeExactly 'Skipped'
             $user.Status | Should -BeExactly 'No packages'
             $posted = @(Get-HostileTenantCreate -Tenant $script:Run.Tenant -Requests $script:Run.Create.Requests | Where-Object Path -EQ 'deviceManagement/deviceHealthScripts')
-            $posted.Name | Should -BeExactly '[smoke-ps] WinGet App Updates (System)'
+            $posted.Name | Should -BeExactly '[smokeps] WinGet App Updates (System)'
         }
 
         It 'Should upload content and commit it only on the apps it created' {
@@ -381,7 +381,7 @@ Describe 'WinGet apps and their remediations against a hostile tenant' {
         It 'Should plan to delete only the apps and the remediation the create made' {
             $planned = @($script:Run.DeletePlan.Results | Where-Object Action -EQ 'WouldDelete' | ForEach-Object Name | Sort-Object)
 
-            $planned | Should -Be @('[smoke-ps] WinGet App Updates (System)', '7-Zip - [smoke-ps]', 'Google Chrome - [smoke-ps]' | Sort-Object)
+            $planned | Should -Be @('[smokeps] WinGet App Updates (System)', '7-Zip - [smokeps]', 'Google Chrome - [smokeps]' | Sort-Object)
             @($script:Run.DeletePlan.Requests | Where-Object Method -NE 'GET') | Should -HaveCount 0
         }
 
@@ -425,9 +425,9 @@ Describe 'Kit-owned unprefixed remediations when Graph ignores the $filter' {
         $createdRemediations = $script:Run.CreatedIn['deviceManagement/deviceHealthScripts']
 
         @($remediationRequests | Where-Object Filter) | Should -HaveCount 0 -Because 'this Graph drops the filter'
-        ($script:Run.Create.Results | Where-Object Name -EQ '[smoke-ps] WinGet App Updates (System)').Action | Should -BeExactly 'Created'
+        ($script:Run.Create.Results | Where-Object Name -EQ '[smokeps] WinGet App Updates (System)').Action | Should -BeExactly 'Created'
         $planned | Should -HaveCount 1
-        $planned[0].Name | Should -BeExactly '[smoke-ps] WinGet App Updates (System)'
+        $planned[0].Name | Should -BeExactly '[smokeps] WinGet App Updates (System)'
         $createdRemediations | Should -HaveCount 1
         @(Get-DeletedId -Requests $script:Run.Delete.Requests | Where-Object { $_ -notin $script:Run.CreatedIn['deviceAppManagement/mobileApps'] }) | Should -Be @($createdRemediations)
         Assert-SeededUnchanged -Run $script:Run
@@ -455,7 +455,7 @@ Describe 'A hand-made WinGet App Updates (System) remediation' {
     }
 
     It 'Strict: should create its own System remediation and leave the hand-made one alone' {
-        $system = $script:Strict.Create.Results | Where-Object Name -EQ '[smoke-ps] WinGet App Updates (System)'
+        $system = $script:Strict.Create.Results | Where-Object Name -EQ '[smokeps] WinGet App Updates (System)'
 
         $system.Action | Should -BeExactly 'Created'
         @($script:Strict.Create.Results | Where-Object Status -EQ 'Name collision') | Should -HaveCount 0
@@ -465,7 +465,7 @@ Describe 'A hand-made WinGet App Updates (System) remediation' {
     }
 }
 
-Describe 'A failed WinGet content upload with the prefix [smoke-ps]' {
+Describe 'A failed WinGet content upload with the prefix [smokeps]' {
     BeforeAll {
         $script:FailUpload = $true
         try {
@@ -527,13 +527,13 @@ Describe 'Mobile apps against a hostile tenant' {
         }
     }
 
-    Context 'Strict: the prefix [smoke-ps]' {
+    Context 'Strict: the prefix [smokeps]' {
         BeforeAll {
             $script:Run = Invoke-AppsScenario -Prefix $script:SmokePrefix -Import $script:ImportMobileApp -Seed @({ param($Tenant) Add-MobileAppSeed -Tenant $Tenant })
         }
 
-        It "Should create every template anew as 'X - [smoke-ps]'" {
-            $expected = @($script:MobileApps | ForEach-Object { "$($_.Name) - [smoke-ps]" } | Sort-Object)
+        It "Should create every template anew as 'X - [smokeps]'" {
+            $expected = @($script:MobileApps | ForEach-Object { "$($_.Name) - [smokeps]" } | Sort-Object)
 
             $script:Run.Create.Results.Action | ForEach-Object { $_ | Should -BeExactly 'Created' }
             @($script:Run.Create.Results.Name | Sort-Object) | Should -Be $expected
@@ -544,7 +544,7 @@ Describe 'Mobile apps against a hostile tenant' {
         It 'Should plan and delete only the apps the create made' {
             $planned = @($script:Run.DeletePlan.Results | Where-Object Action -EQ 'WouldDelete' | ForEach-Object Name | Sort-Object)
 
-            $planned | Should -Be @($script:MobileApps | ForEach-Object { "$($_.Name) - [smoke-ps]" } | Sort-Object)
+            $planned | Should -Be @($script:MobileApps | ForEach-Object { "$($_.Name) - [smokeps]" } | Sort-Object)
             @(Get-DeletedId -Requests $script:Run.Delete.Requests | Sort-Object) | Should -Be @($script:Run.CreatedIds | Sort-Object)
             Assert-SeededUnchanged -Run $script:Run
             $script:Run.Tenant.Unhandled | Should -HaveCount 0
@@ -552,18 +552,18 @@ Describe 'Mobile apps against a hostile tenant' {
     }
 }
 
-Describe "Owned 'X - [SMOKE-PS]' apps next to unowned 'X - [smoke-ps]' ones with the prefix [smoke-ps]" {
+Describe "Owned 'X - [SMOKEPS]' apps next to unowned 'X - [smokeps]' ones with the prefix [smokeps]" {
     # The case variant is listed second, so a name table that ignores case files it under the exact name.
     BeforeAll {
         $script:WinGetCaseRun = Invoke-AppsScenario -Prefix $script:SmokePrefix -Import $script:ImportWinGet -Seed @({
                 param($Tenant)
                 foreach ($app in $script:WinGetApps) {
                     $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'deviceAppManagement/mobileApps' -Seeded -Object @{
-                        '@odata.type' = '#microsoft.graph.win32LobApp'; displayName = "$($app.Name) - [smoke-ps]"; description = 'Made by hand'
+                        '@odata.type' = '#microsoft.graph.win32LobApp'; displayName = "$($app.Name) - [smokeps]"; description = 'Made by hand'
                     }
                     $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'deviceAppManagement/mobileApps' -Seeded -Object @{
                         '@odata.type'           = '#microsoft.graph.win32LobApp'
-                        displayName             = "$($app.Name) - [SMOKE-PS]"
+                        displayName             = "$($app.Name) - [SMOKEPS]"
                         description             = "$($app.Name) - $script:Marker"
                         notes                   = "Imported from WinGet`nWinGetPackageIdentifier: $($app.PackageIdentifier)"
                         committedContentVersion = '1'
@@ -573,7 +573,7 @@ Describe "Owned 'X - [SMOKE-PS]' apps next to unowned 'X - [smoke-ps]' ones with
         $script:MobileCaseRun = Invoke-AppsScenario -Prefix $script:SmokePrefix -Import $script:ImportMobileApp -Seed @({
                 param($Tenant)
                 foreach ($app in $script:MobileApps) {
-                    foreach ($seed in @(@{ Name = "$($app.Name) - [smoke-ps]"; Notes = 'Made by hand' }, @{ Name = "$($app.Name) - [SMOKE-PS]"; Notes = $script:Marker })) {
+                    foreach ($seed in @(@{ Name = "$($app.Name) - [smokeps]"; Notes = 'Made by hand' }, @{ Name = "$($app.Name) - [SMOKEPS]"; Notes = $script:Marker })) {
                         $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'deviceAppManagement/mobileApps' -Seeded -Object @{
                             '@odata.type' = '#microsoft.graph.macOSMicrosoftEdgeApp'; displayName = $seed.Name; notes = $seed.Notes
                         }
@@ -588,7 +588,7 @@ Describe "Owned 'X - [SMOKE-PS]' apps next to unowned 'X - [smoke-ps]' ones with
     ) {
         $run = Get-Variable -Name $RunName -Scope Script -ValueOnly
         $templateApps = Get-Variable -Name $Apps -Scope Script -ValueOnly
-        $expected = @($templateApps | ForEach-Object { "$($_.Name) - [smoke-ps]" } | Sort-Object)
+        $expected = @($templateApps | ForEach-Object { "$($_.Name) - [smokeps]" } | Sort-Object)
         $appResults = @($run.Create.Results | Where-Object Type -In @('WinGetWin32App', 'MobileApp'))
 
         $appResults | ForEach-Object { $_.Action | Should -BeExactly 'Created' }
@@ -626,7 +626,7 @@ Describe 'The custom compliance script against a hostile tenant' {
         }
     }
 
-    Context 'Strict: the prefix [smoke-ps]' {
+    Context 'Strict: the prefix [smokeps]' {
         BeforeAll {
             $script:Run = Invoke-AppsScenario -Prefix $script:SmokePrefix -Import $script:ImportCompliance -Seed @({ param($Tenant) Add-ComplianceScriptSeed -Tenant $Tenant })
         }
@@ -638,10 +638,10 @@ Describe 'The custom compliance script against a hostile tenant' {
 
             $scriptIds | Should -HaveCount 1
             $scriptPost | Should -HaveCount 1
-            $scriptPost[0].Body.displayName | Should -BeExactly '[smoke-ps] Windows Custom Compliance Script'
+            $scriptPost[0].Body.displayName | Should -BeExactly '[smokeps] Windows Custom Compliance Script'
             $scriptPost[0].Body.description | Should -BeLike "*$script:Marker"
             $policyPost | Should -HaveCount 1
-            $policyPost[0].Body.displayName | Should -BeExactly '[smoke-ps] Windows Custom Compliance'
+            $policyPost[0].Body.displayName | Should -BeExactly '[smokeps] Windows Custom Compliance'
             $policyPost[0].Body.deviceCompliancePolicyScript.deviceComplianceScriptId | Should -BeExactly $scriptIds[0]
             Get-SeededWrite -Tenant $script:Run.Tenant -Requests $script:Run.Create.Requests | Should -HaveCount 0
         }
@@ -649,7 +649,7 @@ Describe 'The custom compliance script against a hostile tenant' {
         It 'Should plan to delete the policy and its script' {
             $planned = @($script:Run.DeletePlan.Results | Where-Object Action -EQ 'WouldDelete' | ForEach-Object Name | Sort-Object)
 
-            $planned | Should -Be @('[smoke-ps] Windows Custom Compliance', '[smoke-ps] Windows Custom Compliance Script' | Sort-Object)
+            $planned | Should -Be @('[smokeps] Windows Custom Compliance', '[smokeps] Windows Custom Compliance Script' | Sort-Object)
             @($script:Run.DeletePlan.Requests | Where-Object Method -NE 'GET') | Should -HaveCount 0
         }
 
@@ -667,12 +667,12 @@ Describe 'The custom compliance script against a hostile tenant' {
         }
     }
 
-    Context "Strict: a marked '[SMOKE-PS] Windows Custom Compliance Script'" {
+    Context "Strict: a marked '[SMOKEPS] Windows Custom Compliance Script'" {
         BeforeAll {
             $script:Run = Invoke-AppsScenario -Prefix $script:SmokePrefix -Import $script:ImportCompliance -Seed @({
                     param($Tenant)
                     $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'deviceManagement/deviceComplianceScripts' -Seeded -Object @{
-                        displayName = "[SMOKE-PS] $script:ScriptName"; description = "Seeded - $script:Marker"
+                        displayName = "[SMOKEPS] $script:ScriptName"; description = "Seeded - $script:Marker"
                     }
                 })
         }
@@ -738,7 +738,7 @@ Describe 'The custom compliance script against a hostile tenant' {
             $script:Create = Invoke-AppsPhase -Tenant $tenant -Prefix $script:SmokePrefix -Import $script:ImportCompliance -Delete $false -DryRun $false
             $scriptId = @($tenant.Collections['deviceManagement/deviceComplianceScripts'] | Where-Object { $_['id'] -like 'new-*' })[0]['id']
             $script:HandMadePolicy = Add-HostileTenantObject -Tenant $tenant -Collection 'deviceManagement/deviceCompliancePolicies' -Seeded -Object @{
-                displayName = '[smoke-ps] Hand-made custom compliance'; description = 'Made by hand'
+                displayName = '[smokeps] Hand-made custom compliance'; description = 'Made by hand'
                 deviceCompliancePolicyScript = @{ deviceComplianceScriptId = $scriptId }
             }
             $script:Delete = Invoke-AppsPhase -Tenant $tenant -Prefix $script:SmokePrefix -Import $script:ImportCompliance -Delete $true -DryRun $false
@@ -761,9 +761,9 @@ Describe 'The custom compliance script against a hostile tenant' {
         It 'Should turn the skip into skipped-inuse and the names into tag-free names in the smoke results' {
             $items = ConvertTo-TestSmokeResult -Results $script:Delete.Results -ImportKey 'complianceTemplates' -Slice core -Phase delete
 
-            ($items | Where-Object rawName -EQ '[smoke-ps] Windows Custom Compliance Script').outcome | Should -BeExactly 'skipped-inuse'
-            ($items | Where-Object rawName -EQ '[smoke-ps] Windows Custom Compliance Script').name | Should -BeExactly 'Windows Custom Compliance Script'
-            ($items | Where-Object rawName -EQ '[smoke-ps] Windows Custom Compliance').outcome | Should -BeExactly 'deleted'
+            ($items | Where-Object rawName -EQ '[smokeps] Windows Custom Compliance Script').outcome | Should -BeExactly 'skipped-inuse'
+            ($items | Where-Object rawName -EQ '[smokeps] Windows Custom Compliance Script').name | Should -BeExactly 'Windows Custom Compliance Script'
+            ($items | Where-Object rawName -EQ '[smokeps] Windows Custom Compliance').outcome | Should -BeExactly 'deleted'
         }
     }
 }

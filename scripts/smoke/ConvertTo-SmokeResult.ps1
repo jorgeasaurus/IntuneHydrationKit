@@ -62,7 +62,7 @@
 .PARAMETER Mode
     Mode of the run: offline, dry-run or live.
 .PARAMETER Prefix
-    Name prefix of the run, for example '[smoke-ps] '.
+    Name prefix of the run, for example '[smokeps] '.
 .PARAMETER ToolSha
     Commit of the module under test. It is also the catalogSha.
 .PARAMETER OutFile
@@ -70,7 +70,7 @@
 .PARAMETER AbortMessage
     Marks the file aborted with this message, for a run that threw. The items of an existing report are kept.
 .EXAMPLE
-    ./scripts/smoke/ConvertTo-SmokeResult.ps1 -ReportPath smoke-out/module/core/create/Hydration-Summary.json -Slice core -Phase create -Mode live -Prefix '[smoke-ps] ' -ToolSha $env:GITHUB_SHA -OutFile smoke-out/module.core.create.json
+    ./scripts/smoke/ConvertTo-SmokeResult.ps1 -ReportPath smoke-out/module/core/create/Hydration-Summary.json -Slice core -Phase create -Mode live -Prefix '[smokeps] ' -ToolSha $env:GITHUB_SHA -OutFile smoke-out/module.core.create.json
 #>
 [CmdletBinding()]
 param(

@@ -109,12 +109,12 @@ Describe 'The -ImportPrefix parameter' {
     }
 
     It "Should reject '<Prefix>'" -ForEach @(
-        @{ Prefix = '[smoke-ps]' }
-        @{ Prefix = 'smoke-ps ' }
+        @{ Prefix = '[smokeps]' }
+        @{ Prefix = 'smokeps ' }
         @{ Prefix = '[-smoke] ' }
         @{ Prefix = '[smoke ps] ' }
         @{ Prefix = '[abcdefghijklmnopqrst] ' }
-        @{ Prefix = '[smoke-ps]  ' }
+        @{ Prefix = '[smokeps]  ' }
     ) {
         $settingsPath = New-PrefixTestSettingsFile -ReportFolder (Join-Path $TestDrive 'rejected')
 
@@ -123,7 +123,7 @@ Describe 'The -ImportPrefix parameter' {
     }
 
     It "Should reject options.importPrefix '<Prefix>' in a settings file" -ForEach @(
-        @{ Prefix = '[smoke-ps]' }
+        @{ Prefix = '[smokeps]' }
         @{ Prefix = 'IHD ' }
     ) {
         $settingsPath = New-PrefixTestSettingsFile -ImportPrefix $Prefix -ReportFolder (Join-Path $TestDrive 'rejected')
@@ -136,18 +136,18 @@ Describe 'The -ImportPrefix parameter' {
 Describe 'A run against a tenant that already holds [IHD] and bare objects' {
     Context 'options.importPrefix in the settings file' {
         BeforeAll {
-            $script:Smoke = Invoke-PrefixTestRun -Arguments @{ SettingsPath = (New-PrefixTestSettingsFile -ImportPrefix '[smoke-ps] ' -ReportFolder (Join-Path $TestDrive 'smoke')) }
+            $script:Smoke = Invoke-PrefixTestRun -Arguments @{ SettingsPath = (New-PrefixTestSettingsFile -ImportPrefix '[smokeps] ' -ReportFolder (Join-Path $TestDrive 'smoke')) }
             $script:Default = Invoke-PrefixTestRun -Arguments @{ SettingsPath = (New-PrefixTestSettingsFile -ReportFolder (Join-Path $TestDrive 'default')) }
         }
 
         It 'Should create its own objects with the prefix and write to no pre-existing object' {
             foreach ($name in $script:FilterName, 'First Alert', 'Block legacy authentication') {
-                $result = @($script:Smoke.Results | Where-Object Name -EQ "[smoke-ps] $name")
+                $result = @($script:Smoke.Results | Where-Object Name -EQ "[smokeps] $name")
                 $result | Should -HaveCount 1 -Because "the run makes its own '$name'"
                 $result[0].Action | Should -BeExactly 'Created'
             }
             @($script:Smoke.Results | Where-Object Status -Like '*already exists*') | Should -HaveCount 0
-            $script:Smoke.Results | ForEach-Object { $_.Name | Should -BeLike '`[smoke-ps`] *' }
+            $script:Smoke.Results | ForEach-Object { $_.Name | Should -BeLike '`[smokeps`] *' }
             Get-SeededWrite -Tenant $script:Smoke.Tenant | Should -HaveCount 0
             $script:Smoke.Tenant.Unhandled | Should -HaveCount 0
         }
@@ -156,14 +156,14 @@ Describe 'A run against a tenant that already holds [IHD] and bare objects' {
             foreach ($name in $script:FilterName, 'First Alert', 'Block legacy authentication') {
                 @($script:Default.Results | Where-Object { $_.Name -like "*$name" -and $_.Action -eq 'Skipped' }) | Should -HaveCount 1 -Because "today '$name' already exists"
             }
-            @($script:Default.Results | Where-Object { $_.Name -like '`[smoke-ps`]*' }) | Should -HaveCount 0
+            @($script:Default.Results | Where-Object { $_.Name -like '`[smokeps`]*' }) | Should -HaveCount 0
             @($script:Default.Results | Where-Object Action -EQ 'Created' | Where-Object { $_.Name -notlike '`[IHD`] *' }) | Should -HaveCount 0
         }
 
         It 'Should show the custom prefix in the settings summary and both reports' {
-            @($script:Smoke.Summary | Where-Object { $_ -like "*Import Prefix: '``[smoke-ps``] '*" }) | Should -HaveCount 1
-            $script:Smoke.Markdown | Should -Match ([regex]::Escape('**Import Prefix:** `[smoke-ps] `'))
-            $script:Smoke.Json['ImportPrefix'] | Should -BeExactly '[smoke-ps] '
+            @($script:Smoke.Summary | Where-Object { $_ -like "*Import Prefix: '``[smokeps``] '*" }) | Should -HaveCount 1
+            $script:Smoke.Markdown | Should -Match ([regex]::Escape('**Import Prefix:** `[smokeps] `'))
+            $script:Smoke.Json['ImportPrefix'] | Should -BeExactly '[smokeps] '
         }
 
         It 'Should not mention a prefix in the summary or reports of a default run' {
@@ -215,7 +215,7 @@ Describe 'A run against a tenant that already holds [IHD] and bare objects' {
                 Platform              = @('iOS')
                 ReportOutputPath      = (Join-Path $TestDrive "parameters-$Set")
                 ReportFormats         = @('markdown', 'json')
-                ImportPrefix          = '[smoke-ps] '
+                ImportPrefix          = '[smokeps] '
             }
             foreach ($key in $SetArguments.Keys) { $arguments[$key] = $SetArguments[$key] }
 
@@ -223,7 +223,7 @@ Describe 'A run against a tenant that already holds [IHD] and bare objects' {
 
             @($run.Results | Where-Object Action -EQ 'Created') | Should -Not -BeNullOrEmpty
             @($run.Results | Where-Object Status -Like '*already exists*') | Should -HaveCount 0
-            $run.Results | ForEach-Object { $_.Name | Should -BeLike '`[smoke-ps`] *' }
+            $run.Results | ForEach-Object { $_.Name | Should -BeLike '`[smokeps`] *' }
             Get-SeededWrite -Tenant $run.Tenant | Should -HaveCount 0
         }
     }

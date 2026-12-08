@@ -58,10 +58,10 @@ BeforeAll {
 
 Describe 'Test-SmokeName -CaseSensitive' {
     It 'Tests <Name> for <Tag>: <Expected>' -ForEach @(
-        @{ Name = '[smoke-ps] X'; Tag = '[smoke-ps]'; Expected = $true }
-        @{ Name = 'X - [smoke-web]'; Tag = '[smoke-web] '; Expected = $true }
-        @{ Name = '[SMOKE-PS] X'; Tag = '[smoke-ps]'; Expected = $false }
-        @{ Name = 'X - [Smoke-Web]'; Tag = '[smoke-web]'; Expected = $false }
+        @{ Name = '[smokeps] X'; Tag = '[smokeps]'; Expected = $true }
+        @{ Name = 'X - [smokeweb]'; Tag = '[smokeweb] '; Expected = $true }
+        @{ Name = '[SMOKEPS] X'; Tag = '[smokeps]'; Expected = $false }
+        @{ Name = 'X - [SmokeWeb]'; Tag = '[smokeweb]'; Expected = $false }
     ) {
         Test-SmokeName -Name $Name -Tag $Tag -CaseSensitive | Should -Be $Expected
         Test-SmokeName -Name $Name -Tag $Tag | Should -BeTrue
@@ -193,23 +193,23 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
         function New-SweepTenant {
             $tenant = New-TestTenant
             $ids = @{}
-            $ids.SmokeScript = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/deviceComplianceScripts' -Name '[smoke-ps] Compliance script'
-            $ids.SmokeCompliance = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/deviceCompliancePolicies' -Name '[smoke-ps] Compliance policy' -Extra @{
+            $ids.SmokeScript = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/deviceComplianceScripts' -Name '[smokeps] Compliance script'
+            $ids.SmokeCompliance = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/deviceCompliancePolicies' -Name '[smokeps] Compliance policy' -Extra @{
                 deviceCompliancePolicyScript = @{ deviceComplianceScriptId = $ids.SmokeScript }
             }
-            $ids.PsPolicy = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/configurationPolicies' -Name '[smoke-ps] Policy'
-            $ids.WebPolicy = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/configurationPolicies' -Name '[smoke-web] Policy'
-            $ids.PsApp = Add-TestObject -Tenant $tenant -Collection 'deviceAppManagement/mobileApps' -Name '7-Zip - [smoke-ps]'
-            $ids.WebApp = Add-TestObject -Tenant $tenant -Collection 'deviceAppManagement/mobileApps' -Name 'Company Portal - [smoke-web]'
-            $ids.DisabledCa = Add-TestObject -Tenant $tenant -Collection 'identity/conditionalAccess/policies' -Name '[smoke-ps] Block legacy authentication' -Extra @{ state = 'disabled' }
-            $ids.EnabledCa = Add-TestObject -Tenant $tenant -Collection 'identity/conditionalAccess/policies' -Name '[smoke-web] Require MFA' -Extra @{ state = 'enabled' }
-            $ids.WebFilter = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/assignmentFilters' -Name '[smoke-web] Filter'
-            $ids.PsGroup = Add-TestObject -Tenant $tenant -Collection 'groups' -Name '[smoke-ps] Windows - All Devices'
+            $ids.PsPolicy = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/configurationPolicies' -Name '[smokeps] Policy'
+            $ids.WebPolicy = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/configurationPolicies' -Name '[smokeweb] Policy'
+            $ids.PsApp = Add-TestObject -Tenant $tenant -Collection 'deviceAppManagement/mobileApps' -Name '7-Zip - [smokeps]'
+            $ids.WebApp = Add-TestObject -Tenant $tenant -Collection 'deviceAppManagement/mobileApps' -Name 'Company Portal - [smokeweb]'
+            $ids.DisabledCa = Add-TestObject -Tenant $tenant -Collection 'identity/conditionalAccess/policies' -Name '[smokeps] Block legacy authentication' -Extra @{ state = 'disabled' }
+            $ids.EnabledCa = Add-TestObject -Tenant $tenant -Collection 'identity/conditionalAccess/policies' -Name '[smokeweb] Require MFA' -Extra @{ state = 'enabled' }
+            $ids.WebFilter = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/assignmentFilters' -Name '[smokeweb] Filter'
+            $ids.PsGroup = Add-TestObject -Tenant $tenant -Collection 'groups' -Name '[smokeps] Windows - All Devices'
 
-            $ids.CasePolicy = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/configurationPolicies' -Name '[SMOKE-PS] Policy'
-            $ids.CaseApp = Add-TestObject -Tenant $tenant -Collection 'deviceAppManagement/mobileApps' -Name '7-Zip - [SMOKE-PS]'
-            $ids.CaseWeb = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/assignmentFilters' -Name '[Smoke-Web] Filter'
-            $ids.LeadingSpace = Add-TestObject -Tenant $tenant -Collection 'groups' -Name ' [smoke-ps] Leading space'
+            $ids.CasePolicy = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/configurationPolicies' -Name '[SMOKEPS] Policy'
+            $ids.CaseApp = Add-TestObject -Tenant $tenant -Collection 'deviceAppManagement/mobileApps' -Name '7-Zip - [SMOKEPS]'
+            $ids.CaseWeb = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/assignmentFilters' -Name '[SmokeWeb] Filter'
+            $ids.LeadingSpace = Add-TestObject -Tenant $tenant -Collection 'groups' -Name ' [smokeps] Leading space'
             $ids.KitPolicy = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/configurationPolicies' -Name '[IHD] Policy'
             $ids.KitApp = Add-TestObject -Tenant $tenant -Collection 'deviceAppManagement/mobileApps' -Name '7-Zip - [IHD]'
             $ids.BareCa = Add-TestObject -Tenant $tenant -Collection 'identity/conditionalAccess/policies' -Name 'Block legacy authentication' -Extra @{ state = 'disabled' }
@@ -228,19 +228,19 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
             $ids = $script:Sweep.Ids
             $createdIds = Write-TestJson -Name 'created-ids.json' -InputObject @(
                 # Smoke-named and recorded, with a url that points at a kit object: the url must never be used.
-                [ordered]@{ category = 'openIntuneBaseline'; objectType = 'deviceManagement/configurationPolicies'; id = $ids.PsPolicy; rawName = '[smoke-ps] Policy'; url = "https://graph.microsoft.com/beta/deviceManagement/configurationPolicies/$($ids.KitPolicy)" }
+                [ordered]@{ category = 'openIntuneBaseline'; objectType = 'deviceManagement/configurationPolicies'; id = $ids.PsPolicy; rawName = '[smokeps] Policy'; url = "https://graph.microsoft.com/beta/deviceManagement/configurationPolicies/$($ids.KitPolicy)" }
                 # Recorded but no longer smoke-named.
-                [ordered]@{ category = 'openIntuneBaseline'; objectType = $null; id = $ids.Renamed; rawName = '[smoke-ps] Renamed'; url = $null }
+                [ordered]@{ category = 'openIntuneBaseline'; objectType = $null; id = $ids.Renamed; rawName = '[smokeps] Renamed'; url = $null }
                 # A skip-only lookup recorded the id of a case variant.
-                [ordered]@{ category = 'openIntuneBaseline'; objectType = 'not/a/collection'; id = $ids.CasePolicy; rawName = '[smoke-ps] Policy'; url = $null }
+                [ordered]@{ category = 'openIntuneBaseline'; objectType = 'not/a/collection'; id = $ids.CasePolicy; rawName = '[smokeps] Policy'; url = $null }
                 # Gone already.
-                [ordered]@{ category = 'deviceFilters'; objectType = 'deviceManagement/assignmentFilters'; id = 'gone-0001'; rawName = '[smoke-ps] Gone'; url = $null }
+                [ordered]@{ category = 'deviceFilters'; objectType = 'deviceManagement/assignmentFilters'; id = 'gone-0001'; rawName = '[smokeps] Gone'; url = $null }
                 # Not an id.
-                [ordered]@{ category = 'deviceFilters'; objectType = $null; id = '../groups/x'; rawName = '[smoke-ps] Bad'; url = $null }
+                [ordered]@{ category = 'deviceFilters'; objectType = $null; id = '../groups/x'; rawName = '[smokeps] Bad'; url = $null }
             )
             $script:ReportPath = Join-Path $TestDrive 'sweep-live.json'
             $script:Run = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{
-                Tag = '[smoke-ps]', '[smoke-web]'; AccessToken = $script:Token; OutFile = $script:ReportPath; CreatedIdsPath = $createdIds, (Join-Path $TestDrive 'missing.json')
+                Tag = '[smokeps]', '[smokeweb]'; AccessToken = $script:Token; OutFile = $script:ReportPath; CreatedIdsPath = $createdIds, (Join-Path $TestDrive 'missing.json')
             }
             $script:Report = Read-SmokeJson -Path $script:ReportPath
             $script:Deleted = Get-DeletedPath -Tenant $script:Sweep.Tenant
@@ -303,7 +303,7 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
         $sweep = New-SweepTenant
         $reportPath = Join-Path $TestDrive 'sweep-whatif.json'
 
-        $null = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smoke-ps]', '[smoke-web]'; AccessToken = $script:Token; OutFile = $reportPath; WhatIf = $true }
+        $null = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smokeps]', '[smokeweb]'; AccessToken = $script:Token; OutFile = $reportPath; WhatIf = $true }
         $report = Read-SmokeJson -Path $reportPath
 
         Get-DeletedPath -Tenant $sweep.Tenant | Should -HaveCount 0
@@ -314,7 +314,7 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
     It 'Sweeps only the tags it is given' {
         $sweep = New-SweepTenant
 
-        $null = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smoke-web]'; AccessToken = $script:Token; OutFile = (Join-Path $TestDrive 'sweep-web.json') }
+        $null = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smokeweb]'; AccessToken = $script:Token; OutFile = (Join-Path $TestDrive 'sweep-web.json') }
 
         $expected = @(
             "deviceManagement/configurationPolicies/$($sweep.Ids.WebPolicy)"
@@ -329,7 +329,7 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
         $reportPath = Join-Path $TestDrive 'sweep-read-only.json'
         $env:SMOKE_GRAPH_READ_ONLY = 'true'
         try {
-            $run = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smoke-ps]'; AccessToken = $script:Token; OutFile = $reportPath }
+            $run = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smokeps]'; AccessToken = $script:Token; OutFile = $reportPath }
         } finally {
             Remove-Item env:SMOKE_GRAPH_READ_ONLY
         }
@@ -341,10 +341,10 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
 
     It 'Makes every deletion a finding with -ExpectEmpty, because the tool delete missed it' {
         $tenant = New-TestTenant
-        $null = Add-TestObject -Tenant $tenant -Collection 'groups' -Name '[smoke-ps] Missed by the tool'
+        $null = Add-TestObject -Tenant $tenant -Collection 'groups' -Name '[smokeps] Missed by the tool'
         $reportPath = Join-Path $TestDrive 'sweep-expect-empty.json'
 
-        $run = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smoke-ps]'; AccessToken = $script:Token; OutFile = $reportPath; ExpectEmpty = $true }
+        $run = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smokeps]'; AccessToken = $script:Token; OutFile = $reportPath; ExpectEmpty = $true }
 
         $run.ExitCode | Should -Be 1
         (Read-SmokeJson -Path $reportPath).findings | Should -Be 1
@@ -353,8 +353,8 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
 
     It 'Counts a collection it cannot list as a failure, and still sweeps the others' {
         $tenant = New-TestTenant
-        $groupId = Add-TestObject -Tenant $tenant -Collection 'groups' -Name '[smoke-ps] Leftover'
-        $null = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/configurationPolicies' -Name '[smoke-ps] Not listed'
+        $groupId = Add-TestObject -Tenant $tenant -Collection 'groups' -Name '[smokeps] Leftover'
+        $null = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/configurationPolicies' -Name '[smokeps] Not listed'
         $tenant.Rules.Add({
                 param($Tenant, $Method, $Path)
                 if ($Method -eq 'GET' -and $Path -eq 'deviceManagement/configurationPolicies') {
@@ -366,7 +366,7 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
             })
         $reportPath = Join-Path $TestDrive 'sweep-unlisted.json'
 
-        $run = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smoke-ps]'; AccessToken = $script:Token; OutFile = $reportPath }
+        $run = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smokeps]'; AccessToken = $script:Token; OutFile = $reportPath }
         $report = Read-SmokeJson -Path $reportPath
 
         Get-DeletedPath -Tenant $tenant | Should -Be @("groups/$groupId")
@@ -379,18 +379,18 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
     It 'Looks a recorded id up in every listing, whatever collection the record names' {
         $sweep = New-SweepTenant
         $createdIds = Write-TestJson -Name 'created-ids-wrong-type.json' -InputObject @(
-            [ordered]@{ category = 'openIntuneBaseline'; objectType = 'groups'; id = $sweep.Ids.CasePolicy; rawName = '[smoke-ps] Policy'; url = $null }
+            [ordered]@{ category = 'openIntuneBaseline'; objectType = 'groups'; id = $sweep.Ids.CasePolicy; rawName = '[smokeps] Policy'; url = $null }
         )
         $reportPath = Join-Path $TestDrive 'sweep-wrong-type.json'
 
-        $null = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smoke-ps]'; AccessToken = $script:Token; OutFile = $reportPath; CreatedIdsPath = $createdIds; WhatIf = $true }
+        $null = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smokeps]'; AccessToken = $script:Token; OutFile = $reportPath; CreatedIdsPath = $createdIds; WhatIf = $true }
 
         (Read-SmokeJson -Path $reportPath).notSmokeNamed.id | Should -Be $sweep.Ids.CasePolicy
     }
 
     It 'Finds a recorded id its listing omits with a GET on the recorded collection' {
         $tenant = New-TestTenant
-        $filterId = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/assignmentFilters' -Name '[smoke-ps] Just created'
+        $filterId = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/assignmentFilters' -Name '[smokeps] Just created'
         $tenant.Rules.Add({
                 param($Tenant, $Method, $Path)
                 if ($Method -eq 'GET' -and $Path -eq 'deviceManagement/assignmentFilters') {
@@ -398,20 +398,59 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
                 }
             })
         $createdIds = Write-TestJson -Name 'created-ids-unlisted.json' -InputObject @(
-            [ordered]@{ category = 'deviceFilters'; objectType = 'deviceManagement/assignmentFilters'; id = $filterId; rawName = '[smoke-ps] Just created'; url = $null }
+            [ordered]@{ category = 'deviceFilters'; objectType = 'deviceManagement/assignmentFilters'; id = $filterId; rawName = '[smokeps] Just created'; url = $null }
         )
 
-        $run = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smoke-ps]'; AccessToken = $script:Token; OutFile = (Join-Path $TestDrive 'sweep-get.json'); CreatedIdsPath = $createdIds }
+        $run = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smokeps]'; AccessToken = $script:Token; OutFile = (Join-Path $TestDrive 'sweep-get.json'); CreatedIdsPath = $createdIds }
 
         Get-DeletedPath -Tenant $tenant | Should -Be @("deviceManagement/assignmentFilters/$filterId")
         $run.ExitCode | Should -Be 0
     }
 
+    It 'Treats a recorded id that answers <Status> on <Collection> as <Outcome>' -ForEach @(
+        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 400; Outcome = 'gone' }
+        @{ Collection = 'deviceManagement/compliancePolicies'; Status = 400; Outcome = 'gone' }
+        @{ Collection = 'deviceManagement/assignmentFilters'; Status = 400; Outcome = 'failed' }
+        @{ Collection = 'deviceManagement/windowsAutopilotDeploymentProfiles'; Status = 400; Outcome = 'failed' }
+        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 404; Outcome = 'gone' }
+        @{ Collection = 'deviceManagement/assignmentFilters'; Status = 404; Outcome = 'gone' }
+        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 403; Outcome = 'failed' }
+    ) {
+        $tenant = New-TestTenant
+        $goneRule = {
+            param($Tenant, $Method, $Path)
+            if ($Method -eq 'GET' -and $Path -eq "$Collection/deleted-0001") {
+                return @{ Status = $Status; Body = @{ error = @{ code = 'BadRequest'; message = 'An error has occurred' } } }
+            }
+        }.GetNewClosure()
+        $tenant.Rules.Add($goneRule)
+        $createdIds = Write-TestJson -Name 'created-ids-deleted.json' -InputObject @(
+            [ordered]@{ category = 'test'; objectType = $Collection; id = 'deleted-0001'; rawName = '[smokeps] Deleted by the tool'; url = $null }
+        )
+        $reportPath = Join-Path $TestDrive 'sweep-deleted.json'
+
+        $run = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smokeps]'; AccessToken = $script:Token; OutFile = $reportPath; CreatedIdsPath = $createdIds }
+        $report = Read-SmokeJson -Path $reportPath
+
+        @($tenant.Requests | Where-Object { $_.Method -eq 'GET' -and $_.Path -eq "$Collection/deleted-0001" }) | Should -HaveCount 1
+        Get-DeletedPath -Tenant $tenant | Should -HaveCount 0
+        if ($Outcome -eq 'gone') {
+            @($report.failed) | Should -HaveCount 0
+            $report.findings | Should -Be 0
+            $run.ExitCode | Should -Be 0
+        } else {
+            @($report.failed) | Should -HaveCount 1
+            $report.failed[0].collection | Should -Be $Collection
+            $report.failed[0].id | Should -Be 'deleted-0001'
+            $run.ExitCode | Should -Be 1
+        }
+    }
+
     It 'Exits 0 on a clean sweep' {
         $tenant = New-TestTenant
-        $null = Add-TestObject -Tenant $tenant -Collection 'groups' -Name '[smoke-ps] Leftover'
+        $null = Add-TestObject -Tenant $tenant -Collection 'groups' -Name '[smokeps] Leftover'
 
-        (Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smoke-ps]'; AccessToken = $script:Token; OutFile = (Join-Path $TestDrive 'sweep-clean.json') }).ExitCode | Should -Be 0
+        (Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smokeps]'; AccessToken = $script:Token; OutFile = (Join-Path $TestDrive 'sweep-clean.json') }).ExitCode | Should -Be 0
     }
 
     It 'Refuses the production tag' {
@@ -442,7 +481,7 @@ Describe 'Compare-SmokeInventory' {
             $name = [guid]::NewGuid().ToString('N')
             $parameters = @{
                 Before = (Write-TestJson -InputObject $Before -Name "$name-before.json"); After = (Write-TestJson -InputObject $After -Name "$name-after.json")
-                Tag = '[smoke-ps]', '[smoke-web]'; OutFile = (Join-Path $TestDrive "$name-diff.json"); AllowLeftover = [bool]$AllowLeftover
+                Tag = '[smokeps]', '[smokeweb]'; OutFile = (Join-Path $TestDrive "$name-diff.json"); AllowLeftover = [bool]$AllowLeftover
             }
             $run = Invoke-TestScript -Name 'Compare-SmokeInventory.ps1' -Parameters $parameters
             return @{ ExitCode = $run.ExitCode; Diff = (Read-SmokeJson -Path $parameters.OutFile); Raw = (Get-Content -LiteralPath $parameters.OutFile -Raw) }
@@ -489,8 +528,8 @@ Describe 'Compare-SmokeInventory' {
 
     It 'Fails on a smoke object left over, of either tag and either form' {
         $after = New-Inventory -Collections @{
-            'deviceManagement/configurationPolicies' = @($script:Policy, $script:Kit, [ordered]@{ id = 's1'; name = '[smoke-ps] Left'; modified = 'x' })
-            'deviceAppManagement/mobileApps'         = @($script:App, [ordered]@{ id = 's2'; name = 'App - [smoke-web]'; modified = 'x'; committedContentVersion = '1'; size = '1' })
+            'deviceManagement/configurationPolicies' = @($script:Policy, $script:Kit, [ordered]@{ id = 's1'; name = '[smokeps] Left'; modified = 'x' })
+            'deviceAppManagement/mobileApps'         = @($script:App, [ordered]@{ id = 's2'; name = 'App - [smokeweb]'; modified = 'x'; committedContentVersion = '1'; size = '1' })
         }
 
         $result = Invoke-Compare -Before (New-Inventory -Collections $script:Base) -After $after
@@ -502,7 +541,7 @@ Describe 'Compare-SmokeInventory' {
 
     It 'Lists leftovers without failing under keep_objects' {
         $after = New-Inventory -Collections @{
-            'deviceManagement/configurationPolicies' = @($script:Policy, $script:Kit, [ordered]@{ id = 's1'; name = '[smoke-ps] Kept'; modified = 'x' })
+            'deviceManagement/configurationPolicies' = @($script:Policy, $script:Kit, [ordered]@{ id = 's1'; name = '[smokeps] Kept'; modified = 'x' })
             'deviceAppManagement/mobileApps'         = @($script:App)
         }
 
@@ -515,8 +554,8 @@ Describe 'Compare-SmokeInventory' {
     It 'Fails on a smoke Conditional Access policy that is not disabled, also under keep_objects' {
         $base = $script:Base + @{ 'identity/conditionalAccess/policies' = @() }
         $kept = @{ 'identity/conditionalAccess/policies' = @(
-                [ordered]@{ id = 'ca1'; name = '[smoke-ps] Kept enabled'; modified = 'x'; state = 'enabled' }
-                [ordered]@{ id = 'ca2'; name = '[smoke-web] Kept disabled'; modified = 'x'; state = 'disabled' }
+                [ordered]@{ id = 'ca1'; name = '[smokeps] Kept enabled'; modified = 'x'; state = 'enabled' }
+                [ordered]@{ id = 'ca2'; name = '[smokeweb] Kept disabled'; modified = 'x'; state = 'disabled' }
             )
         }
 
@@ -529,7 +568,7 @@ Describe 'Compare-SmokeInventory' {
 
     It 'Treats a case variant as a new foreign object, not as a smoke object' {
         $after = New-Inventory -Collections @{
-            'deviceManagement/configurationPolicies' = @($script:Policy, $script:Kit, [ordered]@{ id = 'c1'; name = '[SMOKE-PS] Look-alike'; modified = 'x' })
+            'deviceManagement/configurationPolicies' = @($script:Policy, $script:Kit, [ordered]@{ id = 'c1'; name = '[SMOKEPS] Look-alike'; modified = 'x' })
             'deviceAppManagement/mobileApps'         = @($script:App)
         }
 
@@ -542,7 +581,7 @@ Describe 'Compare-SmokeInventory' {
 
     It 'Compares a pre-existing object renamed to a smoke name, also under keep_objects' {
         $renamed = [ordered]@{} + $script:Policy
-        $renamed.name = '[smoke-ps] Hand-made policy'
+        $renamed.name = '[smokeps] Hand-made policy'
         $after = New-Inventory -Collections @{ 'deviceManagement/configurationPolicies' = @($renamed, $script:Kit); 'deviceAppManagement/mobileApps' = @($script:App) }
 
         $result = Invoke-Compare -Before (New-Inventory -Collections $script:Base) -After $after -AllowLeftover
@@ -556,7 +595,7 @@ Describe 'Compare-SmokeInventory' {
 
     It 'Fails when a pre-existing object is missing, but not when a smoke object is gone' {
         $before = New-Inventory -Collections @{
-            'deviceManagement/configurationPolicies' = @($script:Policy, $script:Kit, [ordered]@{ id = 's1'; name = '[smoke-ps] Swept'; modified = 'x' })
+            'deviceManagement/configurationPolicies' = @($script:Policy, $script:Kit, [ordered]@{ id = 's1'; name = '[smokeps] Swept'; modified = 'x' })
             'deviceAppManagement/mobileApps'         = @($script:App)
         }
         $after = New-Inventory -Collections @{ 'deviceManagement/configurationPolicies' = @($script:Policy); 'deviceAppManagement/mobileApps' = @($script:App) }
@@ -592,7 +631,7 @@ Describe 'Assert-SmokeDeletePlan' {
                 })
             $document = [ordered]@{
                 schema = 'smoke-results.v1'; tool = 'module'; toolVersion = '1.4.3'; toolSha = $null; catalogSha = $null
-                slice = 'core'; phase = $Phase; mode = 'live'; prefix = '[smoke-ps] '; aborted = $Aborted
+                slice = 'core'; phase = $Phase; mode = 'live'; prefix = '[smokeps] '; aborted = $Aborted
                 abortMessage = if ($Aborted) { 'Pre-flight failed.' } else { $null }; items = $items
             }
             return Write-TestJson -InputObject $document -Name "plan-$([guid]::NewGuid().ToString('N')).json"
@@ -603,7 +642,7 @@ Describe 'Assert-SmokeDeletePlan' {
                 collections = [ordered]@{
                     'deviceManagement/assignmentFilters' = [ordered]@{
                         readable = $true; status = $null
-                        objects  = @([ordered]@{ id = 'case-variant'; name = '[SMOKE-PS] Windows - Physical Devices'; modified = 'x' })
+                        objects  = @([ordered]@{ id = 'case-variant'; name = '[SMOKEPS] Windows - Physical Devices'; modified = 'x' })
                     }
                 }
             })
@@ -611,7 +650,7 @@ Describe 'Assert-SmokeDeletePlan' {
         function Invoke-Plan {
             param([string]$ResultsPath, [string]$InventoryPath)
 
-            $parameters = @{ ResultsPath = $ResultsPath; Tag = '[smoke-ps]' }
+            $parameters = @{ ResultsPath = $ResultsPath; Tag = '[smokeps]' }
             if ($InventoryPath) { $parameters.InventoryPath = $InventoryPath }
             return Invoke-TestScript -Name 'Assert-SmokeDeletePlan.ps1' -Parameters $parameters
         }
@@ -619,8 +658,8 @@ Describe 'Assert-SmokeDeletePlan' {
 
     It 'Passes when every would-delete name is smoke-named, prefix or suffix form' {
         $path = New-PlanResult -Item @(
-            @{ RawName = '[smoke-ps] Windows - Physical Devices'; Id = 'new-1' }
-            @{ RawName = '7-Zip - [smoke-ps]'; Id = 'new-2' }
+            @{ RawName = '[smokeps] Windows - Physical Devices'; Id = 'new-1' }
+            @{ RawName = '7-Zip - [smokeps]'; Id = 'new-2' }
             @{ RawName = 'Block legacy authentication'; Outcome = 'skipped-other' }
         )
 
@@ -630,8 +669,8 @@ Describe 'Assert-SmokeDeletePlan' {
     It 'Fails when the plan holds <Case>' -ForEach @(
         @{ Case = 'a bare name'; RawName = 'Windows - Physical Devices' }
         @{ Case = 'a kit name'; RawName = '[IHD] Windows - Physical Devices' }
-        @{ Case = 'a case variant'; RawName = '[SMOKE-PS] Windows - Physical Devices' }
-        @{ Case = 'the other tool''s tag'; RawName = '[smoke-web] Windows - Physical Devices' }
+        @{ Case = 'a case variant'; RawName = '[SMOKEPS] Windows - Physical Devices' }
+        @{ Case = 'the other tool''s tag'; RawName = '[smokeweb] Windows - Physical Devices' }
     ) {
         $run = Invoke-Plan -ResultsPath (New-PlanResult -Item @(@{ RawName = $RawName; Id = 'x' }))
 
@@ -640,7 +679,7 @@ Describe 'Assert-SmokeDeletePlan' {
     }
 
     It 'Fails when a smoke-named item resolves to a pre-existing object that is not smoke-named' {
-        $path = New-PlanResult -Item @(@{ RawName = '[smoke-ps] Windows - Physical Devices'; Id = 'case-variant' })
+        $path = New-PlanResult -Item @(@{ RawName = '[smokeps] Windows - Physical Devices'; Id = 'case-variant' })
 
         $run = Invoke-Plan -ResultsPath $path -InventoryPath $script:PlanInventory
 
@@ -653,6 +692,6 @@ Describe 'Assert-SmokeDeletePlan' {
     }
 
     It 'Throws for a results file of another phase' {
-        { & (Join-Path $script:ScriptDir 'Assert-SmokeDeletePlan.ps1') -ResultsPath (New-PlanResult -Item @() -Phase 'delete') -Tag '[smoke-ps]' } | Should -Throw '*not a delete-plan phase*'
+        { & (Join-Path $script:ScriptDir 'Assert-SmokeDeletePlan.ps1') -ResultsPath (New-PlanResult -Item @() -Phase 'delete') -Tag '[smokeps]' } | Should -Throw '*not a delete-plan phase*'
     }
 }

@@ -6,7 +6,7 @@
 .DESCRIPTION
     Runs, in -WebAppPath:
         npm run smoke -- --mode <mode> --slice <slice> --phase <phase> --out <OutDir>/webapp/<slice>/<phase>
-                         --prefix "[smoke-web] " [--state <StatePath>]
+                         --prefix "[smokeweb] " [--state <StatePath>]
     For dry-run and live it passes the token in SMOKE_GRAPH_TOKEN, and EXPECTED_TENANT_ID and
     SMOKE_CLIENT_ID, to the npm process only, and removes them afterwards. SMOKE_TOOL_SHA is the web app
     commit (GITHUB_SHA is the module commit).
@@ -72,7 +72,7 @@ $ErrorActionPreference = 'Stop'
 
 Import-Module (Join-Path -Path $PSScriptRoot -ChildPath 'SmokeCommon.psm1')
 
-$prefix = '[smoke-web] '
+$prefix = '[smokeweb] '
 $outRoot = [System.IO.Path]::GetFullPath($OutDir)
 $phaseDir = Join-Path -Path $outRoot -ChildPath "webapp/$Slice/$Phase"
 $resultsPath = Join-Path -Path $outRoot -ChildPath "results/smoke-results.webapp.$Slice.$Phase.json"

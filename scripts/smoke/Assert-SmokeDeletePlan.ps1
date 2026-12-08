@@ -10,17 +10,17 @@
 
     With -InventoryPath (the inventory taken before the create), an item whose id is in that inventory
     targets an object that existed before the run; that object's name must be smoke-named as well. This
-    catches a plan that names '[smoke-ps] X' but resolved to the id of '[SMOKE-PS] X'.
+    catches a plan that names '[smokeps] X' but resolved to the id of '[SMOKEPS] X'.
 
     An aborted results file fails the check too: the plan was not seen.
 .PARAMETER ResultsPath
     smoke-results.v1 file of the delete-plan phase.
 .PARAMETER Tag
-    The tool's smoke tag or prefix, for example '[smoke-ps]'.
+    The tool's smoke tag or prefix, for example '[smokeps]'.
 .PARAMETER InventoryPath
     Optional smoke-inventory.v1 file taken before the create.
 .EXAMPLE
-    ./scripts/smoke/Assert-SmokeDeletePlan.ps1 -ResultsPath ./smoke-out/results/smoke-results.module.core.delete-plan.json -Tag '[smoke-ps]'
+    ./scripts/smoke/Assert-SmokeDeletePlan.ps1 -ResultsPath ./smoke-out/results/smoke-results.module.core.delete-plan.json -Tag '[smokeps]'
 #>
 [CmdletBinding()]
 param(
