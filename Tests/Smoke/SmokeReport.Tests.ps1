@@ -425,10 +425,11 @@ Describe 'The tenant-smoke workflow' {
         $script:ToolJobs = foreach ($tool in 'module', 'webapp') { foreach ($slice in 'core', 'apps', 'cis') { "$tool-$slice" } }
     }
 
-    It 'Runs on workflow_dispatch only: no schedule yet (M6 adds it), no pull request, no push' {
+    It 'Runs on the Monday schedule and workflow_dispatch only: no pull request, no push' {
         $on = Get-YamlBlock -Lines $script:Workflow -Key 'on' -Indent 0
 
-        Get-ChildKey -Block $on -Indent 2 | Should -Be @('workflow_dispatch')
+        Get-ChildKey -Block $on -Indent 2 | Should -Be @('schedule', 'workflow_dispatch')
+        $on | Should -Contain "    - cron: '23 11 * * 1'"
     }
 
     It 'Offers webapp_ref as a choice of dev or main only' {

@@ -1,4 +1,4 @@
-# Smoke test of the module and the web app against the dev tenant. Manual trigger only for now.
+# Smoke test of the module and the web app against the dev tenant. Weekly on Monday 11:23 UTC, and by hand.
 # The design is in smoke/README.md. Steps stay thin: each calls a tested script in scripts/smoke/.
 # Safety rules: the offline job has no environment and no id-token permission; every tenant job has the
 # static environment dev-tenant-smoke, and every tool job runs only when preflight succeeded; each step
@@ -7,6 +7,9 @@
 name: Tenant smoke test
 
 on:
+  # Mondays 11:23 UTC (03:23 PST, 04:23 PDT): after the web app template sync, before its release PR.
+  schedule:
+    - cron: '23 11 * * 1'
   workflow_dispatch:
     inputs:
       mode:
