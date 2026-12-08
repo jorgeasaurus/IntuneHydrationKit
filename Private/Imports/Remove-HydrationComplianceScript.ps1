@@ -9,6 +9,10 @@ function Remove-HydrationComplianceScript {
         still uses, and that 400 becomes a Skipped result.
     .PARAMETER TemplateFiles
         The compliance template files in scope.
+    .PARAMETER LinkedScriptId
+        Ids of the scripts that the policies to delete use, from Get-HydrationCompliancePolicyScriptId.
+        A script the list did not return is read by its id, and deleted under the same name and
+        marker rule.
     .PARAMETER PSCmdlet
         The calling cmdlet. Its ShouldProcess decides the delete, so -WhatIf, a declined -Confirm and
         'No to All' given earlier in the same call all leave the scripts in place.
@@ -20,6 +24,10 @@ function Remove-HydrationComplianceScript {
     param(
         [Parameter(Mandatory)]
         [System.IO.FileInfo[]]$TemplateFiles,
+
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [string[]]$LinkedScriptId = @(),
 
         [Parameter(Mandatory)]
         [System.Management.Automation.PSCmdlet]$PSCmdlet,
@@ -63,6 +71,27 @@ function Remove-HydrationComplianceScript {
         return @(New-HydrationResult -Name 'Compliance scripts' -Type 'ComplianceScript' -Action 'Failed' -Status "List failed: $($errorDetail.Message)" -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode)
     }
 
+    # The list can lack a script that was created a moment ago. The policy that uses it names it.
+    $listedIds = @($scriptsToDelete | ForEach-Object { [string]$_.id })
+    foreach ($scriptId in $LinkedScriptId) {
+        if ($scriptId -in $listedIds) {
+            continue
+        }
+        try {
+            $complianceScript = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/deviceComplianceScripts/$scriptId`?`$select=id,displayName,description" -ErrorAction Stop
+        } catch {
+            Write-Verbose "Could not read compliance script '$scriptId': $($_.Exception.Message)"
+            continue
+        }
+        if ($scriptNames.Contains([string]$complianceScript.displayName) -and
+            (Test-HydrationKitObject -Description $complianceScript.description -ObjectName $complianceScript.displayName)) {
+            Write-Verbose "Compliance script '$($complianceScript.displayName)' was not in the list and was found through its policy"
+            $scriptsToDelete.Add($complianceScript)
+            $listedIds += $scriptId
+        }
+    }
+
+    Write-Verbose "Compliance scripts to delete: $($scriptsToDelete.Count) of $($scriptNames.Count) template script name(s)"
     if ($scriptsToDelete.Count -eq 0) {
         return @()
     }

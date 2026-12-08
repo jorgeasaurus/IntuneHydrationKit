@@ -665,6 +665,59 @@ Describe 'The custom compliance script against a hostile tenant' {
             Assert-SeededUnchanged -Run $script:Run
             $script:Run.Tenant.Unhandled | Should -HaveCount 0
         }
+
+        It 'Should report the script once in the plan and once in the delete, and send one DELETE for it' {
+            @($script:Run.DeletePlan.Results | Where-Object Type -EQ 'ComplianceScript') | Should -HaveCount 1
+            @($script:Run.Delete.Results | Where-Object Type -EQ 'ComplianceScript') | Should -HaveCount 1
+            @($script:Run.Delete.Requests | Where-Object { $_.Method -eq 'DELETE' -and $_.Path -like 'deviceManagement/deviceComplianceScripts/*' }) | Should -HaveCount 1
+        }
+    }
+
+    Context 'Strict: the script list does not show the script the run created' {
+        BeforeAll {
+            # A live run listed the compliance scripts 37 seconds after it created one, and the list did
+            # not have it. The policy that uses the script still names it.
+            $script:HideScriptList = $false
+            Mock Invoke-MgGraphRequest { @{ value = @() } } -ModuleName IntuneHydrationKit -ParameterFilter {
+                $script:HideScriptList -and $Method -eq 'GET' -and $Uri -like 'beta/deviceManagement/deviceComplianceScripts`?*'
+            }
+
+            $script:LagTenant = New-HostileTenant -Collection $script:Collections
+            $null = Invoke-AppsPhase -Tenant $script:LagTenant -Prefix $script:SmokePrefix -Import $script:ImportCompliance -Delete $false -DryRun $false
+            $script:LagScriptId = @($script:LagTenant.Collections['deviceManagement/deviceComplianceScripts'] | Where-Object { $_['id'] -like 'new-*' })[0]['id']
+            $script:HideScriptList = $true
+            try {
+                $script:LagPlan = Invoke-AppsPhase -Tenant $script:LagTenant -Prefix $script:SmokePrefix -Import $script:ImportCompliance -Delete $true -DryRun $true
+                $script:LagDelete = Invoke-AppsPhase -Tenant $script:LagTenant -Prefix $script:SmokePrefix -Import $script:ImportCompliance -Delete $true -DryRun $false
+            } finally {
+                $script:HideScriptList = $false
+            }
+        }
+
+        It 'Should still plan to delete the script under -WhatIf, and send no write' {
+            $planned = @($script:LagPlan.Results | Where-Object Action -EQ 'WouldDelete' | ForEach-Object Name | Sort-Object)
+            $scriptResult = @($script:LagPlan.Results | Where-Object Type -EQ 'ComplianceScript')
+
+            $planned | Should -Be @('[smokeps] Windows Custom Compliance', '[smokeps] Windows Custom Compliance Script' | Sort-Object)
+            $scriptResult | Should -HaveCount 1
+            $scriptResult[0].Id | Should -BeExactly $script:LagScriptId
+            @($script:LagPlan.Requests | Where-Object Method -NE 'GET') | Should -HaveCount 0
+        }
+
+        It 'Should delete the script once, after the policy' {
+            $deletes = @($script:LagDelete.Requests | Where-Object Method -EQ 'DELETE')
+            $policyIndex = [array]::FindIndex([object[]]$deletes, [Predicate[object]] { param($r) $r.Path -like 'deviceManagement/deviceCompliancePolicies/*' })
+            $scriptDeletes = @($deletes | Where-Object Path -EQ "deviceManagement/deviceComplianceScripts/$script:LagScriptId")
+            $scriptResult = @($script:LagDelete.Results | Where-Object Type -EQ 'ComplianceScript')
+
+            $scriptDeletes | Should -HaveCount 1
+            $policyIndex | Should -BeGreaterOrEqual 0
+            [array]::IndexOf($deletes, $scriptDeletes[0]) | Should -BeGreaterThan $policyIndex
+            $scriptResult | Should -HaveCount 1
+            $scriptResult[0].Action | Should -BeExactly 'Deleted'
+            Get-HostileTenantObject -Tenant $script:LagTenant -Id $script:LagScriptId | Should -BeNullOrEmpty
+            $script:LagTenant.Unhandled | Should -HaveCount 0
+        }
     }
 
     Context "Strict: a marked '[SMOKEPS] Windows Custom Compliance Script'" {

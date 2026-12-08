@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Smoke test prefixes**: The smoke prefixes are `[smokeps] ` and `[smokeweb] `, without a hyphen, so Autopilot profiles can be created. The sweeper treats HTTP 400 on a recorded `configurationPolicies` or `compliancePolicies` id as already deleted.
 - **Service principal owner groups**: A group whose owner add failed after the group was created was reported as Failed without its id. Graph can answer 404 for a group it created a moment ago. The owner add is now retried after 1, 2 and 4 seconds on 404, 429 and 5xx, and a group whose owner still cannot be added is reported as Created with its id and a warning.
 - **Graph batch error text**: When Graph answers a batch request with a generic `error.message` and the reason in `error.innerError.message`, the result Status is now the reason, for example `1267: Cannot create or update Conditional Access policies that target agents...`.
+- **Compliance script delete with a custom prefix**: The delete now also finds the run's compliance script through the custom compliance policy that uses it, so a script that the script list does not return is still planned under `-WhatIf` and deleted. The name and marker rule is unchanged.
 
 ## [1.4.3] - 2026-12-03
 
