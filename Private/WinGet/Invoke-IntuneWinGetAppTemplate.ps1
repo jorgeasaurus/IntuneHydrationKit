@@ -158,8 +158,8 @@ function Invoke-IntuneWinGetAppTemplate {
         Write-Debug "WinGet import failed for '$DisplayName' during step '$currentStep'. Error='$($_.Exception.Message)'."
         $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
         $errorMessage = $errorDetail.Message
-        if ($_.FullyQualifiedErrorId -like 'IntuneWin32AppAttemptsExhausted*' -or $_.FullyQualifiedErrorId -like 'IntuneWin32AppRemovalTimeout*') {
-            # Get-GraphErrorDetail cuts a message without a Graph body to 100 characters, which drops the attempt list.
+        if ($_.FullyQualifiedErrorId -match '^IntuneWin32(AppAttemptsExhausted|AppRemovalTimeout|ContentAttemptFailed)\b') {
+            # Get-GraphErrorDetail cuts a message without a Graph body to 100 characters, which drops the attempt list or reason.
             $errorMessage = $_.Exception.Message
         }
         if ($createdAppId) {
