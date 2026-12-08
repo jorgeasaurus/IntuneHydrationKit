@@ -4,7 +4,7 @@
   "hashAlgorithm": "sha256 of the text as UTF-8 without BOM and with LF line endings; .png files as raw bytes",
   "importKeys": ["appProtection", "cisBaselines", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "enrollmentProfiles", "mobileApps", "notificationTemplates", "openIntuneBaseline", "staticGroups"],
   "graphScopes": ["Application.Read.All", "DeviceManagementApps.ReadWrite.All", "DeviceManagementConfiguration.ReadWrite.All", "DeviceManagementManagedDevices.ReadWrite.All", "DeviceManagementScripts.ReadWrite.All", "DeviceManagementServiceConfig.ReadWrite.All", "Directory.ReadWrite.All", "Group.ReadWrite.All", "LicenseAssignment.Read.All", "Organization.Read.All", "Policy.Read.All", "Policy.ReadWrite.ConditionalAccess"],
-  "win32Upload": {"terminalStateSuffixes":["Failed","TimedOut"],"retryableRenewalState":"azureStorageUriRenewalFailed","sameUrlAuthRetries":1,"sameUrlAuthRetryDelayMs":2000,"renewalAttempts":3,"renewalBackoffMs":[2000,4000],"renewalSettleMs":10000,"renewalCyclesPerFile":2},
+  "win32Upload": {"terminalStateSuffixes":["Failed","TimedOut"],"sameUrlAuthRetries":1,"sameUrlAuthRetryDelayMs":2000,"contentAttempts":3,"renewalRefusedMessage":"SAS renewal can not be started"},
   "categories": {
     "AppProtection": {
       "count": 8,

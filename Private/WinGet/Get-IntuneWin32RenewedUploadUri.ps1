@@ -3,9 +3,10 @@ function Get-IntuneWin32RenewedUploadUri {
     .SYNOPSIS
         Renews the Azure Storage upload URI for a Win32 content file.
     .DESCRIPTION
-        Posts renewUpload and waits for azureStorageUriRenewalSuccess. When Intune reports
-        azureStorageUriRenewalFailed, or returns the rejected URI again, the renewal is tried again
-        with the backoff from Get-IntuneWin32UploadPolicy.
+        Posts renewUpload once and waits for azureStorageUriRenewalSuccess. When Intune refuses the
+        renewal (HTTP 400 with the policy's renewalRefusedMessage), reports a terminal state, or
+        returns the rejected URI again, it throws IntuneWin32UploadRenewalFailed with the reason in
+        TargetObject, so the caller can upload to a fresh content version.
     .PARAMETER AppId
         Target Intune app identifier.
     .PARAMETER ContentVersionId
@@ -45,56 +46,39 @@ function Get-IntuneWin32RenewedUploadUri {
 
     $policy = Get-IntuneWin32UploadPolicy
     $fileUri = "$ContentFileUri/$ContentFileId"
-    $settlePollMs = 2000
-    $lastState = ''
-
-    for ($attempt = 1; $attempt -le $policy.renewalAttempts; $attempt++) {
-        if ($attempt -gt 1) {
-            Start-Sleep -Milliseconds $policy.renewalBackoffMs[$attempt - 2]
-        }
-
-        $snapshot = Invoke-HydrationGraphRequest -Method GET -Uri $fileUri
-        Write-Debug "Renewing Azure Storage upload URI for content file '$ContentFileId' (attempt $attempt of $($policy.renewalAttempts))."
-        Invoke-HydrationGraphRequest -Method POST -Uri "$fileUri/renewUpload" -Body @{} | Out-Null
-
-        # A file read right after renewUpload can still show the previous attempt's failure.
-        $stateChanged = $false
-        for ($settledMs = 0; $settledMs -lt $policy.renewalSettleMs; $settledMs += $settlePollMs) {
-            $current = Invoke-HydrationGraphRequest -Method GET -Uri $fileUri
-            if ($current.uploadState -cne $snapshot.uploadState -or $current.azureStorageUri -cne $snapshot.azureStorageUri) {
-                $stateChanged = $true
-                break
-            }
-            Start-Sleep -Milliseconds $settlePollMs
-        }
-
-        try {
-            $renewedFileInfo = Wait-IntuneWin32ContentState -AppId $AppId -ContentVersionId $ContentVersionId -FileId $ContentFileId -DesiredState 'azureStorageUriRenewalSuccess' -PollIntervalSeconds 2 -TimeoutSeconds $TimeoutSeconds
-        } catch {
-            if ($_.FullyQualifiedErrorId -notlike 'IntuneWin32ContentTerminalState*' -or $_.TargetObject -cne $policy.retryableRenewalState) {
-                throw
-            }
-
-            $lastState = $_.TargetObject
-            Write-HydrationLog -Message "  Win32 upload renewal: attempt=$attempt/$($policy.renewalAttempts) state=$lastState stateChanged=$stateChanged" -Level Warning
-            continue
-        }
-
-        if ($renewedFileInfo.azureStorageUri -ceq $RejectedUploadUri) {
-            $lastState = $renewedFileInfo.uploadState
-            Write-HydrationLog -Message "  Win32 upload renewal: attempt=$attempt/$($policy.renewalAttempts) state=$lastState stateChanged=$stateChanged reason=unchangedUri" -Level Warning
-            continue
-        }
-
-        return $renewedFileInfo.azureStorageUri
+    $newRenewalFailed = {
+        param([string]$Reason, [string]$Message)
+        [System.Management.Automation.ErrorRecord]::new(
+            [System.InvalidOperationException]::new($Message),
+            'IntuneWin32UploadRenewalFailed',
+            [System.Management.Automation.ErrorCategory]::InvalidResult,
+            $Reason
+        )
     }
 
-    $message = "Last upload state '$lastState' after $($policy.renewalAttempts) of $($policy.renewalAttempts) renewal attempts"
-    $errorRecord = [System.Management.Automation.ErrorRecord]::new(
-        [System.InvalidOperationException]::new($message),
-        'IntuneWin32UploadRenewalExhausted',
-        [System.Management.Automation.ErrorCategory]::InvalidResult,
-        $lastState
-    )
-    $PSCmdlet.ThrowTerminatingError($errorRecord)
+    Write-Debug "Renewing Azure Storage upload URI for content file '$ContentFileId'."
+    try {
+        Invoke-HydrationGraphRequest -Method POST -Uri "$fileUri/renewUpload" -Body @{} | Out-Null
+    } catch {
+        $detail = Get-GraphErrorDetail -ErrorRecord $_
+        if ($detail.HttpStatus -ne 400 -or "$($_.ErrorDetails.Message) $($_.Exception.Message) $($detail.Message)" -notlike "*$($policy.renewalRefusedMessage)*") {
+            throw
+        }
+        $PSCmdlet.ThrowTerminatingError((& $newRenewalFailed 'renewalRefused' "Intune refused renewUpload for content file '$ContentFileId': $($detail.Message)"))
+    }
+
+    try {
+        $renewedFileInfo = Wait-IntuneWin32ContentState -AppId $AppId -ContentVersionId $ContentVersionId -FileId $ContentFileId -DesiredState 'azureStorageUriRenewalSuccess' -PollIntervalSeconds 2 -TimeoutSeconds $TimeoutSeconds
+    } catch {
+        if ($_.FullyQualifiedErrorId -notlike 'IntuneWin32ContentTerminalState*') {
+            throw
+        }
+        $PSCmdlet.ThrowTerminatingError((& $newRenewalFailed $_.TargetObject $_.Exception.Message))
+    }
+
+    if ($renewedFileInfo.azureStorageUri -ceq $RejectedUploadUri) {
+        $PSCmdlet.ThrowTerminatingError((& $newRenewalFailed 'unchangedUri' "Intune renewed content file '$ContentFileId' with the rejected upload URI."))
+    }
+
+    return $renewedFileInfo.azureStorageUri
 }

@@ -38,7 +38,7 @@ function Send-IntuneWinAzureStorageChunkedUpload {
     $chunkIds = [string[]]@(for ($i = 0; $i -lt $chunkCount; $i++) {
             [Convert]::ToBase64String([System.Text.Encoding]::ASCII.GetBytes($i.ToString('0000')))
         })
-    $state = @{ UploadUri = $UploadUri; RenewalCyclesUsed = 0 }
+    $state = @{ UploadUri = $UploadUri; Renewed = $false }
     Write-Debug "Starting Azure Storage chunked upload for '$FilePath' ($fileSize bytes) to '$(Get-UploadUriForLogging -Uri $UploadUri)' using ChunkSizeBytes=$ChunkSizeBytes across $chunkCount chunk(s)."
 
     # The web cmdlet error holds the signed URL in TargetObject, so failures are rethrown without it.
@@ -86,28 +86,37 @@ function Send-IntuneWinAzureStorageChunkedUpload {
                         continue
                     }
 
-                    $rejection = "Azure Storage rejected the upload URL ($("$($failure.StatusCode) $($failure.AzureErrorCode)".Trim()))"
-                    $retryCounts = "same-URL retries $sameUrlRetriesUsed of $($policy.sameUrlAuthRetries)"
-                    if (-not $RenewUploadUri -or $state.RenewalCyclesUsed -ge $policy.renewalCyclesPerFile) {
-                        throw (& $newUploadError "Win32 content upload failed: $rejection during $Operation after $($state.RenewalCyclesUsed) of $($policy.renewalCyclesPerFile) renewal cycles ($retryCounts)." $failure.StatusCode)
+                    $rejectionCode = "$($failure.StatusCode) $($failure.AzureErrorCode)".Trim()
+                    $rejection = "Azure Storage rejected the upload URL ($rejectionCode)"
+                    if (-not $RenewUploadUri) {
+                        throw (& $newUploadError "Win32 content upload failed: $rejection during $Operation (same-URL retries $sameUrlRetriesUsed of $($policy.sameUrlAuthRetries))." $failure.StatusCode)
                     }
 
-                    $state.RenewalCyclesUsed++
+                    # The content file gets one renewUpload. Any other outcome fails this content attempt.
+                    $newAttemptFailed = {
+                        param([string]$Reason)
+                        $record = & $newUploadError "$rejection during $Operation. Renewal outcome '$Reason'." $failure.StatusCode 'IntuneWin32ContentAttemptFailed' $Reason
+                        $record.Exception.Data['Rejection'] = $rejectionCode
+                        return $record
+                    }
+                    if ($state.Renewed) {
+                        throw (& $newAttemptFailed 'renewedUrlRejected')
+                    }
+
+                    $state.Renewed = $true
                     $rejectedUploadUri = $state.UploadUri
                     try {
                         $state.UploadUri = & $RenewUploadUri $rejectedUploadUri
                     } catch {
-                        if ($_.FullyQualifiedErrorId -notlike 'IntuneWin32UploadRenewalExhausted*') {
+                        if ($_.FullyQualifiedErrorId -notlike 'IntuneWin32UploadRenewalFailed*') {
                             throw
                         }
-
-                        $message = "Win32 content upload failed: $rejection and Intune did not renew it. $($_.Exception.Message) ($retryCounts, renewal cycle $($state.RenewalCyclesUsed) of $($policy.renewalCyclesPerFile))."
-                        throw (& $newUploadError $message $failure.StatusCode 'IntuneWin32UploadRenewalExhausted' $_.TargetObject)
+                        throw (& $newAttemptFailed $_.TargetObject)
                     }
 
                     $sameUrlRetriesUsed = 0
                     $sameBlob = ([uri]$rejectedUploadUri).GetLeftPart([System.UriPartial]::Path) -ceq ([uri]$state.UploadUri).GetLeftPart([System.UriPartial]::Path)
-                    Write-Debug "Renewed Azure Storage upload URI during $Operation (renewal cycle $($state.RenewalCyclesUsed) of $($policy.renewalCyclesPerFile), SameBlob=$sameBlob)."
+                    Write-Debug "Renewed Azure Storage upload URI during $Operation (SameBlob=$sameBlob)."
                     if (-not $sameBlob) {
                         return 'Restart'
                     }

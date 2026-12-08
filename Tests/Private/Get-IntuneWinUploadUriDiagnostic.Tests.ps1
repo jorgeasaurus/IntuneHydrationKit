@@ -9,7 +9,7 @@ Describe 'Get-IntuneWinUploadUriDiagnostic' {
     It 'Should return the host and the allowlisted SAS fields' {
         $result = Get-IntuneWinUploadUriDiagnostic -Uri $script:FakeUri -Now ([datetimeoffset]'2026-12-08T17:42:00Z')
 
-        @($result.Keys) | Should -Be @('host', 'sv', 'st', 'se', 'sp', 'sasExpiresInSeconds')
+        @($result.Keys) | Should -Be @('host', 'sv', 'st', 'se', 'sp', 'sasExpiresInSeconds', 'sasParams')
         $result.host | Should -Be 'fakeacct01.blob.core.windows.net'
         $result.sv | Should -Be '2023-11-03'
         $result.st | Should -Be '2026-12-08T17:40:00Z'
@@ -17,6 +17,20 @@ Describe 'Get-IntuneWinUploadUriDiagnostic' {
         $result.sp | Should -Be 'rw'
         $result.sasExpiresInSeconds | Should -Be 3480
         ($result.Values -join ' ') | Should -Not -Match 'SECRETSIG|fakecontainer|sig='
+    }
+
+    It 'Should list the SAS parameter names sorted and without values' {
+        $result = Get-IntuneWinUploadUriDiagnostic -Uri 'https://fakeacct01.blob.core.windows.net/fakecontainer/fake.bin?sv=2026-06-06&si=fakepolicy&sr=b&sig=FAKESIG'
+
+        $result.sasParams | Should -BeExactly 'si,sig,sr,sv'
+        ($result.Values -join ' ') | Should -Not -Match 'FAKESIG|fakepolicy'
+    }
+
+    It 'Should drop a valueless token and names that are not short lowercase words' {
+        $result = Get-IntuneWinUploadUriDiagnostic -Uri 'https://fakeacct01.blob.core.windows.net/c/b?sv=1&LEAKEDTOKEN&sig=FAKESIG&Upper=1&sig=again&averyveryverylongname=1'
+
+        $result.sasParams | Should -BeExactly 'sig,sv'
+        ($result.Values -join ' ') | Should -Not -Match 'LEAKEDTOKEN|FAKESIG|Upper|averyveryverylongname'
     }
 
     It 'Should give a negative sasExpiresInSeconds for an expired SAS' {
