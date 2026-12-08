@@ -75,9 +75,10 @@ function Import-IntuneNotificationTemplate {
                     Write-HydrationLog -Message "  Deleted: $templateName" -Level Info
                     $results += New-HydrationResult -Name $templateName -Type 'NotificationTemplate' -Action 'Deleted' -Status 'Success'
                 } catch {
-                    $errMessage = Get-GraphErrorMessage -ErrorRecord $_
+                    $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+                    $errMessage = $errorDetail.Message
                     Write-HydrationLog -Message "  Failed: $templateName - $errMessage" -Level Warning
-                    $results += New-HydrationResult -Name $templateName -Type 'NotificationTemplate' -Action 'Failed' -Status "Delete failed: $errMessage"
+                    $results += New-HydrationResult -Name $templateName -Type 'NotificationTemplate' -Action 'Failed' -Status "Delete failed: $errMessage" -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
                 }
             } else {
                 Write-HydrationLog -Message "  WouldDelete: $templateName" -Level Info
@@ -169,10 +170,13 @@ function Import-IntuneNotificationTemplate {
                         Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/notificationMessageTemplates/$($newTemplate.id)/localizedNotificationMessages" -Body $locBody -ContentType "application/json" -ErrorAction Stop
                     } catch {
                         $locale = if ($loc.locale) { $loc.locale } else { 'unknown-locale' }
-                        $errorMessage = Get-GraphErrorMessage -ErrorRecord $_
+                        $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+                        $errorMessage = $errorDetail.Message
                         $localizedMessageFailures.Add(@{
-                                Locale = $locale
-                                Error  = $errorMessage
+                                Locale     = $locale
+                                Error      = $errorMessage
+                                HttpStatus = $errorDetail.HttpStatus
+                                ErrorCode  = $errorDetail.ErrorCode
                             })
                         Write-HydrationLog -Message "  Failed to add localized message ($locale): $errorMessage" -Level Warning
                     }
@@ -186,16 +190,17 @@ function Import-IntuneNotificationTemplate {
                 }
                 $results += New-HydrationResult -Name $displayName -Path $templateFile.FullName -Type 'NotificationTemplate' -Action 'Created' -Status $status
                 foreach ($failure in $localizedMessageFailures) {
-                    $results += New-HydrationResult -Name "$displayName [$($failure.Locale)]" -Path $templateFile.FullName -Type 'NotificationTemplateLocalizedMessage' -Action 'Failed' -Status "Localized message create failed: $($failure.Error)"
+                    $results += New-HydrationResult -Name "$displayName [$($failure.Locale)]" -Path $templateFile.FullName -Type 'NotificationTemplateLocalizedMessage' -Action 'Failed' -Status "Localized message create failed: $($failure.Error)" -HttpStatus $failure.HttpStatus -ErrorCode $failure.ErrorCode
                 }
             } else {
                 Write-HydrationLog -Message "  WouldCreate: $displayName" -Level Info
                 $results += New-HydrationResult -Name $displayName -Path $templateFile.FullName -Type 'NotificationTemplate' -Action 'WouldCreate' -Status 'DryRun'
             }
         } catch {
-            $errMessage = Get-GraphErrorMessage -ErrorRecord $_
+            $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+            $errMessage = $errorDetail.Message
             Write-HydrationLog -Message "  Failed: $($templateFile.Name) - $errMessage" -Level Warning
-            $results += New-HydrationResult -Name $templateFile.Name -Path $templateFile.FullName -Type 'NotificationTemplate' -Action 'Failed' -Status $errMessage
+            $results += New-HydrationResult -Name $templateFile.Name -Path $templateFile.FullName -Type 'NotificationTemplate' -Action 'Failed' -Status $errMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
         }
     }
 

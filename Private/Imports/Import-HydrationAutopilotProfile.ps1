@@ -12,6 +12,8 @@ function Import-HydrationAutopilotProfile {
         Prefixed profile display name.
     .PARAMETER TemplateBaseName
         Legacy unprefixed template name.
+    .PARAMETER TemplateFile
+        Full path of the template file, recorded on each result as TemplatePath.
     .PARAMETER DeviceNameTemplate
         Optional device naming template override.
     .OUTPUTS
@@ -27,6 +29,9 @@ function Import-HydrationAutopilotProfile {
 
         [Parameter()]
         [string]$TemplateBaseName,
+
+        [Parameter()]
+        [string]$TemplateFile,
 
         [Parameter()]
         [string]$DeviceNameTemplate
@@ -55,12 +60,12 @@ function Import-HydrationAutopilotProfile {
 
         if ($existingProfileId) {
             Write-HydrationLog -Message "  Skipped: $ProfileName" -Level Info
-            return New-HydrationResult -Name $ProfileName -Type 'AutopilotDeploymentProfile' -Id $existingProfileId -Action 'Skipped' -Status 'Already exists'
+            return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDeploymentProfile' -Id $existingProfileId -Action 'Skipped' -Status 'Already exists'
         }
 
         if (-not $PSCmdlet.ShouldProcess($ProfileName, "Create Autopilot deployment profile")) {
             Write-HydrationLog -Message "  WouldCreate: $ProfileName" -Level Info
-            return New-HydrationResult -Name $ProfileName -Type 'AutopilotDeploymentProfile' -Action 'WouldCreate' -Status 'DryRun'
+            return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDeploymentProfile' -Action 'WouldCreate' -Status 'DryRun'
         }
 
         # Autopilot deployment profiles reject the ' - ' separator in descriptions;
@@ -130,10 +135,11 @@ function Import-HydrationAutopilotProfile {
         if ($firstError) { throw $firstError }
 
         Write-HydrationLog -Message "  Created: $ProfileName" -Level Info
-        return New-HydrationResult -Name $ProfileName -Type 'AutopilotDeploymentProfile' -Id $newProfile.id -Action 'Created' -Status 'Success'
+        return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDeploymentProfile' -Id $newProfile.id -Action 'Created' -Status 'Success'
     } catch {
-        $errMessage = Get-GraphErrorMessage -ErrorRecord $_
+        $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+        $errMessage = $errorDetail.Message
         Write-HydrationLog -Message "  Failed: $ProfileName - $errMessage" -Level Warning
-        return New-HydrationResult -Name $ProfileName -Type 'AutopilotDeploymentProfile' -Action 'Failed' -Status $errMessage
+        return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDeploymentProfile' -Action 'Failed' -Status $errMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
     }
 }

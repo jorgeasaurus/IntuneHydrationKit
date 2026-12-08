@@ -176,11 +176,12 @@ function Import-IntuneDeviceFilter {
 
                 if ($existingEntry) {
                     Write-HydrationLog -Message "  Skipped: $existingName" -Level Info
-                    $results += New-HydrationResult -Name $existingName -Id $existingEntry.Id -Platform $filter.platform -Type 'DeviceFilter' -Action 'Skipped' -Status 'Already exists'
+                    $results += New-HydrationResult -Name $existingName -TemplatePath $templateFile.FullName -Id $existingEntry.Id -Platform $filter.platform -Type 'DeviceFilter' -Action 'Skipped' -Status 'Already exists'
                     continue
                 }
 
                 # Add to list of filters to create
+                $filter | Add-Member -NotePropertyName 'TemplatePath' -NotePropertyValue $templateFile.FullName -Force
                 $filtersToCreate += $filter
             }
         } catch {
@@ -196,7 +197,7 @@ function Import-IntuneDeviceFilter {
             foreach ($filter in $filtersToCreate) {
                 $prefixedName = if ($filter.displayName.StartsWith($script:ImportPrefix)) { $filter.displayName } else { "$($script:ImportPrefix)$($filter.displayName)" }
                 Write-HydrationLog -Message "  WouldCreate: $prefixedName" -Level Info
-                $results += New-HydrationResult -Name $prefixedName -Platform $filter.platform -Type 'DeviceFilter' -Action 'WouldCreate' -Status 'DryRun'
+                $results += New-HydrationResult -Name $prefixedName -TemplatePath $filter.TemplatePath -Platform $filter.platform -Type 'DeviceFilter' -Action 'WouldCreate' -Status 'DryRun'
             }
         }
         return $results
@@ -215,9 +216,10 @@ function Import-IntuneDeviceFilter {
                 roleScopeTags = @("0")
             }
             $batchItems += @{
-                Name     = $prefixedName
-                Platform = $filter.platform
-                BodyJson = ($filterBody | ConvertTo-Json -Depth 10 -Compress)
+                Name         = $prefixedName
+                Platform     = $filter.platform
+                TemplatePath = $filter.TemplatePath
+                BodyJson     = ($filterBody | ConvertTo-Json -Depth 10 -Compress)
             }
         }
         $results += Invoke-GraphBatchOperation -Items $batchItems -Operation 'POST' -BaseUrl '/deviceManagement/assignmentFilters' -ResultType 'DeviceFilter'

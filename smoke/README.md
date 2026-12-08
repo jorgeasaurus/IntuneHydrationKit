@@ -8,15 +8,16 @@ The weekly smoke test runs the module and the web app (`jorgeasaurus/IntuneHydra
 | `expected-outcomes.json` | Outcomes on the dev tenant that are known and are not a success, and differences between the tools that are known |
 | `expected-outcomes.schema.json` | JSON Schema of `expected-outcomes.json` |
 
-The scripts that read these files are in `scripts/smoke/`. Neither script calls Graph.
+The scripts that write and read these files are in `scripts/smoke/`. None of them calls Graph.
 
 | Script | What it does |
 |---|---|
 | `SmokeCommon.psm1` | Naming rule, join key, sub code parser, JSON read and write |
+| `ConvertTo-SmokeResult.ps1` | Turns the module's `Hydration-Summary.json` into a `smoke-results.v1` file, or an aborted one when the report is missing. Its help lists how each `Action` and `Skipped` status becomes an outcome |
 | `Get-SmokeClassification.ps1` | Gives every result item a verdict and writes `classification.json` |
 | `Compare-SmokeResult.ps1` | Compares the module and web app results of one slice and phase and writes `parity.json` |
 
-Both scripts throw when an input cannot be read. Findings never make them fail. The caller reads `findings` from the output.
+The scripts throw when an input cannot be read. Findings never make the classifier or the compare fail. The caller reads `findings` from the output.
 
 ## Naming rule
 

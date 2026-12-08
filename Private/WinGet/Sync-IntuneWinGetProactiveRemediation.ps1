@@ -65,9 +65,10 @@ function Sync-IntuneWinGetProactiveRemediation {
                 Write-HydrationLog -Message "  Deleted: $($Definition.DisplayName)" -Level Info
                 $results.Add((New-HydrationResult -Name $Definition.DisplayName -Id $existingRemediation.id -Type 'WinGetRemediation' -Action 'Deleted' -Status 'Removed'))
             } catch {
-                $errorMessage = Get-GraphErrorMessage -ErrorRecord $_
+                $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+                $errorMessage = $errorDetail.Message
                 Write-HydrationLog -Message "  Failed: $($Definition.DisplayName) - $errorMessage" -Level Warning
-                $results.Add((New-HydrationResult -Name $Definition.DisplayName -Id $existingRemediation.id -Type 'WinGetRemediation' -Action 'Failed' -Status $errorMessage))
+                $results.Add((New-HydrationResult -Name $Definition.DisplayName -Id $existingRemediation.id -Type 'WinGetRemediation' -Action 'Failed' -Status $errorMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode))
             }
         }
 

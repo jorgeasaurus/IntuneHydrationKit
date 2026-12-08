@@ -10,7 +10,8 @@ function Invoke-GraphBatchOperation {
         For DELETE operations: must include 'Id' key (or 'Url' for the full batch URL path).
         For POST operations: must include 'BodyJson' key with JSON string payload.
         Optional keys: 'Url' (overrides BaseUrl for per-item endpoints), 'Type' (overrides ResultType),
-        'Path' (source file path), 'State' (e.g., CA policy state).
+        'Path' (source file path), 'TemplatePath' (template file, see New-HydrationResult), 'State' (e.g., CA policy state).
+        A result from a sub-response that is not 2xx carries its HttpStatus and the top-level body.error.code as ErrorCode.
     .PARAMETER Operation
         The HTTP operation: 'POST' for creation or 'DELETE' for removal.
     .PARAMETER BaseUrl
@@ -106,6 +107,7 @@ function Invoke-GraphBatchOperation {
         }
 
         if ($Item.Path) { $resultParams.Path = $Item.Path }
+        if ($Item.TemplatePath) { $resultParams.TemplatePath = $Item.TemplatePath }
         if ($Item.State) { $resultParams.State = $Item.State }
         if ($Item.Platform) { $resultParams.Platform = $Item.Platform }
 
@@ -320,6 +322,10 @@ function Invoke-GraphBatchOperation {
                 Write-Verbose "Batch response for '$($item.Name)': status=$($resp.status)"
 
                 $resultParams = New-ItemResultParams -Item $item
+                if ($resp.status -ge 300) {
+                    $resultParams.HttpStatus = $resp.status
+                    $resultParams.ErrorCode = $resp.body.error.code
+                }
 
                 if ($Operation -eq 'DELETE') {
                     if ($resp.status -in @(200, 202, 204)) {

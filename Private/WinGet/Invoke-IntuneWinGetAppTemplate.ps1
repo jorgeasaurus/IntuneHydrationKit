@@ -109,7 +109,8 @@ function Invoke-IntuneWinGetAppTemplate {
         return New-HydrationResult -Name $DisplayName -Id $createdAppId -Path $Template.TemplatePath -Type 'WinGetWin32App' -Action 'Created' -Status ([string]$packageMetadata.PackageVersion)
     } catch {
         Write-Debug "WinGet import failed for '$DisplayName' during step '$currentStep'. Error='$($_.Exception.Message)'."
-        $errorMessage = Get-GraphErrorMessage -ErrorRecord $_
+        $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+        $errorMessage = $errorDetail.Message
         if ($createdAppId) {
             try {
                 Invoke-HydrationGraphRequest -Method DELETE -Uri "beta/deviceAppManagement/mobileApps/$createdAppId" | Out-Null
@@ -122,7 +123,7 @@ function Invoke-IntuneWinGetAppTemplate {
         }
 
         Write-HydrationLog -Message "  Failed: $DisplayName - $errorMessage" -Level Warning
-        return New-HydrationResult -Name $DisplayName -Path $Template.TemplatePath -Type 'WinGetWin32App' -Action 'Failed' -Status $errorMessage
+        return New-HydrationResult -Name $DisplayName -Path $Template.TemplatePath -Type 'WinGetWin32App' -Action 'Failed' -Status $errorMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
     } finally {
         if (Test-Path -Path $stagingRoot) {
             Write-Debug "Removing WinGet staging directory '$stagingRoot' for template '$($Template.templateId)'."

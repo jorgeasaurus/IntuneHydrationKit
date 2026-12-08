@@ -10,6 +10,8 @@ function Import-HydrationEnrollmentStatusPage {
         Prefixed profile display name.
     .PARAMETER TemplateBaseName
         Legacy unprefixed template name.
+    .PARAMETER TemplateFile
+        Full path of the template file, recorded on each result as TemplatePath.
     .OUTPUTS
         Hydration result objects.
     #>
@@ -22,7 +24,10 @@ function Import-HydrationEnrollmentStatusPage {
         [string]$ProfileName,
 
         [Parameter()]
-        [string]$TemplateBaseName
+        [string]$TemplateBaseName,
+
+        [Parameter()]
+        [string]$TemplateFile
     )
 
     try {
@@ -49,12 +54,12 @@ function Import-HydrationEnrollmentStatusPage {
 
         if ($espId) {
             Write-HydrationLog -Message "  Skipped: $ProfileName" -Level Info
-            return New-HydrationResult -Name $ProfileName -Type 'EnrollmentStatusPage' -Id $espId -Action 'Skipped' -Status 'Already exists'
+            return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'EnrollmentStatusPage' -Id $espId -Action 'Skipped' -Status 'Already exists'
         }
 
         if (-not $PSCmdlet.ShouldProcess($ProfileName, "Create Enrollment Status Page profile")) {
             Write-HydrationLog -Message "  WouldCreate: $ProfileName" -Level Info
-            return New-HydrationResult -Name $ProfileName -Type 'EnrollmentStatusPage' -Action 'WouldCreate' -Status 'DryRun'
+            return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'EnrollmentStatusPage' -Action 'WouldCreate' -Status 'DryRun'
         }
 
         $espDescriptionText = New-HydrationDescription -ExistingText $Template.description
@@ -76,10 +81,11 @@ function Import-HydrationEnrollmentStatusPage {
         $newESP = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/deviceEnrollmentConfigurations" -Body $espBody -ErrorAction Stop
 
         Write-HydrationLog -Message "  Created: $ProfileName" -Level Info
-        return New-HydrationResult -Name $ProfileName -Type 'EnrollmentStatusPage' -Id $newESP.id -Action 'Created' -Status 'Success'
+        return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'EnrollmentStatusPage' -Id $newESP.id -Action 'Created' -Status 'Success'
     } catch {
-        $errMessage = Get-GraphErrorMessage -ErrorRecord $_
+        $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+        $errMessage = $errorDetail.Message
         Write-HydrationLog -Message "  Failed: $ProfileName - $errMessage" -Level Warning
-        return New-HydrationResult -Name $ProfileName -Type 'EnrollmentStatusPage' -Action 'Failed' -Status $errMessage
+        return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'EnrollmentStatusPage' -Action 'Failed' -Status $errMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
     }
 }
