@@ -200,6 +200,8 @@ Describe 'Send-IntuneWinAzureStorageChunkedUpload' {
         }
 
         $thrown.FullyQualifiedErrorId | Should -BeLike 'IntuneWin32UploadRenewalExhausted*'
+        $thrown.TargetObject | Should -BeExactly 'azureStorageUriRenewalFailed'
+        [int]$thrown.Exception.Response.StatusCode | Should -Be 403
         $thrown.Exception.Message | Should -BeExactly "Win32 content upload failed: Azure Storage rejected the upload URL (403 AuthenticationFailed) and Intune did not renew it. Last upload state 'azureStorageUriRenewalFailed' after 3 of 3 renewal attempts (same-URL retries 1 of 1, renewal cycle 1 of 2)."
     }
 
@@ -220,6 +222,8 @@ Describe 'Send-IntuneWinAzureStorageChunkedUpload' {
 
         $thrown | Should -Not -BeNullOrEmpty
         $thrown.Exception.Message | Should -Match '2 of 2 renewal cycles'
+        [int]$thrown.Exception.Response.StatusCode | Should -Be 403
+        $thrown.TargetObject | Should -BeNullOrEmpty
         $diagnostics = @($script:logged | Where-Object { $_ -like '*Win32 upload diagnostics:*' })
         $diagnostics.Count | Should -Be 6
         $diagnostics[0] | Should -Match 'operation=block upload status=403 azureErrorCode=AuthenticationFailed azureAuthDetail=signatureMismatch phase=initial host=fakeacct01\.blob\.core\.windows\.net sv=2023-11-03 st=2026-12-08T17:40:00Z se=2026-12-08T18:40:00Z sp=rw sasExpiresInSeconds=-?\d+$'
@@ -243,7 +247,8 @@ Describe 'Send-IntuneWinAzureStorageChunkedUpload' {
         }
 
         $thrown.Exception.Message | Should -Match 'block upload failed after 3 attempt'
-        [int]$thrown.Exception.StatusCode | Should -Be 500
+        [int]$thrown.Exception.Response.StatusCode | Should -Be 500
+        $thrown.TargetObject | Should -BeNullOrEmpty
         ($thrown | Out-String) | Should -Not -Match 'SECRETSIG|sig='
         Should -Invoke Start-Sleep -Exactly 2 -ParameterFilter { $Seconds -gt 0 }
     }

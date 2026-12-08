@@ -41,6 +41,18 @@ function Send-IntuneWinAzureStorageChunkedUpload {
     $state = @{ UploadUri = $UploadUri; RenewalCyclesUsed = 0 }
     Write-Debug "Starting Azure Storage chunked upload for '$FilePath' ($fileSize bytes) to '$(Get-UploadUriForLogging -Uri $UploadUri)' using ChunkSizeBytes=$ChunkSizeBytes across $chunkCount chunk(s)."
 
+    # The web cmdlet error holds the signed URL in TargetObject, so failures are rethrown without it.
+    $newUploadError = {
+        param([string]$Message, $StatusCode, [string]$ErrorId = 'IntuneWin32ContentUploadFailed', [string]$UploadState)
+
+        $exception = if ($StatusCode) {
+            [Microsoft.PowerShell.Commands.HttpResponseException]::new($Message, [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]$StatusCode))
+        } else {
+            [System.InvalidOperationException]::new($Message)
+        }
+        return [System.Management.Automation.ErrorRecord]::new($exception, $ErrorId, [System.Management.Automation.ErrorCategory]::InvalidResult, $UploadState)
+    }
+
     # Runs one PUT with the upload policy. Returns 'Restart' when the renewed URL is another blob.
     $invokeAzurePut = {
         param([string]$Operation, [scriptblock]$Put)
@@ -77,7 +89,7 @@ function Send-IntuneWinAzureStorageChunkedUpload {
                     $rejection = "Azure Storage rejected the upload URL ($("$($failure.StatusCode) $($failure.AzureErrorCode)".Trim()))"
                     $retryCounts = "same-URL retries $sameUrlRetriesUsed of $($policy.sameUrlAuthRetries)"
                     if (-not $RenewUploadUri -or $state.RenewalCyclesUsed -ge $policy.renewalCyclesPerFile) {
-                        throw "Win32 content upload failed: $rejection during $Operation after $($state.RenewalCyclesUsed) of $($policy.renewalCyclesPerFile) renewal cycles ($retryCounts)."
+                        throw (& $newUploadError "Win32 content upload failed: $rejection during $Operation after $($state.RenewalCyclesUsed) of $($policy.renewalCyclesPerFile) renewal cycles ($retryCounts)." $failure.StatusCode)
                     }
 
                     $state.RenewalCyclesUsed++
@@ -90,12 +102,7 @@ function Send-IntuneWinAzureStorageChunkedUpload {
                         }
 
                         $message = "Win32 content upload failed: $rejection and Intune did not renew it. $($_.Exception.Message) ($retryCounts, renewal cycle $($state.RenewalCyclesUsed) of $($policy.renewalCyclesPerFile))."
-                        throw [System.Management.Automation.ErrorRecord]::new(
-                            [System.InvalidOperationException]::new($message),
-                            'IntuneWin32UploadRenewalExhausted',
-                            [System.Management.Automation.ErrorCategory]::InvalidResult,
-                            $_.TargetObject
-                        )
+                        throw (& $newUploadError $message $failure.StatusCode 'IntuneWin32UploadRenewalExhausted' $_.TargetObject)
                     }
 
                     $sameUrlRetriesUsed = 0
@@ -108,11 +115,7 @@ function Send-IntuneWinAzureStorageChunkedUpload {
                 }
 
                 if ($attempt -ge $MaxRetries) {
-                    $finalMessage = "Azure Storage $Operation failed after $MaxRetries attempt(s): $safeMessage"
-                    if ($failure.StatusCode) {
-                        throw [System.Net.Http.HttpRequestException]::new($finalMessage, $null, [System.Net.HttpStatusCode]$failure.StatusCode)
-                    }
-                    throw $finalMessage
+                    throw (& $newUploadError "Azure Storage $Operation failed after $MaxRetries attempt(s): $safeMessage" $failure.StatusCode)
                 }
 
                 Write-Debug "Azure Storage $Operation retry after failure '$safeMessage' (attempt $attempt of $MaxRetries)."
