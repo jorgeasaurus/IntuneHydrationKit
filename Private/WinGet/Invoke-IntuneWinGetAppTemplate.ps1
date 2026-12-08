@@ -111,6 +111,10 @@ function Invoke-IntuneWinGetAppTemplate {
         Write-Debug "WinGet import failed for '$DisplayName' during step '$currentStep'. Error='$($_.Exception.Message)'."
         $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
         $errorMessage = $errorDetail.Message
+        if ($_.FullyQualifiedErrorId -like 'IntuneWin32ContentAttemptsExhausted*') {
+            # Get-GraphErrorDetail cuts a message without a Graph body to 100 characters, which drops the attempt list.
+            $errorMessage = $_.Exception.Message
+        }
         if ($createdAppId) {
             try {
                 Invoke-HydrationGraphRequest -Method DELETE -Uri "beta/deviceAppManagement/mobileApps/$createdAppId" | Out-Null
