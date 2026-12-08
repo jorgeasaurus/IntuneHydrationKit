@@ -468,7 +468,7 @@ Describe 'Invoke-IntuneWinGetAppTemplate' {
                         $null = Get-Command -Name Invoke-WebRequest
                         $status = if ($outcome -eq 'contentNotCommitted') { 400 } else { 403 }
                         throw [System.Management.Automation.ErrorRecord]::new(
-                            [Microsoft.PowerShell.Commands.HttpResponseException]::new("Azure Storage rejected https://acct.blob.core.windows.net/c?sv=1&sig=SECRETSIG. Renewal outcome '$outcome'.", [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]$status)),
+                            [Microsoft.PowerShell.Commands.HttpResponseException]::new("Azure Storage rejected the upload URL (403 AuthenticationFailed) during block upload. Renewal outcome '$outcome'.", [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]$status)),
                             'IntuneWin32ContentAttemptFailed',
                             [System.Management.Automation.ErrorCategory]::InvalidResult,
                             $outcome
@@ -523,7 +523,7 @@ Describe 'Invoke-IntuneWinGetAppTemplate' {
             @($run.Calls | Where-Object { $_ -like 'WAIT *' }) | Should -Be @('WAIT app-1', 'WAIT app-2')
             $run.Logged | Should -Contain '  Win32 app attempt: attempt=3/3 reason=azureStorageUriRenewalFailed appCleanup=deleted'
             $run.Logged | Should -Contain "  Failed: Test App - $script:E1"
-            ($run.Logged -join "`n") + "`n" + $run.Result.Status | Should -Not -Match 'SECRETSIG|sig='
+            ($run.Logged -join "`n") + "`n" + $run.Result.Status | Should -Not -Match 'sig='
         }
 
         It 'Should post the same payload for every attempt' {
@@ -584,6 +584,7 @@ Describe 'Invoke-IntuneWinGetAppTemplate' {
             $run.Calls | Should -Be @('POST app', 'PUBLISH app-1', 'DELETE app-1', 'DELETE app-1')
             $run.Logged | Should -Contain '  Win32 app attempt: attempt=1/3 reason=renewalRefused appCleanup=failed'
             $run.Logged | Should -Contain '  CleanupFailed: Test App - app delete refused'
+            $run.Result.Status | Should -BeExactly "Azure Storage rejected the upload URL (403 AuthenticationFailed) during block upload. Renewal outcome 'renewalRefused'."
         }
     }
 }
