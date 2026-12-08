@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Smoke test contract**: `smoke/` holds the expected outcomes for the weekly dev-tenant smoke test, a JSON schema for the normalized `smoke-results.v1` files, and a README. `scripts/smoke/Get-SmokeClassification.ps1` gives each result a verdict (expected, regression, collision, throttled, aborted, fixed), and `scripts/smoke/Compare-SmokeResult.ps1` compares module and web app results per template. Neither script calls Graph, and neither ships in the module.
 - **Template catalog manifest**: `Templates/catalog.manifest.json` lists the module version, import keys, Graph scopes, and a content hash for every bundled template, so the web app can verify its copy. After changing `Templates/` or the module version, run `scripts/Update-TemplateCatalogManifest.ps1`; the `Build` task and the tests fail when the manifest is stale.
 
 ### Changed

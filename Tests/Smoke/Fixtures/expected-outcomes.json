@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "tenantId": "00000000-0000-0000-0000-000000000000",
+  "assumes": "Test fixture",
+  "notComparable": [
+    { "category": "mobileApps", "reason": "No shared app catalog." }
+  ],
+  "onlyIn": [
+    {
+      "tool": "module",
+      "category": "conditionalAccess",
+      "name": "Secure account recovery with identity verification (Preview)",
+      "templatePath": "ConditionalAccess/Secure account recovery with identity verification (Preview).json",
+      "reason": "The web app excludes this file."
+    }
+  ],
+  "entries": [
+    {
+      "category": "conditionalAccess",
+      "name": "Block all agent users from accessing resources",
+      "templatePath": "ConditionalAccess/Block all agent users from accessing resources.json",
+      "phase": "create",
+      "expect": {
+        "module": { "outcome": "failed", "subCode": "1267" },
+        "webapp": { "outcome": "skipped-gated", "subCode": "1267" }
+      },
+      "reason": "Needs an agent licence.",
+      "issue": "jorgeasaurus/IntuneHydrationKit#48",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "conditionalAccess",
+      "name": "Block all agent identities from accessing resources",
+      "phase": "create",
+      "expect": { "module": { "outcome": "failed", "subCode": "1267" } },
+      "reason": "Needs an agent licence.",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "conditionalAccess",
+      "name": "Require multifactor authentication for risky sign-ins",
+      "phase": "create",
+      "expect": { "module": { "outcome": "skipped-gated", "messagePattern": "premium p2" } },
+      "reason": "Needs Entra ID P2.",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "openIntuneBaseline",
+      "name": "Driver updates",
+      "phase": "create",
+      "expect": { "module": { "outcome": "skipped-gated", "graphCode": "FeatureUnavailable" } },
+      "reason": "Needs a driver update licence.",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "deviceFilters",
+      "name": "Fixed filter",
+      "phase": "create",
+      "expect": { "module": { "outcome": "failed", "subCode": "1001" } },
+      "reason": "A bug that has since been fixed.",
+      "issue": "jorgeasaurus/IntuneHydrationKit#1",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "conditionalAccess",
+      "name": "Web app only gate",
+      "phase": "create",
+      "expect": { "webapp": { "outcome": "skipped-gated" } },
+      "reason": "Only the web app checks this gate.",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "conditionalAccess",
+      "name": "Renamed template",
+      "phase": "create",
+      "expect": { "module": { "outcome": "failed" } },
+      "reason": "The template was renamed; no item matches this entry any more.",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Category that did not run",
+      "phase": "create",
+      "expect": { "module": { "outcome": "failed" } },
+      "reason": "Its category is not in the core slice.",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "dynamicGroups",
+      "name": "Group in use",
+      "phase": "delete",
+      "expect": { "webapp": { "outcome": "skipped-inuse" } },
+      "reason": "An in-use refusal on a smoke object is a finding even with an entry.",
+      "added": "2026-12-07"
+    }
+  ]
+}

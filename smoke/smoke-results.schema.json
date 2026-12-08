@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "smoke-results.v1",
+  "description": "Normalized results of one smoke run, one file per tool, slice and phase. The module converter and the web app runner write it. scripts/smoke/Get-SmokeClassification.ps1 and scripts/smoke/Compare-SmokeResult.ps1 read it.",
+  "type": "object",
+  "required": ["schema", "tool", "toolVersion", "toolSha", "catalogSha", "slice", "phase", "mode", "prefix", "aborted", "abortMessage", "items"],
+  "properties": {
+    "schema": { "const": "smoke-results.v1" },
+    "tool": { "enum": ["module", "webapp"] },
+    "toolVersion": { "type": ["string", "null"], "description": "Version of the tool, for example 1.4.3." },
+    "toolSha": { "type": ["string", "null"], "description": "Commit of the tool under test." },
+    "catalogSha": { "type": ["string", "null"], "description": "Module commit the templates come from. For the module this is toolSha. For the web app it is the content of public/IntuneTemplates/.module-ref." },
+    "slice": { "enum": ["core", "apps", "cis"] },
+    "phase": { "enum": ["create", "delete-plan", "delete"] },
+    "mode": { "enum": ["offline", "dry-run", "live"] },
+    "prefix": { "type": "string", "minLength": 1, "description": "Name prefix of the run, for example '[smoke-ps] '. The smoke tag is this value trimmed." },
+    "aborted": { "type": "boolean", "description": "True when the run stopped before the end. The items are then incomplete." },
+    "abortMessage": { "type": ["string", "null"] },
+    "items": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/item" }
+    }
+  },
+  "$defs": {
+    "item": {
+      "type": "object",
+      "required": ["category", "templatePath", "name", "rawName", "objectType", "outcome", "graphStatus", "graphCode", "subCode", "message", "id"],
+      "properties": {
+        "category": { "type": "string", "minLength": 1, "description": "Module import key, for example conditionalAccess or mobileApps." },
+        "templatePath": { "type": ["string", "null"], "description": "Template file relative to Templates/, with '/' separators. Null when the tool does not know it." },
+        "name": { "type": "string", "minLength": 1, "description": "Object name with the smoke tag removed." },
+        "rawName": { "type": ["string", "null"], "description": "Name as the tool reported it." },
+        "objectType": { "type": ["string", "null"], "description": "The tool's own type text." },
+        "outcome": {
+          "enum": ["created", "updated", "skipped-exists", "skipped-gated", "skipped-inuse", "skipped-other", "failed", "deleted", "would-create", "would-delete"]
+        },
+        "graphStatus": { "type": ["integer", "null"], "description": "HTTP status of the Graph response, when the tool kept it." },
+        "graphCode": { "type": ["string", "null"], "description": "error.code of the Graph response, when the tool kept it." },
+        "subCode": { "type": ["string", "null"], "pattern": "^[0-9]{3,5}$", "description": "Leading numeric code of the Graph message, for example 1267 in '1267: Cannot create...'." },
+        "message": { "type": ["string", "null"], "description": "The tool's message for the item." },
+        "id": { "type": ["string", "null"], "description": "Object id, when one exists." }
+      }
+    }
+  }
+}

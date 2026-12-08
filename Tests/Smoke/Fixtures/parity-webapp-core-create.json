@@ -1,0 +1,27 @@
+{
+  "schema": "smoke-results.v1",
+  "tool": "webapp",
+  "toolVersion": "2.6.106",
+  "toolSha": "2222222222222222222222222222222222222222",
+  "catalogSha": "3333333333333333333333333333333333333333",
+  "slice": "core",
+  "phase": "create",
+  "mode": "live",
+  "prefix": "[smoke-web] ",
+  "aborted": false,
+  "abortMessage": null,
+  "items": [
+    { "category": "conditionalAccess", "templatePath": "ConditionalAccess/Block legacy authentication.json", "name": "Block legacy authentication", "rawName": "[smoke-web] Block legacy authentication", "objectType": "conditionalAccess", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "w-1" },
+    { "category": "conditionalAccess", "templatePath": "ConditionalAccess/Block all agent users from accessing resources.json", "name": "Block all agent users from accessing resources", "rawName": "[smoke-web] Block all agent users from accessing resources", "objectType": "conditionalAccess", "outcome": "skipped-gated", "graphStatus": 400, "graphCode": "BadRequest", "subCode": "1267", "message": "1267: Cannot create or update Conditional Access policies that target agents.", "id": null },
+    { "category": "conditionalAccess", "templatePath": "ConditionalAccess/Require multifactor authentication for all users.json", "name": "Require multifactor authentication for all users", "rawName": "[smoke-web] Require multifactor authentication for all users", "objectType": "conditionalAccess", "outcome": "failed", "graphStatus": 400, "graphCode": "BadRequest", "subCode": null, "message": "Invalid request", "id": null },
+    { "category": "conditionalAccess", "templatePath": "ConditionalAccess/Web app only policy.json", "name": "Web app only policy", "rawName": "[smoke-web] Web app only policy", "objectType": "conditionalAccess", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "w-2" },
+    { "category": "complianceTemplates", "templatePath": "Compliance/Linux.json", "name": "Linux compliance", "rawName": "[smoke-web] Linux compliance", "objectType": "compliance", "outcome": "failed", "graphStatus": 400, "graphCode": "badrequest", "subCode": null, "message": "Bad request", "id": null },
+    { "category": "enrollmentProfiles", "templatePath": "Enrollment/Autopilot.json", "name": "Autopilot profile", "rawName": "[smoke-web] Autopilot profile", "objectType": "enrollment", "outcome": "skipped-other", "graphStatus": null, "graphCode": null, "subCode": null, "message": "Skipped by the user", "id": null },
+    { "category": "cisBaselines", "templatePath": "CISBaselines/B/Baseline - Smartscreen Enhanced Phishing Protection.json", "name": "Baseline - Smartscreen Enhanced Phishing Protection", "rawName": "[smoke-web] Baseline - Smartscreen Enhanced Phishing Protection", "objectType": "cisBaseline", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "w-3" },
+    { "category": "cisBaselines", "templatePath": "CISBaselines/A/Baseline - Smartscreen Enhanced Phishing Protection.json", "name": "Baseline - Smartscreen Enhanced Phishing Protection", "rawName": "[smoke-web] Baseline - Smartscreen Enhanced Phishing Protection", "objectType": "cisBaseline", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "w-4" },
+    { "category": "dynamicGroups", "templatePath": "DynamicGroups/OS.json", "name": "All Windows devices", "rawName": "[smoke-web] All Windows devices", "objectType": "groups", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "w-5" },
+    { "category": "deviceFilters", "templatePath": "Filters/Windows.json", "name": "Windows 11 devices", "rawName": "[smoke-web] Windows 11 devices", "objectType": "filters", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "w-6" },
+    { "category": "mobileApps", "templatePath": "MobileApps/7-Zip.json", "name": "7-Zip", "rawName": "[smoke-web] 7-Zip", "objectType": "win32Apps", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "w-7" },
+    { "category": "mobileApps", "templatePath": "MobileApps/Company Portal.json", "name": "Company Portal", "rawName": "[smoke-web] Company Portal", "objectType": "win32Apps", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "w-8" }
+  ]
+}

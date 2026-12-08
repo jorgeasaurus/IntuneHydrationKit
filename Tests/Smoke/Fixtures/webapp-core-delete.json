@@ -1,0 +1,17 @@
+{
+  "schema": "smoke-results.v1",
+  "tool": "webapp",
+  "toolVersion": "2.6.106",
+  "toolSha": "2222222222222222222222222222222222222222",
+  "catalogSha": "1111111111111111111111111111111111111111",
+  "slice": "core",
+  "phase": "delete",
+  "mode": "live",
+  "prefix": "[smoke-web] ",
+  "aborted": false,
+  "abortMessage": null,
+  "items": [
+    { "category": "conditionalAccess", "templatePath": "ConditionalAccess/Block legacy authentication.json", "name": "Block legacy authentication", "rawName": "[smoke-web] Block legacy authentication", "objectType": "conditionalAccess", "outcome": "deleted", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "id-1" },
+    { "category": "dynamicGroups", "templatePath": "DynamicGroups/OS.json", "name": "Group in use", "rawName": "[smoke-web] Group in use", "objectType": "groups", "outcome": "skipped-inuse", "graphStatus": null, "graphCode": null, "subCode": null, "message": "The group has assignments", "id": "id-4" }
+  ]
+}
