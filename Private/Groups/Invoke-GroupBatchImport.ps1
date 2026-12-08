@@ -403,21 +403,49 @@ function Invoke-GroupBatchImport {
             try {
                 $groupBody = ConvertTo-HydrationGroupBody -GroupDefinition $groupDef -GroupType 'Static'
                 $newGroup = Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop
-
-                # Add service principal as owner if available
-                if ($servicePrincipalId) {
-                    $ownerRef = @{ "@odata.id" = "$graphBaseUri/v1.0/servicePrincipals/$servicePrincipalId" }
-                    Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups/$($newGroup.id)/owners/`$ref" -Body $ownerRef -ErrorAction Stop
-                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $newGroup.id -Action 'Created' -Status 'Created with service principal owner'
-                    Write-Verbose "  Created: $($groupDef.displayName) (with SP owner)"
-                } else {
-                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $newGroup.id -Action 'Created' -Status 'Created (SP owner not available)'
-                    Write-Verbose "  Created: $($groupDef.displayName) (SP owner unavailable)"
-                }
             } catch {
                 $errorMessage = Get-GraphErrorMessage -ErrorRecord $_
                 $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -HttpStatus (Get-GraphStatusCode -ErrorRecord $_) -Action 'Failed' -Status $errorMessage
                 Write-Warning "  Failed: $($groupDef.displayName) - $errorMessage"
+                continue
+            }
+
+            if (-not $servicePrincipalId) {
+                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $newGroup.id -Action 'Created' -Status 'Created (SP owner not available)'
+                Write-Verbose "  Created: $($groupDef.displayName) (SP owner unavailable)"
+                continue
+            }
+
+            # The group exists from here on, so a failed owner add never makes the result Failed.
+            # Graph can answer 404 for a group it created a moment ago. That, 429 and 5xx are retried
+            # after 1, 2 and 4 seconds.
+            $ownerRef = @{ "@odata.id" = "$graphBaseUri/v1.0/servicePrincipals/$servicePrincipalId" }
+            $ownerError = $null
+            foreach ($delaySeconds in 0, 1, 2, 4) {
+                if ($delaySeconds -gt 0) {
+                    Write-Verbose "  Owner add for '$($groupDef.displayName)' failed. Retrying in $delaySeconds second(s)."
+                    Start-Sleep -Seconds $delaySeconds
+                }
+                try {
+                    $null = Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups/$($newGroup.id)/owners/`$ref" -Body $ownerRef -ErrorAction Stop
+                    $ownerError = $null
+                    break
+                } catch {
+                    $ownerError = $_
+                    $ownerStatus = Get-GraphStatusCode -ErrorRecord $_
+                    if ($ownerStatus -ne 404 -and $ownerStatus -ne 429 -and -not ($ownerStatus -ge 500 -and $ownerStatus -lt 600)) {
+                        break
+                    }
+                }
+            }
+
+            if ($ownerError) {
+                $ownerMessage = Get-GraphErrorMessage -ErrorRecord $ownerError
+                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $newGroup.id -Action 'Created' -Status "Created, but the service principal owner was not added: $ownerMessage"
+                Write-HydrationLog -Message "  Created: $($groupDef.displayName), but the service principal owner was not added - $ownerMessage" -Level Warning
+            } else {
+                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $newGroup.id -Action 'Created' -Status 'Created with service principal owner'
+                Write-Verbose "  Created: $($groupDef.displayName) (with SP owner)"
             }
         }
     }

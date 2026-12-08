@@ -95,6 +95,26 @@ function Invoke-GraphBatchOperation {
         return $Status -ge 500 -and $Status -lt 600
     }
 
+    function Get-BatchErrorMessage {
+        # Graph can answer with a generic error.message and put the reason, such as
+        # '1267: Cannot create or update Conditional Access policies that target agents...', in
+        # error.innerError.message. The reason is the Status when it is there.
+        param(
+            [Parameter(Mandatory)]
+            [object]$Response
+        )
+
+        $graphError = $Response.body.error
+        $innerError = if ($graphError.innerError) { $graphError.innerError } else { $graphError.innererror }
+        foreach ($message in @($innerError.message, $graphError.message)) {
+            if ($message -is [string] -and -not [string]::IsNullOrWhiteSpace($message)) {
+                return $message
+            }
+        }
+
+        return "HTTP $($Response.status)"
+    }
+
     function New-ItemResultParams {
         param(
             [Parameter(Mandatory)]
@@ -325,6 +345,7 @@ function Invoke-GraphBatchOperation {
                 if ($resp.status -ge 300) {
                     $resultParams.HttpStatus = $resp.status
                     $resultParams.ErrorCode = $resp.body.error.code
+                    Write-Verbose "Batch error body for '$($item.Name)': $($resp.body | ConvertTo-Json -Depth 5 -Compress)"
                 }
 
                 if ($Operation -eq 'DELETE') {
@@ -340,7 +361,7 @@ function Invoke-GraphBatchOperation {
                         if ($retryAfterSeconds) { $item.RetryAfter = $retryAfterSeconds }
                         $itemsToRetry += $item
                     } else {
-                        $errorMessage = if ($resp.body.error.message) { $resp.body.error.message } else { "HTTP $($resp.status)" }
+                        $errorMessage = Get-BatchErrorMessage -Response $resp
                         Write-HydrationLog -Message "  [!] Failed: $($item.Name) - $errorMessage" -Level Warning
                         $results += New-HydrationResult @resultParams -Action 'Failed' -Status "Delete failed: $errorMessage"
                     }
@@ -359,7 +380,7 @@ function Invoke-GraphBatchOperation {
                         if ($retryAfterSeconds) { $item.RetryAfter = $retryAfterSeconds }
                         $itemsToRetry += $item
                     } else {
-                        $errorMessage = if ($resp.body.error.message) { $resp.body.error.message } else { "HTTP $($resp.status)" }
+                        $errorMessage = Get-BatchErrorMessage -Response $resp
                         if (Test-IsIndeterminateCreateStatus -Status $resp.status) {
                             $statusMessage = "Create indeterminate: $errorMessage; not retried to avoid duplicate creation"
                         } else {

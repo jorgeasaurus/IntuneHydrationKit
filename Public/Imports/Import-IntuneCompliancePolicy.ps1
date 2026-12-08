@@ -126,6 +126,13 @@ function Import-IntuneCompliancePolicy {
             }
         }
 
+        # A custom import prefix (strict mode) also deletes the run's own compliance scripts. Each
+        # policy names its script, so read that before the policies are gone.
+        $linkedScriptIds = @()
+        if ($script:StrictImportPrefix -eq $true) {
+            $linkedScriptIds = @(Get-HydrationCompliancePolicyScriptId -TemplateFiles $templateFiles -Policies $policiesToDelete)
+        }
+
         if ($policiesToDelete.Count -eq 0) {
             Write-Verbose "No compliance policies found to delete"
         } elseif (-not $PSCmdlet.ShouldProcess("$($policiesToDelete.Count) compliance policies", "Delete")) {
@@ -139,10 +146,9 @@ function Import-IntuneCompliancePolicy {
             $results += Invoke-GraphBatchOperation -Items $policiesToDelete -Operation 'DELETE' -ResultType 'CompliancePolicy'
         }
 
-        # A custom import prefix (strict mode) also deletes the run's own compliance scripts, after the
-        # policies that use them. The default prefix never deletes a compliance script.
+        # The scripts go after the policies that use them. The default prefix never deletes a compliance script.
         if ($script:StrictImportPrefix -eq $true) {
-            $results += Remove-HydrationComplianceScript -TemplateFiles $templateFiles -PSCmdlet $PSCmdlet -WhatIfEnabled $WhatIfPreference
+            $results += Remove-HydrationComplianceScript -TemplateFiles $templateFiles -LinkedScriptId $linkedScriptIds -PSCmdlet $PSCmdlet -WhatIfEnabled $WhatIfPreference
         }
 
         return $results

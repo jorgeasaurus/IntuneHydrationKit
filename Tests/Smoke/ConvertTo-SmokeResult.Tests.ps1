@@ -341,10 +341,34 @@ Describe 'ConvertTo-SmokeResult' {
     }
 }
 
-Describe 'A Conditional Access run of the module, converted and classified' {
+Describe 'A Conditional Access run of the module, converted and classified: <Shape>' -ForEach @(
+    @{
+        # The shape of live run 47994498991: a generic error.message, the reason in innerError.message.
+        Shape     = 'the reason in innerError.message'
+        ErrorBody = @{ code = 'BadRequest'; message = 'The server could not process the request because it is malformed or incorrect.'; innerError = @{ message = '1267: Cannot create or update Conditional Access policies that target agents. Contact your administrator.' } }
+        Message   = '1267: Cannot create or update Conditional Access policies that target agents. Contact your administrator.'
+        SubCode   = '1267'
+        Verdict   = 'expected'
+    }
+    @{
+        Shape     = 'the reason in error.message'
+        ErrorBody = @{ code = 'BadRequest'; message = '1267: Cannot create or update Conditional Access policies that target agents. Contact your administrator.' }
+        Message   = '1267: Cannot create or update Conditional Access policies that target agents. Contact your administrator.'
+        SubCode   = '1267'
+        Verdict   = 'expected'
+    }
+    @{
+        # The entries are not loosened: a 400 that does not carry 1267 is still a finding.
+        Shape     = 'a generic 400 with no reason'
+        ErrorBody = @{ code = 'BadRequest'; message = 'The server could not process the request because it is malformed or incorrect.'; innerError = @{ 'request-id' = 'r1' } }
+        Message   = 'The server could not process the request because it is malformed or incorrect.'
+        SubCode   = $null
+        Verdict   = 'regression-changed'
+    }
+) {
     BeforeAll {
         Import-Module (Join-Path $script:RepoRoot 'IntuneHydrationKit.psd1') -Force
-        $script:AgentMessage = '1267: Cannot create or update Conditional Access policies that target agents. Contact your administrator.'
+        $script:AgentError = $ErrorBody
 
         Mock Write-HydrationLog {} -ModuleName IntuneHydrationKit
         Mock Write-Information {} -ModuleName IntuneHydrationKit
@@ -354,7 +378,7 @@ Describe 'A Conditional Access run of the module, converted and classified' {
             }
             $responses = foreach ($request in ($Body | ConvertFrom-Json).requests) {
                 if ($request.body.displayName -like '*agent*') {
-                    @{ id = $request.id; status = 400; body = @{ error = @{ code = 'BadRequest'; message = $script:AgentMessage } } }
+                    @{ id = $request.id; status = 400; body = @{ error = $script:AgentError } }
                 } else {
                     @{ id = $request.id; status = 201; body = @{ id = "ca-$($request.id)" } }
                 }
@@ -392,21 +416,22 @@ Describe 'A Conditional Access run of the module, converted and classified' {
         $item.category | Should -BeExactly 'conditionalAccess'
         $item.templatePath | Should -BeExactly 'ConditionalAccess/Block all agent users from accessing resources.json'
         $item.outcome | Should -BeExactly 'failed'
-        $item.message | Should -BeExactly $script:AgentMessage
+        $item.message | Should -BeExactly $Message
         $item.graphStatus | Should -Be 400
         $item.graphCode | Should -BeExactly 'BadRequest'
-        $item.subCode | Should -BeExactly '1267'
+        $item.subCode | Should -BeExactly $SubCode
     }
 
-    It "Should classify '<Name>' as <Verdict> against smoke/expected-outcomes.json" -ForEach @(
-        @{ Name = 'Block all agent users from accessing resources'; Verdict = 'expected' }
-        @{ Name = 'Block all agent identities from accessing resources'; Verdict = 'expected' }
-        @{ Name = 'Block legacy authentication'; Verdict = 'ok' }
+    It "Should classify '<Name>' against smoke/expected-outcomes.json" -ForEach @(
+        @{ Name = 'Block all agent users from accessing resources'; Agent = $true }
+        @{ Name = 'Block all agent identities from accessing resources'; Agent = $true }
+        @{ Name = 'Block legacy authentication'; Agent = $false }
     ) {
         $records = @($script:Classification['items'] | Where-Object { $_['name'] -eq $Name })
 
         $records | Should -HaveCount 1
-        $records[0]['verdict'] | Should -BeExactly $Verdict
+        $records[0]['verdict'] | Should -BeExactly $(if ($Agent) { $Verdict } else { 'ok' })
+        $records[0]['finding'] | Should -Be ($Agent -and $Verdict -ne 'expected')
     }
 
     It 'Should give every item a template path under ConditionalAccess' {
