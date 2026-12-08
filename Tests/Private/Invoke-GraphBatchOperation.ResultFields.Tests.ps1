@@ -69,6 +69,71 @@ Describe 'Invoke-GraphBatchOperation result fields' {
         }
     }
 
+    Context 'A failed sub-response whose reason is in innerError.message' {
+        BeforeAll {
+            $script:GenericMessage = 'The server could not process the request because it is malformed or incorrect.'
+            $script:AgentReason = '1267: Cannot create or update Conditional Access policies that target agents. This capability requires a Microsoft Agent 365 or Microsoft 365 E7 license.'
+            Mock Invoke-MgGraphRequest {
+                # Keys are case-sensitive here, as they can be in a deserialized Graph response.
+                $camelCase = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
+                $camelCase['code'] = 'BadRequest'
+                $camelCase['message'] = $script:GenericMessage
+                $camelCase['innerError'] = @{ message = $script:AgentReason; 'request-id' = 'r1' }
+                $lowerCase = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
+                $lowerCase['code'] = 'BadRequest'
+                $lowerCase['message'] = $script:GenericMessage
+                $lowerCase['innererror'] = @{ message = $script:AgentReason }
+                $requests = if ($Body -is [string]) { ($Body | ConvertFrom-Json).requests } else { $Body.requests }
+                if (@($requests)[0].method -eq 'DELETE') {
+                    return @{ responses = @(@{ id = '1'; status = 400; body = @{ error = $camelCase } }) }
+                }
+                @{
+                    responses = @(
+                        @{ id = '1'; status = 400; body = @{ error = $camelCase } }
+                        @{ id = '2'; status = 400; body = @{ error = $lowerCase } }
+                        @{ id = '3'; status = 400; body = @{ error = @{ code = 'BadRequest'; message = $script:GenericMessage; innerError = @{ 'request-id' = 'r3' } } } }
+                        @{ id = '4'; status = 400; body = @{ error = @{ code = 'BadRequest'; message = $script:GenericMessage; innerError = @{ message = '' } } } }
+                    )
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $script:Results = InModuleScope IntuneHydrationKit {
+                $items = foreach ($name in 'camelCase', 'lowerCase', 'no inner message', 'empty inner message') {
+                    @{ Name = $name; BodyJson = "{`"displayName`":`"$name`"}" }
+                }
+                Invoke-GraphBatchOperation -Items @($items) -Operation 'POST' -BaseUrl '/identity/conditionalAccess/policies' -ResultType 'ConditionalAccessPolicy'
+            }
+            $script:DeleteResults = InModuleScope IntuneHydrationKit {
+                Invoke-GraphBatchOperation -Items @(@{ Name = 'In use'; Id = 'policy-1' }) -Operation 'DELETE' -BaseUrl '/identity/conditionalAccess/policies' -ResultType 'ConditionalAccessPolicy' -MaxRetries 0
+            }
+        }
+
+        It "Should use the inner message as Status when the key is '<Name>'" -ForEach @(
+            @{ Name = 'camelCase' }
+            @{ Name = 'lowerCase' }
+        ) {
+            $result = $script:Results | Where-Object Name -EQ $Name
+
+            $result.Action | Should -BeExactly 'Failed'
+            $result.Status | Should -BeExactly $script:AgentReason
+            $result.HttpStatus | Should -Be 400
+            $result.ErrorCode | Should -BeExactly 'BadRequest'
+        }
+
+        It "Should keep error.message as Status when innerError has '<Name>'" -ForEach @(
+            @{ Name = 'no inner message' }
+            @{ Name = 'empty inner message' }
+        ) {
+            ($script:Results | Where-Object Name -EQ $Name).Status | Should -BeExactly $script:GenericMessage
+        }
+
+        It 'Should use the inner message in the Status of a failed delete' {
+            $script:DeleteResults | Should -HaveCount 1
+            $script:DeleteResults[0].Action | Should -BeExactly 'Failed'
+            $script:DeleteResults[0].Status | Should -BeExactly "Delete failed: $script:AgentReason"
+        }
+    }
+
     Context 'A DELETE batch with a 400 and a 404' {
         BeforeAll {
             Mock Invoke-MgGraphRequest {

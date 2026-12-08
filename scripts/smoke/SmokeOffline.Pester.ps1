@@ -91,7 +91,12 @@ BeforeAll {
             if (-not $targetsAgents) {
                 return $null
             }
-            return @{ Status = 400; Body = @{ error = @{ code = 'BadRequest'; message = '1267: Cannot create or update Conditional Access policies that target agents. This capability requires a Microsoft Agent 365 or Microsoft 365 E7 license.' } } }
+            # The shape of live run 47994498991: a generic error.message, the reason in innerError.message.
+            return @{ Status = 400; Body = @{ error = @{
+                        code       = 'BadRequest'
+                        message    = 'The server could not process the request because it is malformed or incorrect.'
+                        innerError = @{ message = '1267: Cannot create or update Conditional Access policies that target agents. This capability requires a Microsoft Agent 365 or Microsoft 365 E7 license.' }
+                    } } }
         })
 
     $script:SmokeOfflineUploads = [System.Collections.Generic.List[string]]::new()
