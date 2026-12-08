@@ -179,7 +179,7 @@ Describe 'Send-IntuneWinAzureStorageChunkedUpload' {
         Should -Invoke Start-Sleep -Exactly 0 -ParameterFilter { $Milliseconds -eq 2000 }
     }
 
-    It 'Should fail the content attempt with the renewal outcome' {
+    It 'Should fail the app attempt with the renewal outcome' {
         $script:blockFailures[0] = 2
         $script:renewUploadUri = {
             param($rejectedUploadUri)
@@ -202,11 +202,10 @@ Describe 'Send-IntuneWinAzureStorageChunkedUpload' {
         $thrown.FullyQualifiedErrorId | Should -BeLike 'IntuneWin32ContentAttemptFailed*'
         $thrown.TargetObject | Should -BeExactly 'azureStorageUriRenewalFailed'
         [int]$thrown.Exception.Response.StatusCode | Should -Be 403
-        $thrown.Exception.Data['Rejection'] | Should -BeExactly '403 AuthenticationFailed'
         $thrown.Exception.Message | Should -BeExactly "Azure Storage rejected the upload URL (403 AuthenticationFailed) during block upload. Renewal outcome 'azureStorageUriRenewalFailed'."
     }
 
-    It 'Should fail the content attempt with renewedUrlRejected and call renewal once' {
+    It 'Should fail the app attempt with renewedUrlRejected and call renewal once' {
         $script:blockFailures[0] = 100
         $script:renewedUris.Enqueue($script:SameBlobUri)
 

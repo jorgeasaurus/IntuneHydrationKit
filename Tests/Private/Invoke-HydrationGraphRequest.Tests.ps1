@@ -46,6 +46,21 @@ Describe 'Invoke-HydrationGraphRequest' {
     }
 
     Context 'Retry behavior' {
+        It 'Should not retry a 400 that says <Message>' -ForEach @(
+            @{ Message = "SAS renewal can not be started until status for SAS request or prior a renewal has transitioned to 'Success'." }
+            @{ Message = 'The mobile app content cannot be updated before the first content version is committed.' }
+        ) {
+            Mock Invoke-MgGraphRequest {
+                $exception = [System.Exception]::new($Message)
+                $exception | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 400 -Force
+                throw [System.Management.Automation.ErrorRecord]::new($exception, 'BadRequest', [System.Management.Automation.ErrorCategory]::InvalidOperation, $null)
+            }
+
+            { Invoke-HydrationGraphRequest -Method POST -Uri 'beta/deviceAppManagement/mobileApps/app-1' -Body @{} } | Should -Throw "*$Message*"
+
+            Should -Invoke Invoke-MgGraphRequest -Exactly 1
+        }
+
         It 'Should retry transient server failures' {
             $script:attemptCount = 0
             Mock Invoke-MgGraphRequest {

@@ -13,10 +13,12 @@ function Get-IntuneWin32UploadPolicy {
     param()
 
     return [ordered]@{
-        terminalStateSuffixes   = @('Failed', 'TimedOut')
-        sameUrlAuthRetries      = 1
-        sameUrlAuthRetryDelayMs = 2000
-        contentAttempts         = 3
-        renewalRefusedMessage   = 'SAS renewal can not be started'
+        terminalStateSuffixes      = @('Failed', 'TimedOut')
+        sameUrlAuthRetries         = 1
+        sameUrlAuthRetryDelayMs    = 2000
+        appAttempts                = 3
+        appRemovalWaitDelaysMs     = @(2000, 4000, 8000, 16000, 30000)
+        renewalRefusedMessage      = 'SAS renewal can not be started'
+        contentNotCommittedMessage = 'cannot be updated before the first content version is committed'
     }
 }

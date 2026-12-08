@@ -6,7 +6,7 @@ function Get-IntuneWin32RenewedUploadUri {
         Posts renewUpload once and waits for azureStorageUriRenewalSuccess. When Intune refuses the
         renewal (HTTP 400 with the policy's renewalRefusedMessage), reports a terminal state, or
         returns the rejected URI again, it throws IntuneWin32UploadRenewalFailed with the reason in
-        TargetObject, so the caller can upload to a fresh content version.
+        TargetObject, so the import can delete the app and create a new one.
     .PARAMETER AppId
         Target Intune app identifier.
     .PARAMETER ContentVersionId

@@ -76,12 +76,12 @@ function Copy-HostileTenantValue {
 }
 
 function New-HostileTenantError {
-    param([int]$Status, [string]$Code)
+    param([int]$Status, [string]$Code, [string]$Message = $Code)
 
     $exception = [System.Exception]::new("Response status code does not indicate success: $Code ($Status).")
     $exception | Add-Member -NotePropertyName 'Response' -NotePropertyValue ([pscustomobject]@{ StatusCode = [System.Net.HttpStatusCode]$Status }) -Force
     $errorRecord = [System.Management.Automation.ErrorRecord]::new($exception, $Code, 'NotSpecified', $null)
-    $errorRecord.ErrorDetails = [System.Management.Automation.ErrorDetails]::new((@{ error = @{ code = $Code; message = $Code } } | ConvertTo-Json -Compress))
+    $errorRecord.ErrorDetails = [System.Management.Automation.ErrorDetails]::new((@{ error = @{ code = $Code; message = $Message } } | ConvertTo-Json -Compress))
     return $errorRecord
 }
 
@@ -198,6 +198,12 @@ function Invoke-HostileTenantContentCall {
     }
     $versionKey = "$($Target.Id)/$($route['version'])"
     if ($operation -eq 'NewVersion') {
+        # Like Intune, a second content version waits until the app has a committed one.
+        $app = @($Tenant.Collections[$Target.Collection] | Where-Object { $_['id'] -eq $Target.Id })[0]
+        $hasVersion = @($Tenant.Content.Keys | Where-Object { $_ -like "$($Target.Id)/*" }).Count -gt 0
+        if ($hasVersion -and -not $app['committedContentVersion']) {
+            return @{ Status = 400; Body = @{ error = @{ code = 'BadRequest'; message = 'The mobile app content cannot be updated before the first content version is committed.' } } }
+        }
         $Tenant.NextId++
         $versionId = 'version-{0:d4}' -f $Tenant.NextId
         $Tenant.Content["$($Target.Id)/$versionId"] = @{}
@@ -350,7 +356,7 @@ function Invoke-HostileTenantRequest {
 
     $response = Invoke-HostileTenantCall -Tenant $Tenant -Method $Method -Uri $Uri -Body $Body -InBatch $false
     if ($response.Status -ge 400) {
-        throw (New-HostileTenantError -Status $response.Status -Code $response.Body.error.code)
+        throw (New-HostileTenantError -Status $response.Status -Code $response.Body.error.code -Message $response.Body.error.message)
     }
     return $response.Body
 }

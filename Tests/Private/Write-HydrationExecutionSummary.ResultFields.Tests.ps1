@@ -18,6 +18,7 @@ BeforeAll {
             $result | Add-Member -NotePropertyName 'ErrorCode' -NotePropertyValue 'BadRequest'
             $result | Add-Member -NotePropertyName 'TemplatePath' -NotePropertyValue 'ConditionalAccess/Block all agent users from accessing resources.json'
             $result | Add-Member -NotePropertyName 'ImportKey' -NotePropertyValue 'conditionalAccess'
+            $result | Add-Member -NotePropertyName 'Attempts' -NotePropertyValue 2
         }
         return $result
     }
@@ -49,13 +50,14 @@ Describe 'Write-HydrationExecutionSummary result fields' {
         $script:Report = Get-Content -Path (Join-Path $script:WithFields 'Hydration-Summary.json') -Raw | ConvertFrom-Json
     }
 
-    It 'Should write HttpStatus, ErrorCode, TemplatePath and ImportKey on each JSON result' {
+    It 'Should write HttpStatus, ErrorCode, TemplatePath, ImportKey and Attempts on each JSON result' {
         $result = @($script:Report.Results)[0]
 
         $result.HttpStatus | Should -Be 400
         $result.ErrorCode | Should -BeExactly 'BadRequest'
         $result.TemplatePath | Should -BeExactly 'ConditionalAccess/Block all agent users from accessing resources.json'
         $result.ImportKey | Should -BeExactly 'conditionalAccess'
+        $result.Attempts | Should -Be 2
         $result.Status | Should -BeExactly '1267: Cannot create or update Conditional Access policies that target agents.'
     }
 

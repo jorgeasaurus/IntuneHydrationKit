@@ -3,6 +3,7 @@ function Get-ExistingWinGetApps {
     [OutputType([PSCustomObject])]
     param(
         [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
         [System.Collections.Generic.HashSet[string]]$KnownTemplateNames
     )
 

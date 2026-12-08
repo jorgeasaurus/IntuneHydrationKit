@@ -14,6 +14,8 @@ function New-HydrationResult {
         under Templates is used. A full path outside Templates gives no TemplatePath.
     .PARAMETER ImportKey
         Settings import key of the step that produced the result, for example conditionalAccess.
+    .PARAMETER Attempts
+        Number of apps created for a Win32 import, the last one included. Omitted when 0.
     #>
     [CmdletBinding()]
     [OutputType([PSCustomObject])]
@@ -53,7 +55,10 @@ function New-HydrationResult {
         [string]$TemplatePath,
 
         [Parameter()]
-        [string]$ImportKey
+        [string]$ImportKey,
+
+        [Parameter()]
+        [int]$Attempts
     )
     $result = [PSCustomObject]@{
         Name      = $Name
@@ -79,5 +84,6 @@ function New-HydrationResult {
     }
     if ($templateFile) { $result | Add-Member -NotePropertyName 'TemplatePath' -NotePropertyValue $templateFile.Replace('\', '/') }
     if ($ImportKey) { $result | Add-Member -NotePropertyName 'ImportKey' -NotePropertyValue $ImportKey }
+    if ($Attempts -gt 0) { $result | Add-Member -NotePropertyName 'Attempts' -NotePropertyValue $Attempts }
     return $result
 }

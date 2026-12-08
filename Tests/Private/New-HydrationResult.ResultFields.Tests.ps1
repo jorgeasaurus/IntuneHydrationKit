@@ -5,10 +5,12 @@ BeforeAll {
 }
 
 Describe 'New-HydrationResult result fields' {
-    It 'Should add HttpStatus, ErrorCode and ImportKey when given' {
+    It 'Should add HttpStatus, ErrorCode, ImportKey and Attempts when given' {
         $result = InModuleScope IntuneHydrationKit {
-            New-HydrationResult -Name 'Policy' -Action 'Failed' -Status 'Bad' -HttpStatus 400 -ErrorCode 'BadRequest' -ImportKey 'conditionalAccess'
+            New-HydrationResult -Name 'Policy' -Action 'Failed' -Status 'Bad' -HttpStatus 400 -ErrorCode 'BadRequest' -ImportKey 'conditionalAccess' -Attempts 2
         }
+
+        $result.Attempts | Should -Be 2
 
         $result.HttpStatus | Should -Be 400
         $result.ErrorCode | Should -BeExactly 'BadRequest'
@@ -17,7 +19,7 @@ Describe 'New-HydrationResult result fields' {
 
     It 'Should not add the new fields when they are not given, or given as null' {
         $result = InModuleScope IntuneHydrationKit {
-            New-HydrationResult -Name 'Policy' -Action 'Created' -Status 'Success' -HttpStatus $null -ErrorCode $null -TemplatePath $null
+            New-HydrationResult -Name 'Policy' -Action 'Created' -Status 'Success' -HttpStatus $null -ErrorCode $null -TemplatePath $null -Attempts 0
         }
 
         $result.PSObject.Properties.Name | Should -Be @('Name', 'Action', 'Status', 'Timestamp')
