@@ -28,7 +28,7 @@ function Invoke-IntuneWinGetAppTemplate {
     $contentRoot = Join-Path -Path $stagingRoot -ChildPath 'content'
     $uploadRoot = Join-Path -Path $stagingRoot -ChildPath 'upload'
     $createdAppId = $null
-    $attempt = 0
+    $appsCreated = 0
     $currentStep = 'Resolve package metadata'
     Write-Debug "Processing WinGet template '$($Template.templateId)' for package '$($Template.packageIdentifier)'. TemplatePath='$($Template.TemplatePath)', DisplayName='$DisplayName', StagingRoot='$stagingRoot', ContentRoot='$contentRoot', UploadRoot='$uploadRoot'."
 
@@ -106,6 +106,7 @@ function Invoke-IntuneWinGetAppTemplate {
             $currentStep = 'Create Graph mobile app'
             $createdApp = Invoke-HydrationGraphRequest -Method POST -Uri 'beta/deviceAppManagement/mobileApps' -Body $payload
             $createdAppId = $createdApp.id
+            $appsCreated++
             Write-Debug "Created WinGet Win32 app '$DisplayName' in Graph with AppId='$createdAppId' (attempt $attempt of $($policy.appAttempts))."
 
             $currentStep = 'Publish Win32 app content'
@@ -152,7 +153,7 @@ function Invoke-IntuneWinGetAppTemplate {
         }
         Write-Debug "Published Win32 app content for '$DisplayName'. ContentVersionId='$($publishResult.ContentVersionId)', ContentFileId='$($publishResult.ContentFileId)', UploadedChunkCount=$($publishResult.UploadedChunkCount), PackagePath='$($publishResult.PackagePath)'."
         Write-HydrationLog -Message "  Created: $DisplayName" -Level Info
-        return New-HydrationResult -Name $DisplayName -Id $createdAppId -Path $Template.TemplatePath -Type 'WinGetWin32App' -Action 'Created' -Status ([string]$packageMetadata.PackageVersion) -Attempts $attempt
+        return New-HydrationResult -Name $DisplayName -Id $createdAppId -Path $Template.TemplatePath -Type 'WinGetWin32App' -Action 'Created' -Status ([string]$packageMetadata.PackageVersion) -Attempts $appsCreated
     } catch {
         Write-Debug "WinGet import failed for '$DisplayName' during step '$currentStep'. Error='$($_.Exception.Message)'."
         $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
@@ -173,7 +174,7 @@ function Invoke-IntuneWinGetAppTemplate {
         }
 
         Write-HydrationLog -Message "  Failed: $DisplayName - $errorMessage" -Level Warning
-        return New-HydrationResult -Name $DisplayName -Path $Template.TemplatePath -Type 'WinGetWin32App' -Action 'Failed' -Status $errorMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode -Attempts $attempt
+        return New-HydrationResult -Name $DisplayName -Path $Template.TemplatePath -Type 'WinGetWin32App' -Action 'Failed' -Status $errorMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode -Attempts $appsCreated
     } finally {
         if (Test-Path -Path $stagingRoot) {
             Write-Debug "Removing WinGet staging directory '$stagingRoot' for template '$($Template.templateId)'."
