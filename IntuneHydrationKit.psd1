@@ -2,7 +2,7 @@
     # Module manifest for IntuneHydrationKit
 
     # Version number of this module
-    ModuleVersion     = '1.4.3'
+    ModuleVersion     = '1.5.0'
 
     # ID used to uniquely identify this module
     GUID              = 'f755f41b-d5fc-48db-8b11-62b7ed71b1cd'
@@ -86,10 +86,21 @@
             # Release notes for this module
             ReleaseNotes = @'
 
-## v1.4.3
+## v1.5.0
 
-- Add Repair-IntuneBaselineScopeTag to repair tenants hydrated with 1.4.1 or earlier, where the 80 CISv3 Edge L1 policies show "Scope tag deleted". It resets missing scope tag IDs on kit-created Settings Catalog policies to the Default scope tag, changes nothing else, and supports -WhatIf.
-- Requires the DeviceManagementRBAC.Read.All permission: Connect-IntuneHydration -Interactive -Scopes 'DeviceManagementConfiguration.ReadWrite.All', 'DeviceManagementRBAC.Read.All'
+- Add access-token authentication: Connect-IntuneHydration -TenantId -AccessToken and Invoke-IntuneHydration -AccessToken (or authentication.mode "accessToken" in settings). The token's tenant must match the tenant ID, and the token is never logged.
+- Add options.importPrefix and -ImportPrefix to replace the [IHD] prefix for a run. With a custom prefix, only objects with that prefix are skipped, changed or deleted.
+- Add Templates/catalog.manifest.json with the module version, import keys, Graph scopes, template hashes and the Win32 upload retry policy.
+- Results keep HttpStatus, ErrorCode, TemplatePath and ImportKey in Hydration-Summary.json, and WinGet app results add Attempts.
+- The Block all agent users Conditional Access template now targets agent users through conditions.agents, because Graph refuses AllAgentIdUsers.
+- Delete mode takes an object as the kit's own only when its name matches the template name exactly, so case-only look-alikes are no longer deleted.
+- The Autopilot device preparation group gets its service principal owner at creation, owner adds retry on 404, 429 and 5xx, and a group whose owner add fails is reported as Created with a warning.
+- Agent Conditional Access policies refused for a missing Agent 365 or Microsoft 365 E7 license, and device filters still used by assignments, are reported as Skipped instead of Failed.
+- Win32 uploads stop on any Failed or TimedOut state, retry Azure Storage 403 answers on the same URL, then renew the upload or recreate the app (up to 3 attempts). Diagnostics never log the SAS signature.
+- Autopilot profiles with a hyphen in the name or description now fail before the request, with the field named.
+- Graph batch errors report the inner error message when the outer one is generic.
+- A custom-prefix delete also finds the compliance script through the policy that uses it.
+- CI and smoke testing: tenant smoke test workflow (manual and weekly), smoke result contract and scripts, and a check that pull requests into main come from dev, hotfix/* or backmerge/*.
 
 '@
         }
