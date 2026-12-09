@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Block all agent users from accessing resources**: The Conditional Access template now targets agent users with `conditions.agents.includeAgentUsers` and sets `users.includeUsers` to `None`. Microsoft Graph refuses the earlier `AllAgentIdUsers` users value (error 1342).
 
+### Fixed
+
+- **Exact names for kit objects**: The module has no strict prefix mode. It always creates objects with the `[IHD] ` prefix in that exact case. Delete mode now takes an object as the kit's own only when its name is the template name exactly, with or without the `[IHD] ` prefix. Mobile apps and WinGet apps keep their ` - [IHD]` suffix matching. Before, a tagged object whose name differed only in case (for example `[ihd] Windows Devices` or `[IHD] windows devices` for `[IHD] Windows Devices`) was in delete scope. After a group create with a lost response, a group is taken only when its name is the prefixed name exactly and its description has the hydration marker. A look-alike or untagged group is not taken, and no second create is sent. The checks that skip a create because the object already exists still match names case-insensitively, as before.
+- **Owner of a recovered Autopilot device preparation group**: When the create of the `Windows Autopilot device preparation` group gets no HTTP status or a 5xx answer, the module now looks the group up by name (exact prefixed name and hydration marker). When it finds the group, it reads the owners and adds the Intune Provisioning Client service principal when it is missing. When the owners cannot be read, the module adds the owner, and a 400 "already exist" answer counts as done. A definitive 4xx answer to the create stays Failed, with no lookup. No second create is sent.
+- **Owner add failure after a group create**: When the service principal owner cannot be added to a group that exists, the group is now reported as Created with its Id and a warning status. Before, it was reported as Failed with no Id.
+
 ## [1.4.3] - 2026-12-03
 
 ### Added

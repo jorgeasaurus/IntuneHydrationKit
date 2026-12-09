@@ -13,6 +13,7 @@ BeforeAll {
     $resolveHydrationIndeterminateGroupCreatePath = Join-Path $PSScriptRoot '..\..\Private\Groups\Resolve-HydrationIndeterminateGroupCreate.ps1'
     $resolveHydrationMissingGroupExistencePath = Join-Path $PSScriptRoot '..\..\Private\Groups\Resolve-HydrationMissingGroupExistence.ps1'
     $selectHydrationGroupLookupMatchPath = Join-Path $PSScriptRoot '..\..\Private\Groups\Select-HydrationGroupLookupMatch.ps1'
+    $addHydrationGroupServicePrincipalOwnerPath = Join-Path $PSScriptRoot '..\..\Private\Groups\Add-HydrationGroupServicePrincipalOwner.ps1'
     $getHydrationMarkerSetPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\Get-HydrationMarkerSet.ps1'
     $getGraphErrorMessagePath = Join-Path $PSScriptRoot '..\..\Private\Graph\Get-GraphErrorMessage.ps1'
     $getGraphStatusCodePath = Join-Path $PSScriptRoot '..\..\Private\Graph\Get-GraphStatusCode.ps1'
@@ -38,6 +39,7 @@ BeforeAll {
     . $resolveHydrationIndeterminateGroupCreatePath
     . $resolveHydrationMissingGroupExistencePath
     . $selectHydrationGroupLookupMatchPath
+    . $addHydrationGroupServicePrincipalOwnerPath
     . $getHydrationMarkerSetPath
     . $newHydrationDescriptionPath
     . $getGraphStatusCodePath
@@ -531,6 +533,184 @@ Describe 'Invoke-GroupBatchImport' {
                 $Uri -like '*owners*' -and
                 $Body.'@odata.id' -eq 'https://dod-graph.microsoft.us/v1.0/servicePrincipals/sp-id-123'
             } -Times 1
+        }
+
+        It 'Should report the group as created with a warning when the owner cannot be added' {
+            Mock Write-Warning {}
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
+                return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like '*servicePrincipals*' } {
+                return @{ value = @(@{ id = 'sp-id-123' }) }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
+                return @{ id = 'new-group-id'; displayName = '[IHD] Windows Autopilot device preparation' }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*owners*' } {
+                $exception = [System.Exception]::new('Insufficient privileges to complete the operation.')
+                $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 403
+                throw $exception
+            }
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Created'
+            $result[0].Id | Should -Be 'new-group-id'
+            $result[0].Status | Should -BeLike '*service principal owner not added*'
+            Should -Invoke Write-Warning -Scope It -ParameterFilter { $Message -like '*service principal owner not added*' }
+        }
+    }
+
+    Context 'When the create response of a service principal owner group is lost' {
+        BeforeEach {
+            $script:spOwnerGroupDefs = @(
+                @{
+                    displayName                   = 'Windows Autopilot device preparation'
+                    description                   = 'Autopilot prep group'
+                    requiresServicePrincipalOwner = $true
+                }
+            )
+            $script:recoveredGroup = @{ id = 'recovered-id'; displayName = '[IHD] Windows Autopilot device preparation'; description = 'Autopilot prep group - Imported by Intune Hydration Kit' }
+
+            Mock Write-Warning {}
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
+                return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like '*servicePrincipals*' } {
+                return @{ value = @(@{ id = 'sp-id-123' }) }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
+                throw [System.Net.Http.HttpRequestException]::new('The response ended prematurely.')
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups?*' } {
+                return @{ value = @($script:recoveredGroup) }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*' } {
+                return @{ value = @() }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*owners/$ref' } {
+                return $null
+            }
+        }
+
+        It 'Should add the missing owner to the recovered group without a second create' {
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Created'
+            $result[0].Id | Should -Be 'recovered-id'
+            $result[0].Status | Should -Not -BeLike '*owner not added*'
+            Should -Invoke Invoke-MgGraphRequest -Scope It -Times 1 -Exactly -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' }
+            Should -Invoke Invoke-MgGraphRequest -Scope It -Times 1 -Exactly -ParameterFilter {
+                $Method -eq 'POST' -and $Uri -eq 'v1.0/groups/recovered-id/owners/$ref' -and
+                $Body.'@odata.id' -eq 'https://graph.microsoft.com/v1.0/servicePrincipals/sp-id-123'
+            }
+        }
+
+        It 'Should look the group up when the create answers 5xx' {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
+                $exception = [System.Exception]::new('Service Unavailable')
+                $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 503
+                throw $exception
+            }
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $result[0].Action | Should -Be 'Created'
+            $result[0].Id | Should -Be 'recovered-id'
+            Should -Invoke Invoke-MgGraphRequest -Scope It -Times 1 -Exactly -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' }
+        }
+
+        It 'Should not add the owner when the recovered group already has it' {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*' } {
+                return @{ value = @(@{ id = 'other-owner' }, @{ id = 'sp-id-123' }) }
+            }
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $result[0].Action | Should -Be 'Created'
+            $result[0].Id | Should -Be 'recovered-id'
+            Should -Invoke Invoke-MgGraphRequest -Scope It -Times 0 -Exactly -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*owners/$ref' }
+        }
+
+        It 'Should add the owner when the owners of the recovered group cannot be read' {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*' } {
+                throw 'Owners read failed'
+            }
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $result[0].Action | Should -Be 'Created'
+            Should -Invoke Invoke-MgGraphRequest -Scope It -Times 1 -Exactly -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups/recovered-id/owners/$ref' }
+        }
+
+        It 'Should count a 400 already exist answer to the owner add as done' {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*' } {
+                throw 'Owners read failed'
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*owners/$ref' } {
+                $exception = [System.Exception]::new("One or more added object references already exist for the following modified properties: 'owners'.")
+                $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 400
+                throw $exception
+            }
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $result[0].Action | Should -Be 'Created'
+            $result[0].Id | Should -Be 'recovered-id'
+            $result[0].Status | Should -Not -BeLike '*owner not added*'
+        }
+
+        It 'Should report the recovered group as created with a warning when the owner cannot be added' {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*owners/$ref' } {
+                $exception = [System.Exception]::new('Insufficient privileges to complete the operation.')
+                $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 403
+                throw $exception
+            }
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Created'
+            $result[0].Id | Should -Be 'recovered-id'
+            $result[0].Status | Should -BeLike '*service principal owner not added*'
+            Should -Invoke Write-Warning -Scope It -ParameterFilter { $Message -like '*service principal owner not added*' }
+            Should -Invoke Invoke-MgGraphRequest -Scope It -Times 1 -Exactly -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' }
+        }
+
+        It 'Should not take a look-alike or untagged group as the recovered group' {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups?*' } {
+                return @{
+                    value = @(
+                        @{ id = 'look-alike-id'; displayName = '[IHD] windows autopilot device preparation'; description = 'Imported by Intune Hydration Kit' }
+                        @{ id = 'untagged-id'; displayName = '[IHD] Windows Autopilot device preparation'; description = 'Manual group' }
+                    )
+                }
+            }
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Failed'
+            $result[0].Id | Should -BeNullOrEmpty
+            Should -Invoke Invoke-MgGraphRequest -Scope It -Times 1 -Exactly -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' }
+            Should -Invoke Invoke-MgGraphRequest -Scope It -Times 0 -Exactly -ParameterFilter { $Uri -like '*owners*' }
+        }
+
+        It 'Should fail without a lookup when Graph refuses the create with 400' {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
+                $exception = [System.Exception]::new('Invalid request')
+                $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 400
+                throw $exception
+            }
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Failed'
+            Should -Invoke Invoke-MgGraphRequest -Scope It -Times 0 -Exactly -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups?*' }
+            Should -Invoke Invoke-MgGraphRequest -Scope It -Times 1 -Exactly -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' }
         }
     }
 

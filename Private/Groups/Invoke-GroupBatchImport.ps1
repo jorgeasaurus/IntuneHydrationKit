@@ -399,25 +399,46 @@ function Invoke-GroupBatchImport {
 
         # Create each SP owner group sequentially (need to add owner after creation)
         foreach ($groupDef in $spOwnerGroups) {
+            $recovered = $false
             try {
                 $groupBody = ConvertTo-HydrationGroupBody -GroupDefinition $groupDef -GroupType 'Static'
-                $newGroup = Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop
-
-                # Add service principal as owner if available
-                if ($servicePrincipalId) {
-                    $ownerRef = @{ "@odata.id" = "$graphBaseUri/v1.0/servicePrincipals/$servicePrincipalId" }
-                    Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups/$($newGroup.id)/owners/`$ref" -Body $ownerRef -ErrorAction Stop
-                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -Id $newGroup.id -Action 'Created' -Status 'Created with service principal owner'
-                    Write-Verbose "  Created: $($groupDef.displayName) (with SP owner)"
-                } else {
-                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -Id $newGroup.id -Action 'Created' -Status 'Created (SP owner not available)'
-                    Write-Verbose "  Created: $($groupDef.displayName) (SP owner unavailable)"
-                }
+                $groupId = (Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop).id
             } catch {
+                $statusCode = Get-GraphStatusCode -ErrorRecord $_
                 $errorMessage = Get-GraphErrorMessage -ErrorRecord $_
-                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -Action 'Failed' -Status $errorMessage
-                Write-Warning "  Failed: $($groupDef.displayName) - $errorMessage"
+                if ($null -ne $statusCode -and $statusCode -lt 500) {
+                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -Action 'Failed' -Status $errorMessage
+                    Write-Warning "  Failed: $($groupDef.displayName) - $errorMessage"
+                    continue
+                }
+
+                # Outcome unknown: the group may exist. Never send a second create.
+                $verification = Resolve-HydrationIndeterminateGroupCreate -GroupDefinition $groupDef -ResultTypeName $resultTypeName -Reason "Creation returned $errorMessage"
+                if ($verification.Action -eq 'Failed') {
+                    $results += $verification
+                    continue
+                }
+                $groupId = $verification.Id
+                $recovered = $true
             }
+
+            if (-not $servicePrincipalId) {
+                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -Id $groupId -Action 'Created' -Status 'Created (SP owner not available)'
+                Write-Verbose "  Created: $($groupDef.displayName) (SP owner unavailable)"
+                continue
+            }
+
+            $ownerError = Add-HydrationGroupServicePrincipalOwner -GroupId $groupId -ServicePrincipalId $servicePrincipalId -GraphBaseUri $graphBaseUri -CheckExisting:$recovered
+            if ($ownerError) {
+                $status = "Created; service principal owner not added: $ownerError"
+                Write-Warning "  $($groupDef.displayName) - $status"
+            } elseif ($recovered) {
+                $status = 'Created with service principal owner (found after indeterminate creation response)'
+            } else {
+                $status = 'Created with service principal owner'
+            }
+            $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -Id $groupId -Action 'Created' -Status $status
+            Write-Verbose "  Created: $($groupDef.displayName) - $status"
         }
     }
 

@@ -17,6 +17,11 @@ function Select-HydrationExistingMatch {
         Property holding the object name. Defaults to displayName.
     .PARAMETER PreferTagged
         Prefer candidates tagged with the hydration kit marker.
+    .PARAMETER CaseSensitive
+        Match names exactly (ordinal, case-sensitive) instead of case-insensitively.
+    .PARAMETER RequireTagged
+        Return only a candidate tagged with the hydration kit marker; never fall
+        back to an untagged match.
     .OUTPUTS
         psobject or $null
     #>
@@ -38,25 +43,39 @@ function Select-HydrationExistingMatch {
         [string]$NameProperty = 'displayName',
 
         [Parameter()]
-        [switch]$PreferTagged
+        [switch]$PreferTagged,
+
+        [Parameter()]
+        [switch]$CaseSensitive,
+
+        [Parameter()]
+        [switch]$RequireTagged
     )
 
     $acceptLegacy = -not [string]::IsNullOrWhiteSpace($LegacyName) -and $LegacyName -ne $Name
     $nameMatches = @($Candidates | Where-Object {
             $candidateName = $_.$NameProperty
-            $candidateName -eq $Name -or ($acceptLegacy -and $candidateName -eq $LegacyName)
+            if ($CaseSensitive) {
+                $candidateName -ceq $Name -or ($acceptLegacy -and $candidateName -ceq $LegacyName)
+            } else {
+                $candidateName -eq $Name -or ($acceptLegacy -and $candidateName -eq $LegacyName)
+            }
         })
 
     if ($nameMatches.Count -eq 0) {
         return $null
     }
 
-    if ($PreferTagged) {
+    if ($PreferTagged -or $RequireTagged) {
         foreach ($candidate in $nameMatches) {
             if (Test-HydrationKitObject -Description $candidate.description -ObjectName $candidate.$NameProperty) {
                 return $candidate
             }
         }
+    }
+
+    if ($RequireTagged) {
+        return $null
     }
 
     return $nameMatches[0]
