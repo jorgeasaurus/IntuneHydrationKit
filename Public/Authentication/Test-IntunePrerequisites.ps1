@@ -8,6 +8,8 @@ function Test-IntunePrerequisites {
 
         Non-blocking notes are emitted when Premium P2 is not found, as certain Conditional
         Access policies that use sign-in risk or user risk conditions require this license level.
+        When Conditional Access is selected, a note also lists the templates that target agents,
+        which Graph creates only on tenants with a Microsoft Agent 365 or Microsoft 365 E7 license.
     .PARAMETER RequiredScopes
         Delegated Graph scopes requested during interactive authentication. When omitted,
         scopes are resolved from the selected imports for direct prerequisite checks.
@@ -113,6 +115,14 @@ function Test-IntunePrerequisites {
             $notes.Add([PSCustomObject]@{
                     Message     = 'Some Conditional Access templates use private preview features and will be skipped unless the tenant is explicitly authorized.'
                     DetailLines = @()
+                })
+            $notes.Add([PSCustomObject]@{
+                    Message     = 'Conditional Access templates that target agents will be skipped unless the tenant has a Microsoft Agent 365 or Microsoft 365 E7 license:'
+                    DetailLines = @(
+                        'Block all agent identities from accessing resources'
+                        'Block all agent users from accessing resources'
+                        'Block high risk agent identities from accessing resources'
+                    )
                 })
         }
 
