@@ -13,6 +13,7 @@ Describe 'Update-TemplateCatalogManifest' {
                     'IntuneHydrationKit.psd1'
                     'Private/Configuration/Get-HydrationWorkloadCatalog.ps1'
                     'Private/Auth/Get-HydrationGraphScopes.ps1'
+                    'Private/WinGet/Get-IntuneWin32UploadPolicy.ps1'
                 )) {
                 $destination = Join-Path $root $relativePath
                 New-Item -Path (Split-Path $destination -Parent) -ItemType Directory -Force | Out-Null
@@ -55,10 +56,20 @@ Describe 'Update-TemplateCatalogManifest' {
         $manifest.moduleVersion | Should -Be $moduleVersion
         $manifest.importKeys | Should -Contain 'cisBaselines'
         $manifest.graphScopes | Should -Contain 'DeviceManagementConfiguration.ReadWrite.All'
+        . (Join-Path $script:RepoRoot 'Private/WinGet/Get-IntuneWin32UploadPolicy.ps1')
+        $manifest.win32Upload | ConvertTo-Json -Compress | Should -BeExactly (Get-IntuneWin32UploadPolicy | ConvertTo-Json -Compress)
         ($manifest.categories.Values | ForEach-Object { $_.count } | Measure-Object -Sum).Sum | Should -Be $templateFiles.Count
         foreach ($category in $manifest.categories.Values) {
             $category.files.Count | Should -Be $category.count
         }
+    }
+
+    It 'Should publish sameUrlAuthRetryDelaysMs and neither retired key in win32Upload' {
+        $manifest = Get-Content -Path (Join-Path $script:RepoRoot 'Templates/catalog.manifest.json') -Raw | ConvertFrom-Json -AsHashtable
+
+        $manifest.win32Upload.sameUrlAuthRetryDelaysMs | Should -Be @(2000, 4000, 8000, 16000, 16000)
+        $manifest.win32Upload.Keys | Should -Not -Contain 'sameUrlAuthRetries'
+        $manifest.win32Upload.Keys | Should -Not -Contain 'sameUrlAuthRetryDelayMs'
     }
 
     It 'Should report a stale manifest and name the fix when a template changes' {

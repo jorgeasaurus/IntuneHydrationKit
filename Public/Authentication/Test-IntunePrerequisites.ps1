@@ -131,7 +131,12 @@ function Test-IntunePrerequisites {
         if ($null -eq $context) {
             $issues += "Not connected to Microsoft Graph. Please run Connect-IntuneHydration first."
         } else {
-            $isAppOnly = $context.AuthType -eq 'AppOnly' -or ($context.ClientId -and -not $context.Account)
+            # For a token connection the token's own claims decide; the context heuristics below can misread a delegated token.
+            $isAppOnly = if ($script:HydrationState.AccessToken) {
+                $script:HydrationState.AccessTokenAppOnly
+            } else {
+                $context.AuthType -eq 'AppOnly' -or ($context.ClientId -and -not $context.Account)
+            }
             if ($isAppOnly) {
                 # App-only auth uses app roles, so delegated scope validation does not apply
                 $notes.Add([PSCustomObject]@{
@@ -140,6 +145,10 @@ function Test-IntunePrerequisites {
                     })
             } else {
                 $currentScopes = $context.Scopes
+                if (-not $currentScopes) {
+                    # Get-MgContext may list no scopes after Connect-MgGraph -AccessToken; fall back to the token's scp claim.
+                    $currentScopes = $script:HydrationState.AccessTokenScopes
+                }
                 $missingScopes = @($requiredScopes | Where-Object { $currentScopes -notcontains $_ })
 
                 if ($missingScopes.Count -gt 0) {

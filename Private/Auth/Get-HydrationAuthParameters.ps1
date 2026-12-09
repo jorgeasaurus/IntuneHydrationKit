@@ -5,7 +5,10 @@ function Get-HydrationAuthParameters {
         [hashtable]$AuthenticationSettings,
 
         [Parameter()]
-        [string]$TenantId
+        [string]$TenantId,
+
+        [Parameter()]
+        [SecureString]$AccessToken
     )
 
     $authParams = @{}
@@ -28,6 +31,8 @@ function Get-HydrationAuthParameters {
             }
             $authParams['ClientSecret'] = $AuthenticationSettings.clientSecret | ConvertTo-SecureString @convertToSecureStringParams
         }
+    } elseif ($AuthenticationSettings.mode -eq 'accessToken') {
+        $authParams['AccessToken'] = $AccessToken
     } else {
         $authParams['Interactive'] = $true
     }

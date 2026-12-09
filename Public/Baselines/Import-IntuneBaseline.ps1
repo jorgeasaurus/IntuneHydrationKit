@@ -391,10 +391,11 @@ function Import-IntuneBaseline {
                     }
 
                     # Check if policy exists using pre-fetched cache. Check both prefixed and
-                    # legacy unprefixed names to avoid duplicates from older kit versions.
+                    # legacy unprefixed names to avoid duplicates from older kit versions
+                    # (prefixed only in strict prefix mode).
                     $legacyDisplayName = if ($policyContent.displayName) { $policyContent.displayName } else { $policyName }
                     $existingPolicy = $endpointPolicyCache[$typeEndpoint].ContainsKey($displayName) -or
-                    ($legacyDisplayName -and $endpointPolicyCache[$typeEndpoint].ContainsKey($legacyDisplayName))
+                    ($script:StrictImportPrefix -ne $true -and $legacyDisplayName -and $endpointPolicyCache[$typeEndpoint].ContainsKey($legacyDisplayName))
 
                     if ($existingPolicy -and $ImportMode -eq 'SkipIfExists') {
                         Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
@@ -577,7 +578,8 @@ function Import-IntuneBaseline {
                 }
 
                 # Check if policy exists using cached list. Check both prefixed and
-                # legacy unprefixed names to avoid duplicates from older kit versions.
+                # legacy unprefixed names to avoid duplicates from older kit versions
+                # (prefixed only in strict prefix mode).
                 $legacyDisplayName = if ($policyContent.displayName) {
                     $policyContent.displayName
                 } elseif ($policyContent.name) {
@@ -586,7 +588,7 @@ function Import-IntuneBaseline {
                     $policyName
                 }
                 $existingPolicy = $existingPolicies.ContainsKey($displayName) -or
-                ($legacyDisplayName -and $existingPolicies.ContainsKey($legacyDisplayName))
+                ($script:StrictImportPrefix -ne $true -and $legacyDisplayName -and $existingPolicies.ContainsKey($legacyDisplayName))
 
                 if ($existingPolicy -and $ImportMode -eq 'SkipIfExists') {
                     Write-HydrationLog -Message "  Skipped: $displayName" -Level Info

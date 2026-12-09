@@ -1,0 +1,29 @@
+{
+  "schema": "smoke-results.v1",
+  "tool": "module",
+  "toolVersion": "1.4.3",
+  "toolSha": "1111111111111111111111111111111111111111",
+  "catalogSha": "1111111111111111111111111111111111111111",
+  "slice": "core",
+  "phase": "create",
+  "mode": "live",
+  "prefix": "[smokeps] ",
+  "aborted": false,
+  "abortMessage": null,
+  "items": [
+    { "category": "conditionalAccess", "templatePath": "ConditionalAccess/Block legacy authentication.json", "name": "Block legacy authentication", "rawName": "[smokeps] Block legacy authentication", "objectType": "ConditionalAccessPolicy", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "m-1" },
+    { "category": "conditionalAccess", "templatePath": "ConditionalAccess/Block all agent users from accessing resources.json", "name": "Block all agent users from accessing resources", "rawName": "[smokeps] Block all agent users from accessing resources", "objectType": "ConditionalAccessPolicy", "outcome": "skipped-gated", "graphStatus": 400, "graphCode": "BadRequest", "subCode": "1267", "message": "Requires a Microsoft Agent 365 or Microsoft 365 E7 license", "id": null },
+    { "category": "conditionalAccess", "templatePath": "ConditionalAccess/Require multifactor authentication for all users.json", "name": "Require multifactor authentication for all users", "rawName": "[smokeps] Require multifactor authentication for all users", "objectType": "ConditionalAccessPolicy", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "m-2" },
+    { "category": "conditionalAccess", "templatePath": "ConditionalAccess/Secure account recovery with identity verification (Preview).json", "name": "Secure account recovery with identity verification (Preview)", "rawName": "[smokeps] Secure account recovery with identity verification (Preview)", "objectType": "ConditionalAccessPolicy", "outcome": "skipped-gated", "graphStatus": null, "graphCode": null, "subCode": null, "message": "Requires private preview: secure account recovery", "id": null },
+    { "category": "conditionalAccess", "templatePath": "ConditionalAccess/Module only policy.json", "name": "Module only policy", "rawName": "[smokeps] Module only policy", "objectType": "ConditionalAccessPolicy", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "m-3" },
+    { "category": "complianceTemplates", "templatePath": "Compliance/Linux.json", "name": "Linux compliance", "rawName": "[smokeps] Linux compliance", "objectType": "CompliancePolicy", "outcome": "failed", "graphStatus": 400, "graphCode": "BadRequest", "subCode": null, "message": "Invalid request", "id": null },
+    { "category": "enrollmentProfiles", "templatePath": "Enrollment/Autopilot.json", "name": "Autopilot profile", "rawName": "[smokeps] Autopilot profile", "objectType": "AutopilotProfile", "outcome": "failed", "graphStatus": 400, "graphCode": "BadRequest", "subCode": null, "message": "Invalid request", "id": null },
+    { "category": "cisBaselines", "templatePath": "CISBaselines/A/Baseline - Smartscreen Enhanced Phishing Protection.json", "name": "Baseline - Smartscreen Enhanced Phishing Protection", "rawName": "[smokeps] Baseline - Smartscreen Enhanced Phishing Protection", "objectType": "SettingsCatalog", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "m-4" },
+    { "category": "cisBaselines", "templatePath": "CISBaselines/B/Baseline - Smartscreen Enhanced Phishing Protection.json", "name": "Baseline - Smartscreen Enhanced Phishing Protection", "rawName": "[smokeps] Baseline - Smartscreen Enhanced Phishing Protection", "objectType": "SettingsCatalog", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "m-5" },
+    { "category": "dynamicGroups", "templatePath": "DynamicGroups/OS.json", "name": "All Windows devices", "rawName": "[smokeps] All Windows devices", "objectType": "Group", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "m-6" },
+    { "category": "dynamicGroups", "templatePath": null, "name": "All Windows devices", "rawName": "[smokeps] All Windows devices", "objectType": "Group", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "m-7" },
+    { "category": "deviceFilters", "templatePath": null, "name": "Windows 11 devices", "rawName": "[smokeps] Windows 11 devices", "objectType": "DeviceFilter", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "m-8" },
+    { "category": "mobileApps", "templatePath": "MobileApps/7-Zip.json", "name": "7-Zip", "rawName": "7-Zip - [smokeps]", "objectType": "MobileApp", "outcome": "created", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": "m-9" },
+    { "category": "mobileApps", "templatePath": "MobileApps/Company Portal.json", "name": "Company Portal", "rawName": "Company Portal - [smokeps]", "objectType": "MobileApp", "outcome": "failed", "graphStatus": 400, "graphCode": "BadRequest", "subCode": null, "message": "Invalid request", "id": null }
+  ]
+}

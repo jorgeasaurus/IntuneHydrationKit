@@ -1,0 +1,95 @@
+{
+  "Timestamp": "2026-12-07 09:00:00",
+  "Started": "2026-12-07 08:55:00",
+  "Tenant": "00000000-0000-0000-0000-000000000000",
+  "Environment": "Global",
+  "Mode": "Live",
+  "ElapsedTime": "00:05:00",
+  "ElapsedSeconds": 300.0,
+  "Summary": {
+    "Created": 3,
+    "Updated": 0,
+    "Deleted": 0,
+    "Skipped": 2,
+    "WouldCreate": 0,
+    "WouldUpdate": 0,
+    "WouldDelete": 0,
+    "Failed": 2
+  },
+  "Results": [
+    {
+      "Name": "[smokeps] Windows Devices",
+      "Action": "Created",
+      "Status": "New group created",
+      "Timestamp": "2026-12-07 08:55:10",
+      "Type": "DynamicGroup",
+      "Id": "group-1",
+      "TemplatePath": "DynamicGroups/OS-Groups.json",
+      "ImportKey": "dynamicGroups"
+    },
+    {
+      "Name": "[smokeps] Windows 11",
+      "Action": "Created",
+      "Status": "Success",
+      "Timestamp": "2026-12-07 08:55:20",
+      "Type": "DeviceFilter",
+      "Id": "filter-1",
+      "Platform": "windows10AndLater",
+      "TemplatePath": "Filters/Windows-OSVersion-Filters.json",
+      "ImportKey": "deviceFilters"
+    },
+    {
+      "Name": "[smokeps] Block legacy authentication",
+      "Action": "Created",
+      "Status": "Success",
+      "Timestamp": "2026-12-07 08:58:00",
+      "Path": "/home/runner/work/IntuneHydrationKit/IntuneHydrationKit/Templates/ConditionalAccess/Block legacy authentication.json",
+      "Type": "ConditionalAccessPolicy",
+      "Id": "ca-1",
+      "State": "disabled",
+      "TemplatePath": "ConditionalAccess/Block legacy authentication.json",
+      "ImportKey": "conditionalAccess"
+    },
+    {
+      "Name": "[smokeps] Block all agent users from accessing resources",
+      "Action": "Skipped",
+      "Status": "Requires a Microsoft Agent 365 or Microsoft 365 E7 license",
+      "Timestamp": "2026-12-07 08:58:01",
+      "Type": "ConditionalAccessPolicy",
+      "State": "disabled",
+      "HttpStatus": 400,
+      "ErrorCode": "BadRequest",
+      "TemplatePath": "ConditionalAccess/Block all agent users from accessing resources.json",
+      "ImportKey": "conditionalAccess"
+    },
+    {
+      "Name": "[smokeps] Require multifactor authentication for risky sign-ins",
+      "Action": "Skipped",
+      "Status": "Requires Premium P2 license",
+      "Timestamp": "2026-12-07 08:58:02",
+      "Type": "ConditionalAccessPolicy",
+      "TemplatePath": "ConditionalAccess/Require multifactor authentication for risky sign-ins.json",
+      "ImportKey": "conditionalAccess"
+    },
+    {
+      "Name": "[smokeps] Secure account recovery with identity verification (Preview)",
+      "Action": "Skipped",
+      "Status": "Requires private preview: identityVerification",
+      "Timestamp": "2026-12-07 08:58:03",
+      "Type": "ConditionalAccessPolicy",
+      "TemplatePath": "ConditionalAccess/Secure account recovery with identity verification (Preview).json",
+      "ImportKey": "conditionalAccess"
+    },
+    {
+      "Name": "[smokeps] Autopilot - User Driven",
+      "Action": "Failed",
+      "Status": "HTTP 403 - Access denied - check permissions",
+      "Timestamp": "2026-12-07 08:59:00",
+      "Type": "AutopilotDeploymentProfile",
+      "HttpStatus": 403,
+      "ErrorCode": "Forbidden",
+      "TemplatePath": "Enrollment/Windows-Autopilot-Profile.json",
+      "ImportKey": "enrollmentProfiles"
+    }
+  ]
+}

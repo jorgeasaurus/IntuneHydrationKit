@@ -21,6 +21,10 @@ function Sync-IntuneWinGetProactiveRemediation {
         $escapedDisplayName = $DisplayName.Replace("'", "''")
         $filter = [uri]::EscapeDataString("displayName eq '$escapedDisplayName'")
         $response = Invoke-HydrationGraphRequest -Method GET -Uri "beta/deviceManagement/deviceHealthScripts?`$filter=$filter"
+        if ($script:StrictImportPrefix -eq $true) {
+            # Ownership does not check the name, so a strict run does not rely on the server filter alone.
+            return @($response.value | Where-Object { [string]$_.displayName -ceq $DisplayName })
+        }
         return @($response.value)
     }
 
@@ -65,9 +69,10 @@ function Sync-IntuneWinGetProactiveRemediation {
                 Write-HydrationLog -Message "  Deleted: $($Definition.DisplayName)" -Level Info
                 $results.Add((New-HydrationResult -Name $Definition.DisplayName -Id $existingRemediation.id -Type 'WinGetRemediation' -Action 'Deleted' -Status 'Removed'))
             } catch {
-                $errorMessage = Get-GraphErrorMessage -ErrorRecord $_
+                $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+                $errorMessage = $errorDetail.Message
                 Write-HydrationLog -Message "  Failed: $($Definition.DisplayName) - $errorMessage" -Level Warning
-                $results.Add((New-HydrationResult -Name $Definition.DisplayName -Id $existingRemediation.id -Type 'WinGetRemediation' -Action 'Failed' -Status $errorMessage))
+                $results.Add((New-HydrationResult -Name $Definition.DisplayName -Id $existingRemediation.id -Type 'WinGetRemediation' -Action 'Failed' -Status $errorMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode))
             }
         }
 

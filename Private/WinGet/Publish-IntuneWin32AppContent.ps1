@@ -37,9 +37,29 @@ function Publish-IntuneWin32AppContent {
     $null = Expand-IntuneWinPackageEncryptedContent -IntuneWinPath $IntuneWinPath -FileName $Metadata.FileName -DestinationPath $encryptedContentPath
     try {
         Write-Debug "Expanded encrypted Win32 content to '$encryptedContentPath'."
-        $contentVersionId = (Invoke-HydrationGraphRequest -Method POST -Uri $contentVersionUri -Body @{}).id
-        Write-Debug "Created Win32 content version '$contentVersionId' for app '$AppId'."
         $encryptedSize = (Get-Item -Path $encryptedContentPath).Length
+        $renewUploadAction = ${function:Get-IntuneWin32RenewedUploadUri}
+        $renewUploadUri = {
+            param($rejectedUploadUri)
+            $renewedUploadUri = & $renewUploadAction -AppId $AppId -ContentVersionId $contentVersionId -ContentFileId $contentFileId -ContentFileUri $contentFileUri -RejectedUploadUri $rejectedUploadUri -TimeoutSeconds $TimeoutSeconds
+            Write-Debug "Received renewed Azure Storage upload target for content file '$contentFileId': '$(Get-UploadUriForLogging -Uri $renewedUploadUri)'."
+            return $renewedUploadUri
+        }
+
+        # One content version per app. Intune refuses a second one until the first is committed, and the
+        # caller answers that, like a failed upload, by creating a new app.
+        try {
+            $contentVersionId = (Invoke-HydrationGraphRequest -Method POST -Uri $contentVersionUri -Body @{}).id
+        } catch {
+            $detail = Get-GraphErrorDetail -ErrorRecord $_
+            $policy = Get-IntuneWin32UploadPolicy
+            if ($detail.HttpStatus -ne 400 -or "$($_.ErrorDetails.Message) $($_.Exception.Message) $($detail.Message)" -notlike "*$($policy.contentNotCommittedMessage)*") {
+                throw
+            }
+            $exception = [Microsoft.PowerShell.Commands.HttpResponseException]::new("Intune refused a new content version for app '$AppId': $($detail.Message)", [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::BadRequest))
+            throw [System.Management.Automation.ErrorRecord]::new($exception, 'IntuneWin32ContentAttemptFailed', [System.Management.Automation.ErrorCategory]::InvalidResult, 'contentNotCommitted')
+        }
+        Write-Debug "Created Win32 content version '$contentVersionId' for app '$AppId'."
         $contentFileUri = "$contentVersionUri/$contentVersionId/files"
         $contentFile = Invoke-HydrationGraphRequest -Method POST -Uri $contentFileUri -Body @{
             '@odata.type' = '#microsoft.graph.mobileAppContentFile'
@@ -54,13 +74,6 @@ function Publish-IntuneWin32AppContent {
         Write-Debug "Created Win32 content file '$contentFileId' for app '$AppId' (UnencryptedSize=$([int64]$Metadata.UnencryptedSize), EncryptedSize=$encryptedSize)."
         $fileInfo = Wait-IntuneWin32ContentState -AppId $AppId -ContentVersionId $contentVersionId -FileId $contentFileId -DesiredState 'azureStorageUriRequestSuccess' -TimeoutSeconds $TimeoutSeconds
         Write-Debug "Received Azure Storage upload target for content file '$contentFileId': '$(Get-UploadUriForLogging -Uri $fileInfo.azureStorageUri)'."
-
-        $renewUploadAction = ${function:Get-IntuneWin32RenewedUploadUri}
-        $renewUploadUri = {
-            $renewedUploadUri = & $renewUploadAction -AppId $AppId -ContentVersionId $contentVersionId -ContentFileId $contentFileId -ContentFileUri $contentFileUri -TimeoutSeconds $TimeoutSeconds
-            Write-Debug "Received renewed Azure Storage upload target for content file '$contentFileId': '$(Get-UploadUriForLogging -Uri $renewedUploadUri)'."
-            return $renewedUploadUri
-        }
 
         $uploadResult = Send-IntuneWinAzureStorageChunkedUpload -FilePath $encryptedContentPath -UploadUri $fileInfo.azureStorageUri -RenewUploadUri $renewUploadUri
         Write-Debug "Uploaded encrypted content for app '$AppId' using $($uploadResult.ChunkCount) chunk(s)."

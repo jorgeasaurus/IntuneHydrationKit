@@ -359,10 +359,10 @@ function Import-CISBaseline {
                 "$($script:ImportPrefix)$policyName"
             }
 
-            # Check if policy exists using pre-fetched cache
+            # Check if policy exists using pre-fetched cache (prefixed name only in strict prefix mode)
             $unprefixedName = if ($policyContent.displayName) { $policyContent.displayName } elseif ($policyContent.name) { $policyContent.name } else { $policyName }
             $lookupNames = @($displayName)
-            if ($unprefixedName -ne $displayName) {
+            if ($script:StrictImportPrefix -ne $true -and $unprefixedName -ne $displayName) {
                 $lookupNames += $unprefixedName
             }
 

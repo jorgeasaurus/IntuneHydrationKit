@@ -54,7 +54,7 @@ function Import-IntuneAppProtectionPolicy {
 
     # Prefetch existing policies from selected platform endpoints
     # Note: App protection policies don't support $select for description, so we fetch all properties
-    $existingPolicies = @{}
+    $existingPolicies = New-HydrationNameTable
     foreach ($endpoint in @($endpointInfo | ForEach-Object { $_.Endpoint } | Select-Object -Unique)) {
         try {
             $listUri = $endpoint
@@ -165,9 +165,11 @@ function Import-IntuneAppProtectionPolicy {
             }
 
             # Check for existing policy using prefetched list - only skip if tagged by kit.
-            # Check both current prefixed and legacy unprefixed names to avoid duplicates.
+            # Check both current prefixed and legacy unprefixed names to avoid duplicates
+            # (prefixed name only in strict prefix mode).
+            $lookupNames = if ($script:StrictImportPrefix -eq $true) { @($displayName) } else { @($displayName, $template.displayName) }
             $matchedExistingName = $null
-            foreach ($lookupName in @($displayName, $template.displayName)) {
+            foreach ($lookupName in $lookupNames) {
                 if ($lookupName -and $existingPolicies.ContainsKey($lookupName) -and $existingPolicies[$lookupName].IsTagged) {
                     $matchedExistingName = $lookupName
                     break

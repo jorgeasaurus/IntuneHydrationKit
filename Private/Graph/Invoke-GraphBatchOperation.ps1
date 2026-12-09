@@ -10,7 +10,8 @@ function Invoke-GraphBatchOperation {
         For DELETE operations: must include 'Id' key (or 'Url' for the full batch URL path).
         For POST operations: must include 'BodyJson' key with JSON string payload.
         Optional keys: 'Url' (overrides BaseUrl for per-item endpoints), 'Type' (overrides ResultType),
-        'Path' (source file path), 'State' (e.g., CA policy state).
+        'Path' (source file path), 'TemplatePath' (template file, see New-HydrationResult), 'State' (e.g., CA policy state).
+        A result from a sub-response that is not 2xx carries its HttpStatus and the top-level body.error.code as ErrorCode.
     .PARAMETER Operation
         The HTTP operation: 'POST' for creation or 'DELETE' for removal.
     .PARAMETER BaseUrl
@@ -94,6 +95,26 @@ function Invoke-GraphBatchOperation {
         return $Status -ge 500 -and $Status -lt 600
     }
 
+    function Get-BatchErrorMessage {
+        # Graph can answer with a generic error.message and put the reason, such as
+        # '1267: Cannot create or update Conditional Access policies that target agents...', in
+        # error.innerError.message. The reason is the Status when it is there.
+        param(
+            [Parameter(Mandatory)]
+            [object]$Response
+        )
+
+        $graphError = $Response.body.error
+        $innerError = if ($graphError.innerError) { $graphError.innerError } else { $graphError.innererror }
+        foreach ($message in @($innerError.message, $graphError.message)) {
+            if ($message -is [string] -and -not [string]::IsNullOrWhiteSpace($message)) {
+                return $message
+            }
+        }
+
+        return "HTTP $($Response.status)"
+    }
+
     function New-ItemResultParams {
         param(
             [Parameter(Mandatory)]
@@ -106,6 +127,7 @@ function Invoke-GraphBatchOperation {
         }
 
         if ($Item.Path) { $resultParams.Path = $Item.Path }
+        if ($Item.TemplatePath) { $resultParams.TemplatePath = $Item.TemplatePath }
         if ($Item.State) { $resultParams.State = $Item.State }
         if ($Item.Platform) { $resultParams.Platform = $Item.Platform }
 
@@ -353,6 +375,11 @@ function Invoke-GraphBatchOperation {
                 Write-Verbose "Batch response for '$($item.Name)': status=$($resp.status)"
 
                 $resultParams = New-ItemResultParams -Item $item
+                if ($resp.status -ge 300) {
+                    $resultParams.HttpStatus = $resp.status
+                    $resultParams.ErrorCode = $resp.body.error.code
+                    Write-Verbose "Batch error body for '$($item.Name)': $($resp.body | ConvertTo-Json -Depth 5 -Compress)"
+                }
                 $skipReason = Get-TenantRefusalSkipReason -Item $item -Type $resultParams.Type -Response $resp
 
                 if ($skipReason) {
@@ -371,7 +398,7 @@ function Invoke-GraphBatchOperation {
                         if ($retryAfterSeconds) { $item.RetryAfter = $retryAfterSeconds }
                         $itemsToRetry += $item
                     } else {
-                        $errorMessage = if ($resp.body.error.message) { $resp.body.error.message } else { "HTTP $($resp.status)" }
+                        $errorMessage = Get-BatchErrorMessage -Response $resp
                         Write-HydrationLog -Message "  [!] Failed: $($item.Name) - $errorMessage" -Level Warning
                         $results += New-HydrationResult @resultParams -Action 'Failed' -Status "Delete failed: $errorMessage"
                     }
@@ -390,7 +417,7 @@ function Invoke-GraphBatchOperation {
                         if ($retryAfterSeconds) { $item.RetryAfter = $retryAfterSeconds }
                         $itemsToRetry += $item
                     } else {
-                        $errorMessage = if ($resp.body.error.message) { $resp.body.error.message } else { "HTTP $($resp.status)" }
+                        $errorMessage = Get-BatchErrorMessage -Response $resp
                         if (Test-IsIndeterminateCreateStatus -Status $resp.status) {
                             $statusMessage = "Create indeterminate: $errorMessage; not retried to avoid duplicate creation"
                         } else {

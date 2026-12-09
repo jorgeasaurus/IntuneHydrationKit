@@ -19,7 +19,7 @@ function Get-HydrationMobileAppDisplayName {
         [string]$DisplayName
     )
 
-    $suffix = ' - [IHD]'
+    $suffix = Get-HydrationMobileAppNameSuffix
     if ([string]::IsNullOrWhiteSpace($DisplayName)) {
         return $DisplayName
     }

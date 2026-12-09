@@ -24,6 +24,11 @@
     Application (client) ID for service principal authentication.
 .PARAMETER ClientSecret
     Client secret for service principal authentication (SecureString).
+.PARAMETER AccessToken
+    Microsoft Graph access token (SecureString) for access token authentication. Required with -SettingsPath
+    when the settings file sets authentication.mode to 'accessToken', and an error with any other mode.
+    The token's tenant (tid claim) must equal the tenant ID. It is never read from the settings file and
+    never written to logs or reports.
 .PARAMETER Environment
     Azure cloud environment. Valid values: Global, USGov, USGovDoD, Germany, China
 .PARAMETER Create
@@ -64,6 +69,10 @@
     Output directory for reports
 .PARAMETER ReportFormats
     Report formats to generate (markdown, json)
+.PARAMETER ImportPrefix
+    Name prefix for the run, a bracketed tag and one space such as '[smokeps] '. Overrides options.importPrefix
+    of a settings file. With a prefix other than the default '[IHD] ', only objects whose name starts with it count
+    as already created or as delete candidates.
 .PARAMETER WhatIf
     Run in dry-run mode without making changes to Intune
 .EXAMPLE
@@ -78,6 +87,10 @@
     ./Invoke-IntuneHydration.ps1 -TenantId "00000000-0000-0000-0000-000000000000" -Interactive -Create -All
 
     Run with all imports enabled using interactive authentication.
+.EXAMPLE
+    ./Invoke-IntuneHydration.ps1 -SettingsPath ./settings.json -AccessToken $token
+
+    Run a settings file whose authentication.mode is 'accessToken' with a token (SecureString) minted elsewhere.
 #>
 [CmdletBinding(SupportsShouldProcess, DefaultParameterSetName = 'InteractiveTui')]
 param(
@@ -87,11 +100,13 @@ param(
 
     [Parameter(ParameterSetName = 'Interactive', Mandatory = $true)]
     [Parameter(ParameterSetName = 'ServicePrincipal', Mandatory = $true)]
+    [Parameter(ParameterSetName = 'AccessToken', Mandatory = $true)]
     [ValidatePattern('^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$')]
     [string]$TenantId,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [string]$TenantName,
 
     [Parameter(ParameterSetName = 'Interactive', Mandatory = $true)]
@@ -103,91 +118,123 @@ param(
     [Parameter(ParameterSetName = 'ServicePrincipal', Mandatory = $true)]
     [SecureString]$ClientSecret,
 
+    [Parameter(ParameterSetName = 'AccessToken', Mandatory = $true)]
+    [Parameter(ParameterSetName = 'SettingsFile')]
+    [ValidateNotNull()]
+    [SecureString]$AccessToken,
+
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [ValidateSet('Global', 'USGov', 'USGovDoD', 'Germany', 'China')]
     [string]$Environment = 'Global',
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$Create,
 
     [Parameter(ParameterSetName = 'SettingsFile')]
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$Delete,
 
     [Parameter(ParameterSetName = 'SettingsFile')]
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$Force,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$VerboseOutput,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$OpenIntuneBaseline,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$ComplianceTemplates,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$AppProtection,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$NotificationTemplates,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$EnrollmentProfiles,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$DynamicGroups,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$StaticGroups,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$DeviceFilters,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$ConditionalAccess,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$MobileApps,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$CISBaselines,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$All,
 
     [Parameter(ParameterSetName = 'SettingsFile')]
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [ValidateSet('Windows', 'macOS', 'iOS', 'Android', 'Linux', 'All')]
     [string[]]$Platform = @('All'),
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [string]$ReportOutputPath,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
     [ValidateSet('markdown', 'json')]
-    [string[]]$ReportFormats
+    [string[]]$ReportFormats,
+
+    [Parameter(ParameterSetName = 'SettingsFile')]
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [ValidatePattern('^\[[A-Za-z0-9][A-Za-z0-9-]{0,18}\] $')]
+    [string]$ImportPrefix
 )
 
 $ErrorActionPreference = 'Stop'

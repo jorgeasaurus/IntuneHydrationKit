@@ -11,6 +11,8 @@ function Import-HydrationDevicePreparationPolicy {
         Prefixed policy name.
     .PARAMETER TemplateBaseName
         Legacy unprefixed template name.
+    .PARAMETER TemplateFile
+        Full path of the template file, recorded on each result as TemplatePath.
     .OUTPUTS
         Hydration result objects.
     #>
@@ -23,7 +25,10 @@ function Import-HydrationDevicePreparationPolicy {
         [string]$ProfileName,
 
         [Parameter()]
-        [string]$TemplateBaseName
+        [string]$TemplateBaseName,
+
+        [Parameter()]
+        [string]$TemplateFile
     )
 
     try {
@@ -43,12 +48,12 @@ function Import-HydrationDevicePreparationPolicy {
 
         if ($existingPolicyId) {
             Write-HydrationLog -Message "  Skipped: $ProfileName" -Level Info
-            return New-HydrationResult -Name $ProfileName -Type 'AutopilotDevicePreparation' -Id $existingPolicyId -Action 'Skipped' -Status 'Already exists'
+            return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $existingPolicyId -Action 'Skipped' -Status 'Already exists'
         }
 
         if (-not $PSCmdlet.ShouldProcess($ProfileName, "Create Autopilot device preparation policy")) {
             Write-HydrationLog -Message "  WouldCreate: $ProfileName" -Level Info
-            return New-HydrationResult -Name $ProfileName -Type 'AutopilotDevicePreparation' -Action 'WouldCreate' -Status 'DryRun'
+            return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Action 'WouldCreate' -Status 'DryRun'
         }
 
         $policyDescription = New-HydrationDescription -ExistingText $Template.description
@@ -72,7 +77,12 @@ function Import-HydrationDevicePreparationPolicy {
                 $groupName = "$($script:ImportPrefix)Windows Autopilot device preparation"
                 $safeGroupName = $groupName -replace "'", "''"
                 $groupResponse = Invoke-MgGraphRequest -Method GET -Uri "v1.0/groups?`$filter=displayName eq '$safeGroupName'" -ErrorAction Stop
-                $prepGroup = $groupResponse.value | Select-Object -First 1
+                $prepGroups = @($groupResponse.value)
+                if ($script:StrictImportPrefix -eq $true) {
+                    # Graph matches names without case; a strict run assigns only its own, exactly named group.
+                    $prepGroups = @($prepGroups | Where-Object { $_.displayName -ceq $groupName })
+                }
+                $prepGroup = $prepGroups | Select-Object -First 1
 
                 if ($prepGroup) {
                     # Set the enrollment time device membership target
@@ -95,10 +105,11 @@ function Import-HydrationDevicePreparationPolicy {
             }
         }
 
-        return New-HydrationResult -Name $ProfileName -Type 'AutopilotDevicePreparation' -Id $newPolicy.id -Action 'Created' -Status 'Success'
+        return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $newPolicy.id -Action 'Created' -Status 'Success'
     } catch {
-        $errMessage = Get-GraphErrorMessage -ErrorRecord $_
+        $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+        $errMessage = $errorDetail.Message
         Write-HydrationLog -Message "  Failed: $ProfileName - $errMessage" -Level Warning
-        return New-HydrationResult -Name $ProfileName -Type 'AutopilotDevicePreparation' -Action 'Failed' -Status $errMessage
+        return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Action 'Failed' -Status $errMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
     }
 }
