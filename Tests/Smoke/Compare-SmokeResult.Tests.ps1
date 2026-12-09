@@ -267,6 +267,40 @@ Describe 'Compare-SmokeResult' {
         }
     }
 
+    Context 'Items with different app attempts' {
+        It 'Should give the same cases and findings as the same items without attempts' {
+            $attempts = @{
+                module = @{ 'Block legacy authentication' = 1; 'Linux compliance' = 2 }
+                webapp = @{ 'Block legacy authentication' = 3 }
+            }
+            $paths = @{}
+            foreach ($tool in 'module', 'webapp') {
+                $results = Read-SmokeJson -Path (Join-Path $script:Fixtures "parity-$tool-core-create.json")
+                foreach ($item in $results.items) {
+                    if ($attempts[$tool].ContainsKey($item.name)) {
+                        $item.attempts = $attempts[$tool][$item.name]
+                    }
+                }
+                $paths[$tool] = Join-Path $TestDrive "$tool-attempts.json"
+                Write-SmokeJson -InputObject $results -Path $paths[$tool]
+            }
+            $outFile = Join-Path $TestDrive 'attempts-parity.json'
+            $plain = Invoke-Compare -Module 'parity-module-core-create.json' -WebApp 'parity-webapp-core-create.json'
+
+            & $script:ScriptPath -ModuleResultsPath $paths.module -WebAppResultsPath $paths.webapp -ExpectedOutcomesPath (Join-Path $script:Fixtures 'expected-outcomes.json') -OutFile $outFile
+            $withAttempts = Read-SmokeJson -Path $outFile
+
+            $cases = { param($Parity) @($Parity.items | ForEach-Object { "$($_.category)|$($_.templatePath)|$($_.name)|$($_.case)|$($_.finding)" }) }
+            & $cases $withAttempts | Should -Be (& $cases $plain)
+            $withAttempts.findings | Should -Be $plain.findings
+            $record = (Get-Record -Parity $withAttempts -Name 'Block legacy authentication')[0]
+            $record.case | Should -BeExactly 'match'
+            $record.finding | Should -BeFalse
+            $record.module[0].attempts | Should -Be 1
+            $record.webapp[0].attempts | Should -Be 3
+        }
+    }
+
     Context 'An item one tool reports in a delete phase' {
         It 'Is a finding only when that tool <Case>' -ForEach @(
             @{ Case = 'skipped it (not found)'; Outcome = 'skipped-other'; Message = 'Not found in tenant'; Finding = $false }

@@ -19,6 +19,8 @@
                   '1267', as in the web app), or null
     message       Status, or null
     id            Id, or null
+    attempts      Attempts, only when it is more than 0 (a WinGet Win32 app create: the apps it made,
+                  the last one included). Other items leave it out.
 
     Action                    outcome
     Created / Updated         created / updated
@@ -169,19 +171,23 @@ if ($reportExists) {
             throw "Result $index ('$rawName') in '$ReportPath' has no ImportKey or no name."
         }
         $status = "$($result['Status'])"
-        $items.Add([ordered]@{
-                category     = $result['ImportKey']
-                templatePath = if ($result['TemplatePath']) { $result['TemplatePath'] } else { $null }
-                name         = $name
-                rawName      = $rawName
-                objectType   = if ($result['Type']) { $result['Type'] } else { $null }
-                outcome      = Get-SmokeOutcome -Action $result['Action'] -Status $status
-                graphStatus  = if ($result['HttpStatus']) { [int]$result['HttpStatus'] } else { $null }
-                graphCode    = if ($result['ErrorCode']) { $result['ErrorCode'] } else { $null }
-                subCode      = Get-SmokeSubCode -Message $status
-                message      = if ($status) { $status } else { $null }
-                id           = if ($result['Id']) { $result['Id'] } else { $null }
-            })
+        $item = [ordered]@{
+            category     = $result['ImportKey']
+            templatePath = if ($result['TemplatePath']) { $result['TemplatePath'] } else { $null }
+            name         = $name
+            rawName      = $rawName
+            objectType   = if ($result['Type']) { $result['Type'] } else { $null }
+            outcome      = Get-SmokeOutcome -Action $result['Action'] -Status $status
+            graphStatus  = if ($result['HttpStatus']) { [int]$result['HttpStatus'] } else { $null }
+            graphCode    = if ($result['ErrorCode']) { $result['ErrorCode'] } else { $null }
+            subCode      = Get-SmokeSubCode -Message $status
+            message      = if ($status) { $status } else { $null }
+            id           = if ($result['Id']) { $result['Id'] } else { $null }
+        }
+        if ($result['Attempts'] -gt 0) {
+            $item.attempts = [int]$result['Attempts']
+        }
+        $items.Add($item)
     }
     if ($notResults) {
         Write-Warning "Skipped $notResults entries of Results in '$ReportPath' that have no Action and are not hydration results."

@@ -38,7 +38,8 @@
         "graphCode": { "type": ["string", "null"], "description": "error.code of the Graph response, when the tool kept it." },
         "subCode": { "type": ["string", "null"], "pattern": "^[0-9]{3,5}$", "description": "Leading numeric code of the Graph message, for example 1267 in '1267: Cannot create...'." },
         "message": { "type": ["string", "null"], "description": "The tool's message for the item." },
-        "id": { "type": ["string", "null"], "description": "Object id, when one exists." }
+        "id": { "type": ["string", "null"], "description": "Object id, when one exists." },
+        "attempts": { "type": "integer", "minimum": 1, "description": "Optional. Apps that a Win32 app create made, the published one included. Other items leave it out." }
       }
     }
   }

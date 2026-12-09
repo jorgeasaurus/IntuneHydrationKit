@@ -295,6 +295,54 @@ Describe 'ConvertTo-SmokeResult' {
         }
     }
 
+    Context 'App attempts' {
+        It 'Should write attempts as a JSON integer for a WinGet Win32 app result with Attempts' {
+            $report = New-Report -Result @{ Name = '7-Zip - [smokeps]'; Action = 'Created'; Status = '24.09'; ImportKey = 'mobileApps'; Type = 'WinGetWin32App'; Attempts = 2 }
+
+            $outFile = Invoke-Converter -ReportPath $report -Slice 'apps'
+
+            (Get-Content -LiteralPath $outFile -Raw) | Should -MatchExactly '"attempts": 2[,\r\n]'
+            $item = (Read-SmokeJson -Path $outFile)['items'][0]
+            $item['attempts'] | Should -Be 2
+        }
+
+        It 'Should leave attempts out of an item whose result <Case>' -ForEach @(
+            @{ Case = 'has no Attempts'; Result = @{ Name = '7-Zip - [smokeps]'; Action = 'Created'; Status = '24.09'; ImportKey = 'mobileApps'; Type = 'WinGetWin32App' } }
+            @{ Case = 'has Attempts 0'; Result = @{ Name = '7-Zip - [smokeps]'; Action = 'Created'; Status = '24.09'; ImportKey = 'mobileApps'; Type = 'WinGetWin32App'; Attempts = 0 } }
+        ) {
+            $outFile = Invoke-Converter -ReportPath (New-Report -Result $Result) -Slice 'apps'
+
+            (Get-Content -LiteralPath $outFile -Raw) | Should -Not -Match '"attempts"'
+            (Read-SmokeJson -Path $outFile)['items'][0].Contains('attempts') | Should -BeFalse
+        }
+
+        It 'Should declare attempts in smoke-results.schema.json as an optional integer of at least 1' {
+            $item = (Read-SmokeJson -Path (Join-Path $script:RepoRoot 'smoke/smoke-results.schema.json'))['$defs']['item']
+
+            $item['properties']['attempts']['type'] | Should -BeExactly 'integer'
+            $item['properties']['attempts']['minimum'] | Should -Be 1
+            $item['required'] | Should -Not -Contain 'attempts'
+        }
+
+        It 'Should let smoke-results.schema.json accept attempts <Attempts> as <Valid>' -ForEach @(
+            @{ Attempts = 1; Valid = $true }
+            @{ Attempts = 3; Valid = $true }
+            @{ Attempts = 0; Valid = $false }
+        ) {
+            $schema = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'smoke/smoke-results.schema.json') -Raw
+            $report = New-Report -Result @{ Name = '7-Zip - [smokeps]'; Action = 'Created'; Status = '24.09'; ImportKey = 'mobileApps'; Type = 'WinGetWin32App' }
+            $file = Read-SmokeJson -Path (Invoke-Converter -ReportPath $report -Slice 'apps')
+            # Test-Json's JSON Schema draft support differs between PowerShell versions.
+            if (-not (Test-Json -Json ($file | ConvertTo-Json -Depth 10) -Schema $schema -ErrorAction SilentlyContinue)) {
+                Set-ItResult -Skipped -Because 'Test-Json cannot validate a converter file against this schema on this PowerShell version'
+                return
+            }
+            $file['items'][0]['attempts'] = $Attempts
+
+            Test-Json -Json ($file | ConvertTo-Json -Depth 10) -Schema $schema -ErrorAction SilentlyContinue | Should -Be $Valid
+        }
+    }
+
     Context 'Entries of Results that are not hydration results' {
         It 'Should skip them with a warning and keep the results around them' {
             $report = Join-Path $TestDrive 'stray.json'
