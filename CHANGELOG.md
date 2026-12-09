@@ -7,10 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-09
+
 ### Changed
 
 - **OpenIntuneBaseline metadata matches upstream**: `Templates/OpenIntuneBaseline/releases.json` lists the Windows 4.0.1 release, and `WINDOWS/PolicyManifest.json` marks the Personal Data Encryption policy (v3.4) as deprecated. No policy template content changed.
 - **StrictImportPrefix write checks at any body depth** (tests only): The StrictImportPrefix hostile-tenant tests now use the shared `Get-HostileTenantWrite` (depth 100) to find writes that name a pre-existing object. Their own copies serialized write bodies at depth 20 and missed an id nested deeper.
+- **GitHub Actions on Node 24** (CI only): The GitHub Actions workflows now use Node 24 versions of `actions/upload-artifact` (v7.0.2), `actions/download-artifact` (v8.0.2), `actions/setup-python` (v7.1.0), `actions/upload-pages-artifact` (v5.0.0), `actions/deploy-pages` (v5.0.1) and `softprops/action-gh-release` (v3.0.5), each pinned by commit SHA. No workflow inputs or module behaviour changed.
 
 ### Fixed
 

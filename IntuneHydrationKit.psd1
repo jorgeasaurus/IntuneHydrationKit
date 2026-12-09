@@ -2,7 +2,7 @@
     # Module manifest for IntuneHydrationKit
 
     # Version number of this module
-    ModuleVersion     = '1.5.0'
+    ModuleVersion     = '1.5.1'
 
     # ID used to uniquely identify this module
     GUID              = 'f755f41b-d5fc-48db-8b11-62b7ed71b1cd'
@@ -86,22 +86,12 @@
             # Release notes for this module
             ReleaseNotes = @'
 
-## v1.5.0
+## v1.5.1
 
-- Add access-token authentication: Connect-IntuneHydration -TenantId -AccessToken and Invoke-IntuneHydration -AccessToken (or authentication.mode "accessToken" in settings). The token's tenant must match the tenant ID, and the token is never logged.
-- Add options.importPrefix and -ImportPrefix to replace the [IHD] prefix for a run. With a custom prefix, only objects with that prefix are skipped, changed or deleted.
-- Add Templates/catalog.manifest.json with the module version, import keys, Graph scopes, template hashes and the Win32 upload retry policy.
-- Results keep HttpStatus, ErrorCode, TemplatePath and ImportKey in Hydration-Summary.json, and WinGet app results add Attempts.
-- The Block all agent users Conditional Access template now targets agent users through conditions.agents, because Graph refuses AllAgentIdUsers.
-- Delete mode takes an object as the kit's own only when its name matches the template name exactly, so case-only look-alikes are no longer deleted.
-- The Autopilot device preparation group gets its service principal owner at creation, owner adds retry on 404, 429 and 5xx, and a group whose owner add fails is reported as Created with a warning.
-- Agent Conditional Access policies refused for a missing Agent 365 or Microsoft 365 E7 license, and device filters still used by assignments, are reported as Skipped instead of Failed.
-- New-IntuneStaticGroup -RequiresServicePrincipalOwner adds the service principal owner with the same retries (1, 2 and 4 seconds on 404, 429 and 5xx), and a new group whose owner add fails is reported as Created with a warning. Creates that Graph refuses with 1101 (the tenant is not authorized for a private preview feature) or 1342 (the retired AllAgentIdUsers users condition) are reported as Skipped instead of Failed.
-- Win32 uploads stop on any Failed or TimedOut state, retry Azure Storage 403 answers on the same URL, then renew the upload or recreate the app (up to 3 attempts). Diagnostics never log the SAS signature.
-- Autopilot profiles with a hyphen in the name or description now fail before the request, with the field named.
-- Graph batch errors report the inner error message when the outer one is generic.
-- A custom-prefix delete also finds the compliance script through the policy that uses it.
-- CI and smoke testing: tenant smoke test workflow (manual and weekly), smoke result contract and scripts, and a check that pull requests into main come from dev, hotfix/* or backmerge/*.
+- New-IntuneStaticGroup -RequiresServicePrincipalOwner builds the owner reference on the Graph host of the connected environment (USGov, USGovDoD, Germany, China). Before, it always used graph.microsoft.com. Commercial tenants see no change.
+- Bundled OpenIntuneBaseline metadata matches upstream: releases.json lists the Windows 4.0.1 release, and WINDOWS/PolicyManifest.json marks the Personal Data Encryption policy (v3.4) as deprecated. No policy template content changed.
+- Tests: the StrictImportPrefix hostile-tenant tests use the shared Get-HostileTenantWrite (depth 100) to find writes that name a pre-existing object.
+- CI: the remaining Node 20 GitHub Actions move to Node 24 releases, pinned by commit SHA.
 
 '@
         }
