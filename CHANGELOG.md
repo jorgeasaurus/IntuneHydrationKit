@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Unsupported policy type guard** (tests only): A template contract test now fails if any module or script source contains `Unsupported policy type`, the skip text of the CIS branch the web app removed. Unroutable CIS and OpenIntuneBaseline templates still skip with `Unsupported @odata.type: <type>`, and the existing routability tests keep every bundled template off that path. No module behaviour changed.
+
 ### Fixed
 
+- **Group Policy CIS baselines in sovereign clouds**: `Import-CISBaseline` now sends the Graph host of the connected environment in `definition@odata.bind` and `presentation@odata.bind`, so the Group Policy (ADMX) CIS baselines import in USGov (`https://graph.microsoft.us`), USGovDoD (`https://dod-graph.microsoft.us`) and China (`https://microsoftgraph.chinacloudapi.cn`). The templates keep `https://graph.microsoft.com`; the host is rewritten at import time, so the template files and the catalog hashes do not change. Commercial (Global) tenants see no change. A template test now requires every `@odata.bind` in `Templates/` to be relative or to start with `https://graph.microsoft.com/`.
 - **Smoke sub code after the HTTP prefix** (tests/smoke only): `Get-SmokeSubCode` reads the Graph sub code from single-request Status texts that start with `HTTP <status> - `, also when a `Get-GraphErrorMessage` label sits before the code (`HTTP 400 - Invalid request - 1267: ...`, `HTTP 400 - invalidRequest - 1342: ...`). Before, those items had a null `subCode` in `smoke-results.v1`. Only the module's own prefix and labels may come before the code, and the code is read for any status, as the web app does.
 
 ## [1.5.1] - 2026-12-09
