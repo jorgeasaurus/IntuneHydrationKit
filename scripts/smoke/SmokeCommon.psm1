@@ -153,6 +153,12 @@ function Get-SmokeSubCode {
     .SYNOPSIS
         Returns the leading numeric code of a Graph message ('1267: Cannot create...' gives '1267'),
         the code of a known skip reason, or $null.
+    .DESCRIPTION
+        Only the prefixes that Get-GraphErrorMessage writes may come before the code: an optional
+        'HTTP <status> - ', then an optional label and ' - ' ('Invalid request', a Graph error code
+        such as 'invalidRequest', or nothing). So 'HTTP 400 - Invalid request - 1267: Cannot...' gives
+        '1267'. The code is read for any status, as the web app does: subCode only describes the
+        failure, and graphStatus holds the status.
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -170,7 +176,7 @@ function Get-SmokeSubCode {
     if ($Message -and $Message.StartsWith($script:SmokePrivatePreviewReasonStart, [System.StringComparison]::Ordinal)) {
         return '1101'
     }
-    if ($Message -match '^\s*(\d{3,5})\s*:') {
+    if ($Message -cmatch '^\s*(?:HTTP \d{3} - )?(?:(?:Invalid request|[A-Za-z][A-Za-z0-9_.]*)? - )?(\d{3,5})\s*:') {
         return $Matches[1]
     }
 

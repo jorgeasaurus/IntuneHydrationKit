@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Smoke sub code after the HTTP prefix** (tests/smoke only): `Get-SmokeSubCode` reads the Graph sub code from single-request Status texts that start with `HTTP <status> - `, also when a `Get-GraphErrorMessage` label sits before the code (`HTTP 400 - Invalid request - 1267: ...`, `HTTP 400 - invalidRequest - 1342: ...`). Before, those items had a null `subCode` in `smoke-results.v1`. Only the module's own prefix and labels may come before the code, and the code is read for any status, as the web app does.
+
 ## [1.5.1] - 2026-12-09
 
 ### Changed
