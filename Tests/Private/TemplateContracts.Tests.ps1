@@ -307,6 +307,20 @@ Describe 'Bundled template contracts' {
         } $cisTemplates
     }
 
+    It 'Should not carry the web app''s removed Unsupported policy type skip' {
+        # The web app removed its dead CIS "case Unsupported" branch. Unroutable templates here skip with "Unsupported @odata.type".
+        $sourceFiles = @(
+            Get-ChildItem -Path (Join-Path $modulePath '*') -Include '*.ps1', '*.psm1' -File
+            foreach ($folder in 'Public', 'Private', 'scripts') {
+                Get-ChildItem -Path (Join-Path $modulePath $folder) -Include '*.ps1', '*.psm1' -File -Recurse
+            }
+        )
+
+        $sourceFiles.Count | Should -BeGreaterThan 0
+        $offenders = @($sourceFiles | Select-String -Pattern 'Unsupported policy type' -SimpleMatch | ForEach-Object { "$($_.Path):$($_.LineNumber)" })
+        $offenders | Should -BeNullOrEmpty
+    }
+
     It 'Should sanitize real templates that include invalid Graph navigation metadata' {
         $vsCodeTemplates = Get-ChildItem -Path (Join-Path $modulePath 'Templates/CISBaselines/4.0 - CIS Benchmarks/CIS - Visual Studio Code') -Filter '*.json' -File
         $templateFiles = @(
