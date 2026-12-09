@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-09
+
 ### Added
 
 - **Smoke test contract**: `smoke/` holds the expected outcomes for the weekly dev-tenant smoke test, a JSON schema for the normalized `smoke-results.v1` files, and a README. `scripts/smoke/Get-SmokeClassification.ps1` gives each result a verdict (expected, regression, collision, throttled, aborted, fixed), and `scripts/smoke/Compare-SmokeResult.ps1` compares module and web app results per template. Neither script calls Graph, and neither ships in the module.
