@@ -559,4 +559,138 @@ Describe 'Invoke-GraphBatchOperation' {
             $script:result[0].Type | Should -Be 'CustomType'
         }
     }
+
+    Context 'POST 400 agent license refusal on a Conditional Access create' {
+        BeforeAll {
+            $script:agentLicenseMessage = "1267: Cannot create or update Conditional Access policies that target agents. This capability requires a Microsoft Agent 365 or Microsoft 365 E7 license. Upgrade your organization's license and try again."
+            $script:agentLicenseStatus = 'Requires a Microsoft Agent 365 or Microsoft 365 E7 license'
+        }
+
+        It 'Should skip with the license reason when the message is in <Shape>' -ForEach @(
+            @{ Shape = 'error.message'; UseInner = $false; UseItemType = $false }
+            @{ Shape = 'error.innerError.message'; UseInner = $true; UseItemType = $false }
+            @{ Shape = 'error.message with item Type'; UseInner = $false; UseItemType = $true }
+        ) {
+            $graphError = if ($UseInner) {
+                @{ code = 'BadRequest'; message = 'Bad request'; innerError = @{ message = $script:agentLicenseMessage } }
+            } else {
+                @{ code = 'BadRequest'; message = $script:agentLicenseMessage }
+            }
+            Mock Invoke-MgGraphRequest {
+                return @{ responses = @(@{ id = '1'; status = 400; body = @{ error = $graphError } }) }
+            }
+
+            $item = @{ Name = '[IHD] Block all agent identities'; BodyJson = '{"displayName":"x"}' }
+            $resultType = 'ConditionalAccessPolicy'
+            if ($UseItemType) {
+                $item.Type = 'ConditionalAccessPolicy'
+                $resultType = 'OtherType'
+            }
+
+            $result = @(Invoke-GraphBatchOperation -Items @($item) -Operation 'POST' -BaseUrl '/identity/conditionalAccess/policies' -ResultType $resultType -RetryDelaySeconds 0)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Skipped'
+            $result[0].Status | Should -BeExactly $script:agentLicenseStatus
+            $result[0].Type | Should -Be 'ConditionalAccessPolicy'
+            Should -Invoke Invoke-MgGraphRequest -Times 1 -Exactly -Scope It
+            Should -Invoke Start-Sleep -Times 0 -Scope It
+        }
+
+        It 'Should skip with the license reason when the message is in a lowercase innererror key' {
+            $graphError = [System.Collections.Generic.Dictionary[string, object]]::new()
+            $graphError['message'] = 'Bad request'
+            $graphError['innererror'] = @{ message = $script:agentLicenseMessage }
+            Mock Invoke-MgGraphRequest {
+                return @{ responses = @(@{ id = '1'; status = 400; body = @{ error = $graphError } }) }
+            }
+
+            $result = @(Invoke-GraphBatchOperation -Items @(@{ Name = 'CA'; BodyJson = '{"displayName":"x"}' }) -Operation 'POST' -BaseUrl '/identity/conditionalAccess/policies' -ResultType 'ConditionalAccessPolicy')
+
+            $result[0].Action | Should -Be 'Skipped'
+            $result[0].Status | Should -BeExactly $script:agentLicenseStatus
+        }
+
+        It 'Should keep a Conditional Access 400 with <Case> as Failed' -ForEach @(
+            @{ Case = 'another message'; Message = 'Invalid condition' }
+            @{ Case = 'a longer error code'; Message = '1012670: unrelated code' }
+        ) {
+            Mock Invoke-MgGraphRequest {
+                return @{ responses = @(@{ id = '1'; status = 400; body = @{ error = @{ message = $Message } } }) }
+            }
+
+            $result = @(Invoke-GraphBatchOperation -Items @(@{ Name = 'CA'; BodyJson = '{"displayName":"x"}' }) -Operation 'POST' -BaseUrl '/identity/conditionalAccess/policies' -ResultType 'ConditionalAccessPolicy')
+
+            $result[0].Action | Should -Be 'Failed'
+            $result[0].Status | Should -Be $Message
+        }
+
+        It 'Should keep the license message on a non Conditional Access create as Failed' {
+            Mock Invoke-MgGraphRequest {
+                return @{ responses = @(@{ id = '1'; status = 400; body = @{ error = @{ message = $script:agentLicenseMessage } } }) }
+            }
+
+            $result = @(Invoke-GraphBatchOperation -Items @(@{ Name = 'Filter'; BodyJson = '{"displayName":"x"}' }) -Operation 'POST' -BaseUrl '/deviceManagement/assignmentFilters' -ResultType 'DeviceFilter')
+
+            $result[0].Action | Should -Be 'Failed'
+            $result[0].Status | Should -Be $script:agentLicenseMessage
+        }
+    }
+
+    Context 'DELETE 400 for a device filter that assignments use' {
+        BeforeAll {
+            $script:filterInUseStatus = 'Device filter is used by one or more assignments. Remove the filter from those assignments, then delete it again.'
+        }
+
+        It 'Should skip with the in-use reason when the message is <Shape>' -ForEach @(
+            @{ Shape = 'plain text'; Message = '5001: An assignment filter is associated with existing assignments. Delete all the assignments for the filter and try again.' }
+            @{ Shape = 'a JSON string'; Message = '{ "_version": 3, "Message": "5001:An assignment filter is associated with existing assignments. Delete all the assignments for the filter and try again." }' }
+            @{ Shape = 'text without the code'; Message = 'An assignment filter is associated with existing assignments.' }
+        ) {
+            Mock Invoke-MgGraphRequest {
+                return @{ responses = @(@{ id = '1'; status = 400; body = @{ error = @{ code = 'BadRequest'; message = $Message } } }) }
+            }
+
+            $result = @(Invoke-GraphBatchOperation -Items @(@{ Name = '[IHD] Windows 11'; Id = 'filter-1' }) -Operation 'DELETE' -BaseUrl '/deviceManagement/assignmentFilters' -ResultType 'DeviceFilter' -RetryDelaySeconds 0)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Skipped'
+            $result[0].Status | Should -BeExactly $script:filterInUseStatus
+            Should -Invoke Invoke-MgGraphRequest -Times 1 -Exactly -Scope It
+            Should -Invoke Start-Sleep -Times 0 -Scope It
+        }
+
+        It 'Should skip with the in-use reason when the filter item carries its own Url' {
+            Mock Invoke-MgGraphRequest {
+                return @{ responses = @(@{ id = '1'; status = 400; body = @{ error = @{ message = '5001: An assignment filter is associated with existing assignments.' } } }) }
+            }
+
+            $result = @(Invoke-GraphBatchOperation -Items @(@{ Name = 'Filter'; Url = '/deviceManagement/assignmentFilters/filter-1' }) -Operation 'DELETE' -ResultType 'DeviceFilter')
+
+            $result[0].Action | Should -Be 'Skipped'
+            $result[0].Status | Should -BeExactly $script:filterInUseStatus
+        }
+
+        It 'Should keep a device filter 400 with another message as Failed' {
+            Mock Invoke-MgGraphRequest {
+                return @{ responses = @(@{ id = '1'; status = 400; body = @{ error = @{ message = 'Invalid filter id' } } }) }
+            }
+
+            $result = @(Invoke-GraphBatchOperation -Items @(@{ Name = 'Filter'; Id = 'filter-1' }) -Operation 'DELETE' -BaseUrl '/deviceManagement/assignmentFilters' -ResultType 'DeviceFilter')
+
+            $result[0].Action | Should -Be 'Failed'
+            $result[0].Status | Should -Be 'Delete failed: Invalid filter id'
+        }
+
+        It 'Should keep the in-use message on a non filter delete as Failed' {
+            Mock Invoke-MgGraphRequest {
+                return @{ responses = @(@{ id = '1'; status = 400; body = @{ error = @{ message = '5001: An assignment filter is associated with existing assignments.' } } }) }
+            }
+
+            $result = @(Invoke-GraphBatchOperation -Items @(@{ Name = 'Script'; Id = 'script-1' }) -Operation 'DELETE' -BaseUrl '/deviceManagement/deviceComplianceScripts' -ResultType 'CompliancePolicy')
+
+            $result[0].Action | Should -Be 'Failed'
+            $result[0].Status | Should -BeLike 'Delete failed: 5001*'
+        }
+    }
 }

@@ -226,6 +226,7 @@ Describe 'Test-IntunePrerequisites' {
             $messageData = $messages | ForEach-Object { $_.MessageData }
             $messageData | Should -Not -Contain '  • Azure AD Premium P2 not detected. Risk-based Conditional Access templates will be skipped:'
             $messageData | Should -Not -Contain '  • Some Conditional Access templates use private preview features and will be skipped unless the tenant is explicitly authorized.'
+            $messageData | Should -Not -Contain '  • Conditional Access templates that target agents will be skipped unless the tenant has a Microsoft Agent 365 or Microsoft 365 E7 license:'
         }
 
         It 'Should probe mobile app and WinGet remediation access when MobileApps is selected' {
@@ -825,6 +826,36 @@ Describe 'Test-IntunePrerequisites' {
             $messageData | Should -Contain "    ↳ 'Require password change for high-risk users'"
             $messageData | Should -Contain "    ↳ 'Block high risk agent identities'"
             $messageData | Should -Contain "    ↳ 'Block access to Office365 apps for users with insider risk'"
+        }
+
+        It 'Should emit a note naming the Conditional Access templates that need an agent license' {
+            Mock Invoke-MgGraphRequest {
+                param($Uri)
+
+                if ($Uri -like '*organization*') {
+                    return @{ value = @(@{ displayName = 'Test' }) }
+                } elseif ($Uri -like '*subscribedSkus*') {
+                    return @{
+                        value = @(@{
+                                capabilityStatus = 'Enabled'
+                                skuPartNumber    = 'ENTERPRISEPACK'
+                                servicePlans     = @(@{
+                                        servicePlanName    = 'INTUNE_A'
+                                        provisioningStatus = 'Success'
+                                    })
+                            })
+                    }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $messages = @()
+            Test-IntunePrerequisites -InformationVariable messages -InformationAction Continue | Out-Null
+
+            $messageData = $messages | ForEach-Object { $_.MessageData }
+            $messageData | Should -Contain '  • Conditional Access templates that target agents will be skipped unless the tenant has a Microsoft Agent 365 or Microsoft 365 E7 license:'
+            $messageData | Should -Contain "    ↳ 'Block all agent identities from accessing resources'"
+            $messageData | Should -Contain "    ↳ 'Block all agent users from accessing resources'"
+            $messageData | Should -Contain "    ↳ 'Block high risk agent identities from accessing resources'"
         }
 
         It 'Should not treat <ServicePlanName> as a Premium P2 license' -ForEach @(

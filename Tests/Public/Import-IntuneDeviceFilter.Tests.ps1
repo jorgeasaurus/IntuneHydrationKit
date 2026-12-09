@@ -357,6 +357,35 @@ Describe 'Import-IntuneDeviceFilter' {
             $deletedItems[0].Name | Should -Be 'Test Filter'
         }
 
+        It 'Should skip a filter that assignments still use' {
+            Mock Test-HydrationKitObject { return $true } -ModuleName IntuneHydrationKit
+
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET') {
+                    return @{
+                        value = @(
+                            @{ id = 'filter-1'; displayName = 'Test Filter'; description = 'Imported by Intune Hydration Kit' }
+                        )
+                    }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*$batch*') {
+                    return @{
+                        responses = @(
+                            @{ id = '1'; status = 400; body = @{ error = @{ code = 'BadRequest'; message = '{ "_version": 3, "Message": "5001:An assignment filter is associated with existing assignments. Delete all the assignments for the filter and try again." }' } } }
+                        )
+                    }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneDeviceFilter -RemoveExisting -Confirm:$false | Where-Object { $_ })
+
+            $result | Should -HaveCount 1
+            $result[0].Name | Should -Be 'Test Filter'
+            $result[0].Action | Should -Be 'Skipped'
+            $result[0].Status | Should -BeExactly 'Device filter is used by one or more assignments. Remove the filter from those assignments, then delete it again.'
+        }
+
         It 'Should verify the full filter object when the list response omits description' {
             Mock Invoke-MgGraphRequest {
                 param($Method, $Uri)

@@ -59,6 +59,18 @@ Describe 'Import-IntuneConditionalAccessPolicy' {
         }
     }
 
+    Context 'Bundled agent users template' {
+        It 'Should target agent users through the agents condition' {
+            $templateFile = Join-Path $PSScriptRoot '../../Templates/ConditionalAccess/Block all agent users from accessing resources.json'
+            $templateText = Get-Content -Path $templateFile -Raw -Encoding utf8
+            $template = $templateText | ConvertFrom-Json
+
+            $templateText | Should -Not -Match 'AllAgentIdUsers'
+            @($template.conditions.agents.includeAgentUsers) | Should -Be @('All')
+            @($template.conditions.users.includeUsers) | Should -Be @('None')
+        }
+    }
+
     Context 'Create Mode' {
         BeforeAll {
             # Create template directory and files
