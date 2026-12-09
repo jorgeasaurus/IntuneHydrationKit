@@ -14,7 +14,9 @@
     outcome       from Action and, for Skipped, from Status (see below)
     graphStatus   HttpStatus, or null
     graphCode     ErrorCode, or null
-    subCode       leading numeric code of Status ('1267: Cannot...' gives '1267'), the Graph code of a
+    subCode       leading numeric code of Status ('1267: Cannot...' gives '1267'), also after the
+                  'HTTP <status> - ' prefix and label of a single-request failure ('HTTP 400 - Invalid
+                  request - 1267: Cannot...' gives '1267', for any status), the Graph code of a
                   known skip reason, as in the web app ('Requires a Microsoft Agent 365 or Microsoft 365 E7
                   license' gives '1267', the retired 'AllAgentIdUsers' condition reason gives '1342', and
                   'Requires tenant authorization for Microsoft Graph private preview feature: <feature>'

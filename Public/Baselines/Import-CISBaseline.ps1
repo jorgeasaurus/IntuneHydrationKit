@@ -251,6 +251,8 @@ function Import-CISBaseline {
     Write-HydrationLog @logParams
 
     $policiesToCreate = @()
+    # Graph host of the connected cloud, resolved by the first body that carries a commercial @odata.bind reference
+    $graphBaseUri = $null
 
     function Update-CISSecretSettingValues {
         param(
@@ -439,6 +441,16 @@ function Import-CISBaseline {
                     if ($definitionValue -and $definitionValue.PSObject.Properties['presentationValues']) {
                         $definitionValue.presentationValues = @($definitionValue.presentationValues)
                     }
+                }
+
+                # Templates name the commercial Graph host in @odata.bind references; send the connected cloud's host.
+                # An environment Get-HydrationGraphEnvironmentInfo does not know fails this policy below.
+                if ((Convert-HydrationODataBindHost -InputObject $importBody.definitionValues) -gt 0) {
+                    if (-not $graphBaseUri) {
+                        $graphEnvironment = (Get-MgContext).Environment
+                        $graphBaseUri = (Get-HydrationGraphEnvironmentInfo -Environment ($graphEnvironment ? $graphEnvironment : 'Global')).Endpoint
+                    }
+                    $null = Convert-HydrationODataBindHost -InputObject $importBody.definitionValues -GraphBaseUri $graphBaseUri
                 }
             }
 

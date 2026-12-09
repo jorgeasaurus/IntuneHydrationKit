@@ -106,7 +106,28 @@ Describe 'Get-SmokeSubCode' {
     It "Should return '<Expected>' for '<Message>'" -ForEach @(
         @{ Message = '1267: Cannot create or update Conditional Access policies that target agents.'; Expected = '1267' }
         @{ Message = ' 1101 : The tenant is not authorized.'; Expected = '1101' }
-        @{ Message = 'Invalid request - 1267: Cannot create'; Expected = $null }
+        # Single-request failures: Get-GraphErrorMessage writes 'HTTP <status> - <label> - <Graph message>'.
+        @{ Message = 'HTTP 400 - Invalid request - 1267: Cannot create or update Conditional Access policies that target agents.'; Expected = '1267' }
+        @{ Message = 'HTTP 400 - invalidRequest - 1342: retired.'; Expected = '1342' }
+        @{ Message = 'HTTP 400 -  - 1267: Cannot create.'; Expected = '1267' }
+        @{ Message = 'HTTP 400 - 1267: Cannot create.'; Expected = '1267' }
+        # Without a status, Get-GraphErrorMessage leaves out the HTTP prefix and keeps the label.
+        @{ Message = 'Invalid request - 1267: Cannot create'; Expected = '1267' }
+        @{ Message = 'invalidRequest - 1342: retired.'; Expected = '1342' }
+        @{ Message = ' - 1267: Cannot create.'; Expected = '1267' }
+        # The code is read for any status; graphStatus holds the status.
+        @{ Message = 'HTTP 500 - UnknownError - 1101: The tenant must be explicitly authorized to use the private preview feature: X.'; Expected = '1101' }
+        @{ Message = 'HTTP 403 - Authorization_RequestDenied - 1267: Cannot create.'; Expected = '1267' }
+        # A Forbidden error code replaces the Graph message, so the code is gone.
+        @{ Message = 'HTTP 403 - Access denied - check permissions'; Expected = $null }
+        @{ Message = 'HTTP 400 - Invalid request - check template format'; Expected = $null }
+        @{ Message = 'HTTP 429'; Expected = $null }
+        @{ Message = 'HTTP 400 - Invalid request - 112670: Cannot create'; Expected = $null }
+        @{ Message = '112670: Cannot create'; Expected = $null }
+        @{ Message = 'HTTP 400 - Invalid request - 1267 Cannot create'; Expected = $null }
+        @{ Message = 'HTTP 400 - Invalid request - Policy 1267: Cannot create'; Expected = $null }
+        @{ Message = 'Error 1267: Cannot create'; Expected = $null }
+        @{ Message = 'http 400 - invalidRequest - 1267: Cannot create'; Expected = $null }
         @{ Message = '12: Too short'; Expected = $null }
         @{ Message = 'Invalid request'; Expected = $null }
         @{ Message = ''; Expected = $null }
