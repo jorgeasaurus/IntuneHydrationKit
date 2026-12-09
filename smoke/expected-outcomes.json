@@ -26,7 +26,7 @@
       "phase": "create",
       "expect": {
         "module": {
-          "outcome": "failed",
+          "outcome": "skipped-gated",
           "subCode": "1267"
         },
         "webapp": {
@@ -45,7 +45,7 @@
       "phase": "create",
       "expect": {
         "module": {
-          "outcome": "failed",
+          "outcome": "skipped-gated",
           "subCode": "1267"
         },
         "webapp": {

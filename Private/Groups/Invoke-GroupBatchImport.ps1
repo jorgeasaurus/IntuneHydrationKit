@@ -403,8 +403,10 @@ function Invoke-GroupBatchImport {
         # answer the separate owners/$ref call with 404 for a group it created seconds ago (run
         # 48067005821: four 404s over 7 seconds). The separate call stays as the fallback.
         foreach ($groupDef in $spOwnerGroups) {
-            $ownerRef = $null
+            $groupId = $null
             $ownerSetAtCreate = $false
+            $recovered = $false
+            $ownerRef = $null
             if ($servicePrincipalId) {
                 $ownerRef = @{ "@odata.id" = "$graphBaseUri/v1.0/servicePrincipals/$servicePrincipalId" }
             }
@@ -415,69 +417,63 @@ function Invoke-GroupBatchImport {
                     $groupBodyWithOwner = $groupBody.Clone()
                     $groupBodyWithOwner['owners@odata.bind'] = @($ownerRef['@odata.id'])
                     try {
-                        $newGroup = Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBodyWithOwner -ErrorAction Stop
+                        $groupId = (Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBodyWithOwner -ErrorAction Stop).id
                         $ownerSetAtCreate = $true
                     } catch {
-                        # A 4xx means no group was created, so creating it again without the owner is safe.
+                        # A 400/403/404 means no group was created, so creating it again without the owner is safe.
                         $createStatus = Get-GraphStatusCode -ErrorRecord $_
                         if ($createStatus -ne 400 -and $createStatus -ne 403 -and $createStatus -ne 404) {
                             throw
                         }
                         Write-Verbose "  Create with owner for '$($groupDef.displayName)' failed ($createStatus). Creating it without the owner and adding the owner afterwards."
-                        $newGroup = Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop
+                        $groupId = (Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop).id
                     }
                 } else {
-                    $newGroup = Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop
+                    $groupId = (Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop).id
                 }
             } catch {
+                $statusCode = Get-GraphStatusCode -ErrorRecord $_
                 $errorMessage = Get-GraphErrorMessage -ErrorRecord $_
-                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -HttpStatus (Get-GraphStatusCode -ErrorRecord $_) -Action 'Failed' -Status $errorMessage
-                Write-Warning "  Failed: $($groupDef.displayName) - $errorMessage"
-                continue
+                if ($null -ne $statusCode -and $statusCode -lt 500) {
+                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -HttpStatus $statusCode -Action 'Failed' -Status $errorMessage
+                    Write-Warning "  Failed: $($groupDef.displayName) - $errorMessage"
+                    continue
+                }
+
+                # Outcome unknown: the group may exist. Never send a second create.
+                $verification = Resolve-HydrationIndeterminateGroupCreate -GroupDefinition $groupDef -ResultTypeName $resultTypeName -Reason "Creation returned $errorMessage"
+                if ($verification.Action -eq 'Failed') {
+                    $results += $verification
+                    continue
+                }
+                $groupId = $verification.Id
+                $recovered = $true
             }
 
             if (-not $servicePrincipalId) {
-                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $newGroup.id -Action 'Created' -Status 'Created (SP owner not available)'
+                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $groupId -Action 'Created' -Status 'Created (SP owner not available)'
                 Write-Verbose "  Created: $($groupDef.displayName) (SP owner unavailable)"
                 continue
             }
 
             if ($ownerSetAtCreate) {
-                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $newGroup.id -Action 'Created' -Status 'Created with service principal owner'
+                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $groupId -Action 'Created' -Status 'Created with service principal owner'
                 Write-Verbose "  Created: $($groupDef.displayName) (with SP owner set at creation)"
                 continue
             }
 
             # The group exists from here on, so a failed owner add never makes the result Failed.
-            # Fallback when the create-with-owner request was refused: add the owner afterwards. Graph can
-            # answer 404 for a group it created a moment ago. That, 429 and 5xx are retried after 1, 2 and 4 seconds.
-            $ownerError = $null
-            foreach ($delaySeconds in 0, 1, 2, 4) {
-                if ($delaySeconds -gt 0) {
-                    Write-Verbose "  Owner add for '$($groupDef.displayName)' failed. Retrying in $delaySeconds second(s)."
-                    Start-Sleep -Seconds $delaySeconds
-                }
-                try {
-                    $null = Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups/$($newGroup.id)/owners/`$ref" -Body $ownerRef -ErrorAction Stop
-                    $ownerError = $null
-                    break
-                } catch {
-                    $ownerError = $_
-                    $ownerStatus = Get-GraphStatusCode -ErrorRecord $_
-                    if ($ownerStatus -ne 404 -and $ownerStatus -ne 429 -and -not ($ownerStatus -ge 500 -and $ownerStatus -lt 600)) {
-                        break
-                    }
-                }
-            }
-
+            $ownerError = Add-HydrationGroupServicePrincipalOwner -GroupId $groupId -ServicePrincipalId $servicePrincipalId -GraphBaseUri $graphBaseUri -CheckExisting:$recovered
             if ($ownerError) {
-                $ownerMessage = Get-GraphErrorMessage -ErrorRecord $ownerError
-                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $newGroup.id -Action 'Created' -Status "Created, but the service principal owner was not added: $ownerMessage"
-                Write-HydrationLog -Message "  Created: $($groupDef.displayName), but the service principal owner was not added - $ownerMessage" -Level Warning
+                $status = "Created, but the service principal owner was not added: $ownerError"
+                Write-HydrationLog -Message "  Created: $($groupDef.displayName), but the service principal owner was not added - $ownerError" -Level Warning
+            } elseif ($recovered) {
+                $status = 'Created with service principal owner (found after indeterminate creation response)'
             } else {
-                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $newGroup.id -Action 'Created' -Status 'Created with service principal owner'
-                Write-Verbose "  Created: $($groupDef.displayName) (with SP owner)"
+                $status = 'Created with service principal owner'
             }
+            $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $groupId -Action 'Created' -Status $status
+            Write-Verbose "  Created: $($groupDef.displayName) - $status"
         }
     }
 

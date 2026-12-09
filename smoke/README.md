@@ -74,7 +74,8 @@ Each tool writes one `smoke-results.v1` file per slice (`core`, `apps`, `cis`) a
 - `templatePath` is relative to `Templates/`, with `/` separators. It is `null` when the tool does not know it.
 - `name` is the object name without the smoke tag. `rawName` is the name the tool reported.
 - `outcome` is `created`, `updated`, `skipped-exists`, `skipped-gated`, `skipped-inuse`, `skipped-other`, `failed`, `deleted`, `would-create` or `would-delete`. A success is `created`, `updated`, `deleted`, `would-create` or `would-delete`.
-- `subCode` is the leading number of a Graph message, for example `1267` in `1267: Cannot create...`. `Get-SmokeSubCode` parses it.
+- `subCode` is the leading number of a Graph message, for example `1267` in `1267: Cannot create...`. `Get-SmokeSubCode` parses it. A skip reason that replaces the Graph message keeps the Graph code, as in the web app: `Requires a Microsoft Agent 365 or Microsoft 365 E7 license` gives `1267`, `Microsoft Graph no longer accepts the 'AllAgentIdUsers' users condition that this template uses, ...` gives `1342`, and a reason that starts with `Requires tenant authorization for Microsoft Graph private preview feature: ` gives `1101`. The module's pre-flight skip `Requires private preview: <feature>` has no Graph code, so its `subCode` is `null`.
+- `attempts` is optional: a Win32 app create that recorded its app attempts has it (the apps that the create made, the published one included), and every other item leaves it out. It is not a required field of `smoke-results.v1`, so the schema version does not change. The module converter writes it from `Attempts` in `Hydration-Summary.json`. `Compare-SmokeResult.ps1` compares outcomes and ignores it.
 
 The join key is `category` + `templatePath` + `name`, ignoring case, with runs of whitespace collapsed. When an item has no `templatePath`, the key is `category` + `name`. `Get-SmokeJoinKey` returns `category|templatePath|name`, or `category||name` without a path.
 
@@ -138,7 +139,7 @@ Add an entry only for an outcome you understand, such as a licence gate, a previ
      "templatePath": "ConditionalAccess/Block all agent users from accessing resources.json",
      "phase": "create",
      "expect": {
-       "module": { "outcome": "failed", "subCode": "1267" },
+       "module": { "outcome": "skipped-gated", "subCode": "1267" },
        "webapp": { "outcome": "skipped-gated", "subCode": "1267" }
      },
      "reason": "Needs a Microsoft Agent 365 or Microsoft 365 E7 licence",

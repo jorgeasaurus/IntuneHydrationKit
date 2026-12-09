@@ -433,11 +433,12 @@ Describe 'The module offline mode end to end' {
         $diff.findings | Should -Be 0
     }
 
-    It 'Classifies the agent templates as expected: Graph refused them with 1267' {
+    It 'Classifies the agent templates as expected: skipped for the agent license that Graph refused with 1267' {
         foreach ($name in 'Block all agent users from accessing resources', 'Block all agent identities from accessing resources') {
             $record = @(Get-ClassificationRecord -Slice core -Phase create -Name $name)
             $record | Should -HaveCount 1
             $record[0].verdict | Should -Be 'expected'
+            $record[0].outcome | Should -Be 'skipped-gated'
             $record[0].subCode | Should -Be '1267'
         }
     }
@@ -474,7 +475,7 @@ Describe 'The module offline mode end to end' {
     It 'Writes a red summary with the parity table and the inventory verdict' {
         $script:Verdict.red | Should -BeTrue
         $script:Verdict.fingerprint | Should -Match '^[0-9a-f]{64}$'
-        $script:Summary | Should -Match '\| module \| core \| \d+ \| 2 \| \d+ \| 0 \| 0 \| \d+ \| 0 \|'
+        $script:Summary | Should -Match '\| module \| core \| \d+ \| 0 \| \d+ \| 0 \| 0 \| \d+ \| 0 \|'
         $script:Summary | Should -Match '### core create'
         $script:Summary | Should -Match 'parity-regression'
         $script:Summary | Should -Match 'no pre-existing object changed'

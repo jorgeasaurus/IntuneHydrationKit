@@ -1,5 +1,6 @@
 function Test-HydrationTemplateNameMatch {
     [CmdletBinding()]
+    [OutputType([bool])]
     param(
         [Parameter(Mandatory)]
         [string]$Name,
@@ -15,15 +16,25 @@ function Test-HydrationTemplateNameMatch {
         return $false
     }
 
-    if ($script:StrictImportPrefix -eq $true) {
-        if (-not $Name.StartsWith($Prefix, [System.StringComparison]::Ordinal)) {
-            return $false
-        }
-        return $KnownTemplateNames.Contains($Name) -or $KnownTemplateNames.Contains($Name.Substring($Prefix.Length))
+    # Strict prefix mode: only names that carry the import prefix are ever in scope.
+    $hasPrefix = $Name.StartsWith($Prefix, [System.StringComparison]::Ordinal)
+    if ($script:StrictImportPrefix -eq $true -and -not $hasPrefix) {
+        return $false
     }
 
-    $escapedPrefix = [regex]::Escape($Prefix)
-    $unprefixedName = $Name -replace "^$escapedPrefix", ''
+    # Exact match only: callers build the set with OrdinalIgnoreCase, so the stored
+    # name is compared again with -ceq to keep look-alikes out of delete scope.
+    $candidateNames = @($Name)
+    if ($hasPrefix) {
+        $candidateNames += $Name.Substring($Prefix.Length)
+    }
 
-    return $KnownTemplateNames.Contains($Name) -or $KnownTemplateNames.Contains($unprefixedName)
+    foreach ($candidateName in $candidateNames) {
+        $storedName = $null
+        if ($KnownTemplateNames.TryGetValue($candidateName, [ref]$storedName) -and $storedName -ceq $candidateName) {
+            return $true
+        }
+    }
+
+    return $false
 }

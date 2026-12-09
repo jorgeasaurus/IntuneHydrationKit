@@ -14,9 +14,16 @@
     outcome       from Action and, for Skipped, from Status (see below)
     graphStatus   HttpStatus, or null
     graphCode     ErrorCode, or null
-    subCode       leading numeric code of Status ('1267: Cannot...' gives '1267'), or null
+    subCode       leading numeric code of Status ('1267: Cannot...' gives '1267'), the Graph code of a
+                  known skip reason, as in the web app ('Requires a Microsoft Agent 365 or Microsoft 365 E7
+                  license' gives '1267', the retired 'AllAgentIdUsers' condition reason gives '1342', and
+                  'Requires tenant authorization for Microsoft Graph private preview feature: <feature>'
+                  gives '1101'), or null. The module's pre-flight 'Requires private preview: <feature>' has
+                  no Graph code and gives null.
     message       Status, or null
     id            Id, or null
+    attempts      Attempts, only when it is more than 0 (a WinGet Win32 app create: the apps it made,
+                  the last one included). Other items leave it out.
 
     Action                    outcome
     Created / Updated         created / updated
@@ -32,10 +39,16 @@
                                                                                     Group already exists (race condition);
                                                                                     Group already exists with correct owner; Already current
     licen[cs]e, private preview, FeatureUnavailable,                skipped-gated   Requires Premium P2 license; Requires private preview: <feature>;
-    InsufficientPermissions, No DEP token                                           Missing Windows Driver Update license (...);
+    InsufficientPermissions, No DEP token,                                          Requires a Microsoft Agent 365 or Microsoft 365 E7 license;
+    'AllAgentIdUsers' users condition                                               Requires tenant authorization for Microsoft Graph private
+                                                                                    preview feature: <feature>;
+                                                                                    Microsoft Graph no longer accepts the 'AllAgentIdUsers' users
+                                                                                    condition that this template uses, ...;
+                                                                                    Missing Windows Driver Update license (...);
                                                                                     FeatureUnavailable; InsufficientPermissions; No DEP token configured
-    must be disabled, in use, existing assignments                  skipped-inuse   Not deleted: policy is <state> (must be disabled)
-                                                                                    Not deleted: in use by a compliance policy
+    must be disabled, in use, existing assignments,                 skipped-inuse   Not deleted: policy is <state> (must be disabled)
+    used by one or more assignments                                                 Not deleted: in use by a compliance policy;
+                                                                                    Device filter is used by one or more assignments. ...
     anything else                                                   skipped-other   Already deleted; Group exists after indeterminate creation response;
                                                                                     No packages; Unsupported @odata.type: <type>; Missing @odata.type;
                                                                                     Unknown @odata.type: <type>; No endpoint mapping for <folder>;
@@ -119,9 +132,9 @@ $actionOutcomes = @{
 
 # Rules for Skipped results, tried in order against Status. No match gives skipped-other.
 $skippedOutcomes = [ordered]@{
-    'already (exists|current)'                                                           = 'skipped-exists'
-    'licen[cs]e|private preview|FeatureUnavailable|InsufficientPermissions|No DEP token' = 'skipped-gated'
-    'must be disabled|\bin use\b|existing assignments'                                   = 'skipped-inuse'
+    'already (exists|current)'                                                                                             = 'skipped-exists'
+    "licen[cs]e|private preview|FeatureUnavailable|InsufficientPermissions|No DEP token|'AllAgentIdUsers' users condition" = 'skipped-gated'
+    'must be disabled|\bin use\b|existing assignments|used by one or more assignments'                                     = 'skipped-inuse'
 }
 
 function Get-SmokeOutcome {
@@ -165,19 +178,23 @@ if ($reportExists) {
             throw "Result $index ('$rawName') in '$ReportPath' has no ImportKey or no name."
         }
         $status = "$($result['Status'])"
-        $items.Add([ordered]@{
-                category     = $result['ImportKey']
-                templatePath = if ($result['TemplatePath']) { $result['TemplatePath'] } else { $null }
-                name         = $name
-                rawName      = $rawName
-                objectType   = if ($result['Type']) { $result['Type'] } else { $null }
-                outcome      = Get-SmokeOutcome -Action $result['Action'] -Status $status
-                graphStatus  = if ($result['HttpStatus']) { [int]$result['HttpStatus'] } else { $null }
-                graphCode    = if ($result['ErrorCode']) { $result['ErrorCode'] } else { $null }
-                subCode      = Get-SmokeSubCode -Message $status
-                message      = if ($status) { $status } else { $null }
-                id           = if ($result['Id']) { $result['Id'] } else { $null }
-            })
+        $item = [ordered]@{
+            category     = $result['ImportKey']
+            templatePath = if ($result['TemplatePath']) { $result['TemplatePath'] } else { $null }
+            name         = $name
+            rawName      = $rawName
+            objectType   = if ($result['Type']) { $result['Type'] } else { $null }
+            outcome      = Get-SmokeOutcome -Action $result['Action'] -Status $status
+            graphStatus  = if ($result['HttpStatus']) { [int]$result['HttpStatus'] } else { $null }
+            graphCode    = if ($result['ErrorCode']) { $result['ErrorCode'] } else { $null }
+            subCode      = Get-SmokeSubCode -Message $status
+            message      = if ($status) { $status } else { $null }
+            id           = if ($result['Id']) { $result['Id'] } else { $null }
+        }
+        if ($result['Attempts'] -gt 0) {
+            $item.attempts = [int]$result['Attempts']
+        }
+        $items.Add($item)
     }
     if ($notResults) {
         Write-Warning "Skipped $notResults entries of Results in '$ReportPath' that have no Action and are not hydration results."

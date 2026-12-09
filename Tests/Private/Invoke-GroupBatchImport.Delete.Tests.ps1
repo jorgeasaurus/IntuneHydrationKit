@@ -89,6 +89,32 @@ Describe 'Invoke-GroupBatchImport delete mode' {
         $result[0].Action | Should -Be 'Deleted'
     }
 
+    It 'Should not delete tagged groups whose name differs in case from the kit name' {
+        Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' } {
+            return @{
+                value = @(
+                    @{ id = 'id-exact'; displayName = '[IHD] Windows Devices'; description = 'Imported by Intune Hydration Kit' }
+                    @{ id = 'id-prefix-case'; displayName = '[ihd] Windows Devices'; description = 'Imported by Intune Hydration Kit' }
+                    @{ id = 'id-name-case'; displayName = '[IHD] windows devices'; description = 'Imported by Intune Hydration Kit' }
+                )
+            }
+        }
+
+        Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
+            return @{
+                responses = @(
+                    @{ id = '1'; status = 204 }
+                )
+            }
+        }
+
+        $result = Invoke-GroupBatchImport -GroupType 'Dynamic' -Delete -KnownNames (Get-TestGroupNameSet -Name 'Windows Devices')
+
+        $result | Should -HaveCount 1
+        $result[0].Name | Should -Be '[IHD] Windows Devices'
+        $result[0].Action | Should -Be 'Deleted'
+    }
+
     It 'Should return WouldDelete action in WhatIf mode' {
         Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' } {
             return @{

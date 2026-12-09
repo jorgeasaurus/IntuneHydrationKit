@@ -184,10 +184,7 @@ Describe 'Module offline smoke run' {
     }
 
     It 'Sends no write that names a pre-existing object' {
-        $writes = @($SmokeOfflineTenant.Requests | Where-Object { $_.Method -ne 'GET' } | Where-Object {
-                $reference = "$($_.Path) $($_.Body | ConvertTo-Json -Depth 20 -Compress)"
-                @($ForeignIds | Where-Object { $reference.Contains($_) }).Count -gt 0
-            })
+        $writes = Get-HostileTenantWrite -Tenant $SmokeOfflineTenant -Id $ForeignIds
         $writes | ForEach-Object { "$($_.Method) $($_.Path)" } | Should -BeNullOrEmpty
     }
 

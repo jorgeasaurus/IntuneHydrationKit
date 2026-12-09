@@ -21,7 +21,7 @@
       "templatePath": "ConditionalAccess/Block all agent users from accessing resources.json",
       "phase": "create",
       "expect": {
-        "module": { "outcome": "failed", "subCode": "1267" },
+        "module": { "outcome": "skipped-gated", "subCode": "1267" },
         "webapp": { "outcome": "skipped-gated", "subCode": "1267" }
       },
       "reason": "Needs an agent licence.",
@@ -32,7 +32,7 @@
       "category": "conditionalAccess",
       "name": "Block all agent identities from accessing resources",
       "phase": "create",
-      "expect": { "module": { "outcome": "failed", "subCode": "1267" } },
+      "expect": { "module": { "outcome": "skipped-gated", "subCode": "1267" } },
       "reason": "Needs an agent licence.",
       "added": "2026-12-07"
     },

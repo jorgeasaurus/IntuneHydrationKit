@@ -108,14 +108,14 @@ Describe 'ConvertTo-SmokeResult' {
             $item.templatePath | Should -BeExactly $TemplatePath
         }
 
-        It 'Should keep the Graph status, code, sub code and message of the batch failure' {
+        It 'Should keep the Graph status, code, sub code and message of the agent license skip' {
             $item = Get-ResultItem -Results $script:Results -RawName '[smokeps] Block all agent users from accessing resources'
 
-            $item.outcome | Should -BeExactly 'failed'
+            $item.outcome | Should -BeExactly 'skipped-gated'
             $item.graphStatus | Should -Be 400
             $item.graphCode | Should -BeExactly 'BadRequest'
             $item.subCode | Should -BeExactly '1267'
-            $item.message | Should -BeLike '1267: Cannot create or update Conditional Access policies that target agents.*'
+            $item.message | Should -BeExactly 'Requires a Microsoft Agent 365 or Microsoft 365 E7 license'
             $item.objectType | Should -BeExactly 'ConditionalAccessPolicy'
             $item.id | Should -BeNullOrEmpty
         }
@@ -208,8 +208,12 @@ Describe 'ConvertTo-SmokeResult' {
             @{ Status = 'No DEP token configured'; Outcome = 'skipped-gated' }
             @{ Status = 'FeatureUnavailable'; Outcome = 'skipped-gated' }
             @{ Status = 'InsufficientPermissions'; Outcome = 'skipped-gated' }
+            @{ Status = 'Requires a Microsoft Agent 365 or Microsoft 365 E7 license'; Outcome = 'skipped-gated' }
+            @{ Status = "Microsoft Graph no longer accepts the 'AllAgentIdUsers' users condition that this template uses, so the policy cannot be created until the template is updated"; Outcome = 'skipped-gated' }
+            @{ Status = 'Requires tenant authorization for Microsoft Graph private preview feature: AccountRecovery'; Outcome = 'skipped-gated' }
             @{ Status = 'Not deleted: policy is enabled (must be disabled)'; Outcome = 'skipped-inuse' }
             @{ Status = 'Not deleted: policy is enabledForReportingButNotEnforced (must be disabled)'; Outcome = 'skipped-inuse' }
+            @{ Status = 'Device filter is used by one or more assignments. Remove the filter from those assignments, then delete it again.'; Outcome = 'skipped-inuse' }
             @{ Status = 'Already deleted'; Outcome = 'skipped-other' }
             @{ Status = 'Group exists after indeterminate creation response'; Outcome = 'skipped-other' }
             @{ Status = 'No packages'; Outcome = 'skipped-other' }
@@ -227,6 +231,32 @@ Describe 'ConvertTo-SmokeResult' {
 
             $results.items[0].outcome | Should -BeExactly $Outcome
             $results.items[0].message | Should -BeExactly $Status
+        }
+
+        It 'Should give the agent license skip the sub code 1267, as the web app does' {
+            $report = New-Report -Result @{ Name = '[smokeps] Item'; Action = 'Skipped'; Status = 'Requires a Microsoft Agent 365 or Microsoft 365 E7 license'; HttpStatus = 400; ErrorCode = 'BadRequest'; ImportKey = 'conditionalAccess' }
+
+            $item = (Read-SmokeResult -Path (Invoke-Converter -ReportPath $report)).items[0]
+
+            $item.outcome | Should -BeExactly 'skipped-gated'
+            $item.subCode | Should -BeExactly '1267'
+            $item.graphStatus | Should -Be 400
+            $item.graphCode | Should -BeExactly 'BadRequest'
+        }
+
+        It 'Should give the <Code> skip the sub code <Code>, as the web app does' -ForEach @(
+            @{ Code = '1342'; Status = "Microsoft Graph no longer accepts the 'AllAgentIdUsers' users condition that this template uses, so the policy cannot be created until the template is updated" }
+            @{ Code = '1101'; Status = 'Requires tenant authorization for Microsoft Graph private preview feature: AccountRecovery' }
+        ) {
+            $report = New-Report -Result @{ Name = '[smokeps] Item'; Action = 'Skipped'; Status = $Status; HttpStatus = 400; ErrorCode = 'BadRequest'; ImportKey = 'conditionalAccess' }
+
+            $item = (Read-SmokeResult -Path (Invoke-Converter -ReportPath $report)).items[0]
+
+            $item.outcome | Should -BeExactly 'skipped-gated'
+            $item.subCode | Should -BeExactly $Code
+            $item.message | Should -BeExactly $Status
+            $item.graphStatus | Should -Be 400
+            $item.graphCode | Should -BeExactly 'BadRequest'
         }
 
         It "Should not read 'in user' as in use" {
@@ -279,6 +309,54 @@ Describe 'ConvertTo-SmokeResult' {
 
             (Read-SmokeJson -Path $outFile)['items'] -is [array] | Should -BeTrue
             @((Read-SmokeResult -Path $outFile).items) | Should -HaveCount 1
+        }
+    }
+
+    Context 'App attempts' {
+        It 'Should write attempts as a JSON integer for a WinGet Win32 app result with Attempts' {
+            $report = New-Report -Result @{ Name = '7-Zip - [smokeps]'; Action = 'Created'; Status = '24.09'; ImportKey = 'mobileApps'; Type = 'WinGetWin32App'; Attempts = 2 }
+
+            $outFile = Invoke-Converter -ReportPath $report -Slice 'apps'
+
+            (Get-Content -LiteralPath $outFile -Raw) | Should -MatchExactly '"attempts": 2[,\r\n]'
+            $item = (Read-SmokeJson -Path $outFile)['items'][0]
+            $item['attempts'] | Should -Be 2
+        }
+
+        It 'Should leave attempts out of an item whose result <Case>' -ForEach @(
+            @{ Case = 'has no Attempts'; Result = @{ Name = '7-Zip - [smokeps]'; Action = 'Created'; Status = '24.09'; ImportKey = 'mobileApps'; Type = 'WinGetWin32App' } }
+            @{ Case = 'has Attempts 0'; Result = @{ Name = '7-Zip - [smokeps]'; Action = 'Created'; Status = '24.09'; ImportKey = 'mobileApps'; Type = 'WinGetWin32App'; Attempts = 0 } }
+        ) {
+            $outFile = Invoke-Converter -ReportPath (New-Report -Result $Result) -Slice 'apps'
+
+            (Get-Content -LiteralPath $outFile -Raw) | Should -Not -Match '"attempts"'
+            (Read-SmokeJson -Path $outFile)['items'][0].Contains('attempts') | Should -BeFalse
+        }
+
+        It 'Should declare attempts in smoke-results.schema.json as an optional integer of at least 1' {
+            $item = (Read-SmokeJson -Path (Join-Path $script:RepoRoot 'smoke/smoke-results.schema.json'))['$defs']['item']
+
+            $item['properties']['attempts']['type'] | Should -BeExactly 'integer'
+            $item['properties']['attempts']['minimum'] | Should -Be 1
+            $item['required'] | Should -Not -Contain 'attempts'
+        }
+
+        It 'Should let smoke-results.schema.json accept attempts <Attempts> as <Valid>' -ForEach @(
+            @{ Attempts = 1; Valid = $true }
+            @{ Attempts = 3; Valid = $true }
+            @{ Attempts = 0; Valid = $false }
+        ) {
+            $schema = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'smoke/smoke-results.schema.json') -Raw
+            $report = New-Report -Result @{ Name = '7-Zip - [smokeps]'; Action = 'Created'; Status = '24.09'; ImportKey = 'mobileApps'; Type = 'WinGetWin32App' }
+            $file = Read-SmokeJson -Path (Invoke-Converter -ReportPath $report -Slice 'apps')
+            # Test-Json's JSON Schema draft support differs between PowerShell versions.
+            if (-not (Test-Json -Json ($file | ConvertTo-Json -Depth 10) -Schema $schema -ErrorAction SilentlyContinue)) {
+                Set-ItResult -Skipped -Because 'Test-Json cannot validate a converter file against this schema on this PowerShell version'
+                return
+            }
+            $file['items'][0]['attempts'] = $Attempts
+
+            Test-Json -Json ($file | ConvertTo-Json -Depth 10) -Schema $schema -ErrorAction SilentlyContinue | Should -Be $Valid
         }
     }
 
@@ -346,14 +424,16 @@ Describe 'A Conditional Access run of the module, converted and classified: <Sha
         # The shape of live run 47994498991: a generic error.message, the reason in innerError.message.
         Shape     = 'the reason in innerError.message'
         ErrorBody = @{ code = 'BadRequest'; message = 'The server could not process the request because it is malformed or incorrect.'; innerError = @{ message = '1267: Cannot create or update Conditional Access policies that target agents. Contact your administrator.' } }
-        Message   = '1267: Cannot create or update Conditional Access policies that target agents. Contact your administrator.'
+        Outcome   = 'skipped-gated'
+        Message   = 'Requires a Microsoft Agent 365 or Microsoft 365 E7 license'
         SubCode   = '1267'
         Verdict   = 'expected'
     }
     @{
         Shape     = 'the reason in error.message'
         ErrorBody = @{ code = 'BadRequest'; message = '1267: Cannot create or update Conditional Access policies that target agents. Contact your administrator.' }
-        Message   = '1267: Cannot create or update Conditional Access policies that target agents. Contact your administrator.'
+        Outcome   = 'skipped-gated'
+        Message   = 'Requires a Microsoft Agent 365 or Microsoft 365 E7 license'
         SubCode   = '1267'
         Verdict   = 'expected'
     }
@@ -361,6 +441,7 @@ Describe 'A Conditional Access run of the module, converted and classified: <Sha
         # The entries are not loosened: a 400 that does not carry 1267 is still a finding.
         Shape     = 'a generic 400 with no reason'
         ErrorBody = @{ code = 'BadRequest'; message = 'The server could not process the request because it is malformed or incorrect.'; innerError = @{ 'request-id' = 'r1' } }
+        Outcome   = 'failed'
         Message   = 'The server could not process the request because it is malformed or incorrect.'
         SubCode   = $null
         Verdict   = 'regression-changed'
@@ -409,13 +490,13 @@ Describe 'A Conditional Access run of the module, converted and classified: <Sha
         $script:Classification = Read-SmokeJson -Path $classificationPath
     }
 
-    It 'Should give the agent template failure its status, code, sub code and template path' {
+    It 'Should give the agent template result its outcome, status, code, sub code and template path' {
         $item = Get-ResultItem -Results $script:Results -RawName '[smokeps] Block all agent users from accessing resources'
 
         $item.name | Should -BeExactly 'Block all agent users from accessing resources'
         $item.category | Should -BeExactly 'conditionalAccess'
         $item.templatePath | Should -BeExactly 'ConditionalAccess/Block all agent users from accessing resources.json'
-        $item.outcome | Should -BeExactly 'failed'
+        $item.outcome | Should -BeExactly $Outcome
         $item.message | Should -BeExactly $Message
         $item.graphStatus | Should -Be 400
         $item.graphCode | Should -BeExactly 'BadRequest'
@@ -531,10 +612,14 @@ Describe 'A core create run of the module against a fake tenant, converted and c
         $script:Results.items | ForEach-Object { $_.templatePath | Should -BeIn $catalog -Because "'$($_.rawName)' maps to a catalog file" }
     }
 
-    It 'Should classify the agent Conditional Access failures as expected' {
+    It 'Should classify the agent Conditional Access license skips as expected' {
         $agentRecords = @($script:Classification['items'] | Where-Object { $_['name'] -like 'Block all agent*' })
 
         $agentRecords | Should -HaveCount 2
-        $agentRecords | ForEach-Object { $_['verdict'] | Should -BeExactly 'expected' }
+        $agentRecords | ForEach-Object {
+            $_['outcome'] | Should -BeExactly 'skipped-gated'
+            $_['subCode'] | Should -BeExactly '1267'
+            $_['verdict'] | Should -BeExactly 'expected'
+        }
     }
 }

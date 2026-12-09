@@ -12,7 +12,7 @@ Describe 'Invoke-GraphBatchOperation result fields' {
 
     Context 'A POST batch where one sub-response is a 400' {
         BeforeAll {
-            $script:AgentMessage = '1267: Cannot create or update Conditional Access policies that target agents. Contact your administrator.'
+            $script:AgentMessage = '1003: The policy contains invalid conditions.'
             Mock Invoke-MgGraphRequest {
                 @{
                     responses = @(
@@ -72,7 +72,7 @@ Describe 'Invoke-GraphBatchOperation result fields' {
     Context 'A failed sub-response whose reason is in innerError.message' {
         BeforeAll {
             $script:GenericMessage = 'The server could not process the request because it is malformed or incorrect.'
-            $script:AgentReason = '1267: Cannot create or update Conditional Access policies that target agents. This capability requires a Microsoft Agent 365 or Microsoft 365 E7 license.'
+            $script:AgentReason = '1003: The policy contains invalid conditions. Remove the unsupported application from the policy.'
             Mock Invoke-MgGraphRequest {
                 # Keys are case-sensitive here, as they can be in a deserialized Graph response.
                 $camelCase = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
@@ -139,7 +139,7 @@ Describe 'Invoke-GraphBatchOperation result fields' {
             Mock Invoke-MgGraphRequest {
                 @{
                     responses = @(
-                        @{ id = '1'; status = 400; body = @{ error = @{ code = 'BadRequest'; message = '5001: The filter is in use' } } }
+                        @{ id = '1'; status = 400; body = @{ error = @{ code = 'BadRequest'; message = '1001: The filter id is not valid' } } }
                         @{ id = '2'; status = 404; body = @{ error = @{ code = 'ResourceNotFound'; message = 'Not found' } } }
                     )
                 }
@@ -158,7 +158,7 @@ Describe 'Invoke-GraphBatchOperation result fields' {
             $result = $script:Results | Where-Object { $_.Name -eq '[IHD] In use' }
 
             $result.Action | Should -BeExactly 'Failed'
-            $result.Status | Should -BeExactly 'Delete failed: 5001: The filter is in use'
+            $result.Status | Should -BeExactly 'Delete failed: 1001: The filter id is not valid'
             $result.HttpStatus | Should -Be 400
             $result.ErrorCode | Should -BeExactly 'BadRequest'
         }
@@ -170,6 +170,51 @@ Describe 'Invoke-GraphBatchOperation result fields' {
             $result.Status | Should -BeExactly 'Already deleted'
             $result.HttpStatus | Should -Be 404
             $result.ErrorCode | Should -BeExactly 'ResourceNotFound'
+        }
+    }
+
+    Context 'A tenant refusal reported as Skipped' {
+        BeforeAll {
+            Mock Invoke-MgGraphRequest {
+                $requests = if ($Body -is [string]) { ($Body | ConvertFrom-Json).requests } else { $Body.requests }
+                if (@($requests)[0].method -eq 'DELETE') {
+                    return @{ responses = @(@{ id = '1'; status = 400; body = @{ error = @{ code = 'BadRequest'; message = '5001: The filter is associated with existing assignments' } } }) }
+                }
+                @{
+                    responses = @(@{
+                            id     = '1'
+                            status = 400
+                            body   = @{ error = @{ code = 'BadRequest'; message = '1267: Cannot create or update Conditional Access policies that target agents. This capability requires a Microsoft Agent 365 or Microsoft 365 E7 license.' } }
+                        })
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $script:CreateResult = InModuleScope IntuneHydrationKit {
+                $item = @{
+                    Name         = '[IHD] Block all agent users from accessing resources'
+                    TemplatePath = Join-Path $script:TemplatesPath 'ConditionalAccess/Block all agent users from accessing resources.json'
+                    BodyJson     = '{"displayName":"[IHD] Block all agent users from accessing resources"}'
+                }
+                Invoke-GraphBatchOperation -Items @($item) -Operation 'POST' -BaseUrl '/identity/conditionalAccess/policies' -ResultType 'ConditionalAccessPolicy'
+            }
+            $script:DeleteResult = InModuleScope IntuneHydrationKit {
+                Invoke-GraphBatchOperation -Items @(@{ Name = '[IHD] In use'; Id = 'filter-1' }) -Operation 'DELETE' -BaseUrl '/deviceManagement/assignmentFilters' -ResultType 'DeviceFilter' -MaxRetries 0
+            }
+        }
+
+        It 'Should keep the HTTP status, error code and TemplatePath on a skipped agent license refusal' {
+            $script:CreateResult.Action | Should -BeExactly 'Skipped'
+            $script:CreateResult.Status | Should -BeExactly 'Requires a Microsoft Agent 365 or Microsoft 365 E7 license'
+            $script:CreateResult.HttpStatus | Should -Be 400
+            $script:CreateResult.ErrorCode | Should -BeExactly 'BadRequest'
+            $script:CreateResult.TemplatePath | Should -BeExactly 'ConditionalAccess/Block all agent users from accessing resources.json'
+        }
+
+        It 'Should keep the HTTP status and error code on a skipped in-use filter delete' {
+            $script:DeleteResult.Action | Should -BeExactly 'Skipped'
+            $script:DeleteResult.Status | Should -BeLike 'Device filter is used by one or more assignments*'
+            $script:DeleteResult.HttpStatus | Should -Be 400
+            $script:DeleteResult.ErrorCode | Should -BeExactly 'BadRequest'
         }
     }
 }

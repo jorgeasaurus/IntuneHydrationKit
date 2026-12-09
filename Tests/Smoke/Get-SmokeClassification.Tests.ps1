@@ -57,7 +57,7 @@ Describe 'Get-SmokeClassification' {
 
             $record.reason | Should -Be 'Needs an agent licence.'
             $record.entryIssue | Should -Be 'jorgeasaurus/IntuneHydrationKit#48'
-            $record.message | Should -Match '^1267:'
+            $record.message | Should -BeExactly 'Requires a Microsoft Agent 365 or Microsoft 365 E7 license'
         }
 
         It 'Should keep the Graph details of a regression' {

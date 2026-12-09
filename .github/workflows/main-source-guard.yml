@@ -1,0 +1,46 @@
+name: Main source guard
+
+# Pull requests into main must come from this repository's dev branch (release merge)
+# or a same-repo backmerge/* or hotfix/* branch. Rules: scripts/ci/Test-MainPrSource.ps1.
+#
+# The job checks out the pull request merge commit (the actions/checkout default for
+# pull_request) and runs the script from it. A pull request into main from a branch based
+# on dev carries the script, so the guard applies before it reaches main. If the script is
+# missing from the merge commit, the job fails closed.
+#
+# With pull_request, GitHub runs this workflow file and the script from the pull request
+# itself, so a pull request that edits either one could weaken the guard. Reviewers should
+# check changes to .github/workflows/main-source-guard.yml and scripts/ci/Test-MainPrSource.ps1.
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  source-branch:
+    name: Require dev source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out pull request merge commit
+        uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Verify pull request source
+        shell: bash
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          TARGET_REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ ! -f scripts/ci/Test-MainPrSource.ps1 ]; then
+            echo "::error::scripts/ci/Test-MainPrSource.ps1 is missing from the pull request merge commit, so this check cannot verify the source branch. Base the branch on dev, or restore the script."
+            exit 1
+          fi
+          pwsh -NoLogo -NoProfile -File scripts/ci/Test-MainPrSource.ps1

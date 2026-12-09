@@ -60,8 +60,11 @@ Describe 'Compare-SmokeResult' {
 
             $record.reason | Should -Be 'Needs an agent licence.'
             $record.entryIssue | Should -Be 'jorgeasaurus/IntuneHydrationKit#48'
-            $record.module[0].outcome | Should -Be 'failed'
+            $record.module[0].outcome | Should -Be 'skipped-gated'
+            $record.module[0].subCode | Should -Be '1267'
             $record.webapp[0].outcome | Should -Be 'skipped-gated'
+            $record.webapp[0].subCode | Should -Be '1267'
+            $record.webapp[0].message | Should -BeExactly 'Requires a Microsoft Agent 365 or Microsoft 365 E7 license'
         }
 
         It 'Should give an allowed only-in item the reason from onlyIn' {
@@ -266,6 +269,72 @@ Describe 'Compare-SmokeResult' {
         }
     }
 
+    Context 'Both tools skip a Conditional Access policy for the retired agent users condition' {
+        It 'Should give the module and web app skipped-gated 1342 items the same failure and no finding' {
+            $report = Join-Path $TestDrive 'retired-report.json'
+            Set-Content -LiteralPath $report -Value (@{
+                    Results = @(@{
+                            Name = '[smokeps] Retired condition policy'; Type = 'ConditionalAccessPolicy'; Action = 'Skipped'; HttpStatus = 400; ErrorCode = 'BadRequest'
+                            Status = "Microsoft Graph no longer accepts the 'AllAgentIdUsers' users condition that this template uses, so the policy cannot be created until the template is updated"
+                            ImportKey = 'conditionalAccess'; TemplatePath = 'ConditionalAccess/Retired condition policy.json'
+                        })
+                } | ConvertTo-Json -Depth 5)
+            $paths = @{ module = Join-Path $TestDrive 'retired-module.json'; webapp = Join-Path $TestDrive 'retired-webapp.json' }
+            & (Join-Path $PSScriptRoot '../../scripts/smoke/ConvertTo-SmokeResult.ps1') -ReportPath $report -OutFile $paths.module -Prefix '[smokeps] ' -Slice 'core' -Phase 'create' -Mode 'live' -ToolSha ('2' * 40)
+            $moduleItem = @((Read-SmokeJson -Path $paths.module).items)[0]
+            $webApp = Read-SmokeJson -Path (Join-Path $script:Fixtures 'parity-webapp-core-create.json')
+            $webApp.items = @([ordered]@{
+                    category = 'conditionalAccess'; templatePath = 'ConditionalAccess/Retired condition policy.json'; name = 'Retired condition policy'
+                    rawName = '[smokeweb] Retired condition policy'; objectType = 'conditionalAccess'; outcome = 'skipped-gated'
+                    graphStatus = 400; graphCode = 'BadRequest'; subCode = '1342'; message = $moduleItem.message; id = $null
+                })
+            Write-SmokeJson -InputObject $webApp -Path $paths.webapp
+            $outFile = Join-Path $TestDrive 'retired-parity.json'
+
+            & $script:ScriptPath -ModuleResultsPath $paths.module -WebAppResultsPath $paths.webapp -ExpectedOutcomesPath (Join-Path $script:Fixtures 'expected-outcomes.json') -OutFile $outFile
+            $record = (Get-Record -Parity (Read-SmokeJson -Path $outFile) -Name 'Retired condition policy')[0]
+
+            $moduleItem.outcome | Should -BeExactly 'skipped-gated'
+            $moduleItem.subCode | Should -BeExactly '1342'
+            $record.case | Should -BeExactly 'same-failure'
+            $record.finding | Should -BeFalse
+        }
+    }
+
+    Context 'Items with different app attempts' {
+        It 'Should give the same cases and findings as the same items without attempts' {
+            $attempts = @{
+                module = @{ 'Block legacy authentication' = 1; 'Linux compliance' = 2 }
+                webapp = @{ 'Block legacy authentication' = 3 }
+            }
+            $paths = @{}
+            foreach ($tool in 'module', 'webapp') {
+                $results = Read-SmokeJson -Path (Join-Path $script:Fixtures "parity-$tool-core-create.json")
+                foreach ($item in $results.items) {
+                    if ($attempts[$tool].ContainsKey($item.name)) {
+                        $item.attempts = $attempts[$tool][$item.name]
+                    }
+                }
+                $paths[$tool] = Join-Path $TestDrive "$tool-attempts.json"
+                Write-SmokeJson -InputObject $results -Path $paths[$tool]
+            }
+            $outFile = Join-Path $TestDrive 'attempts-parity.json'
+            $plain = Invoke-Compare -Module 'parity-module-core-create.json' -WebApp 'parity-webapp-core-create.json'
+
+            & $script:ScriptPath -ModuleResultsPath $paths.module -WebAppResultsPath $paths.webapp -ExpectedOutcomesPath (Join-Path $script:Fixtures 'expected-outcomes.json') -OutFile $outFile
+            $withAttempts = Read-SmokeJson -Path $outFile
+
+            $cases = { param($Parity) @($Parity.items | ForEach-Object { "$($_.category)|$($_.templatePath)|$($_.name)|$($_.case)|$($_.finding)" }) }
+            & $cases $withAttempts | Should -Be (& $cases $plain)
+            $withAttempts.findings | Should -Be $plain.findings
+            $record = (Get-Record -Parity $withAttempts -Name 'Block legacy authentication')[0]
+            $record.case | Should -BeExactly 'match'
+            $record.finding | Should -BeFalse
+            $record.module[0].attempts | Should -Be 1
+            $record.webapp[0].attempts | Should -Be 3
+        }
+    }
+
     Context 'An item one tool reports in a delete phase' {
         It 'Is a finding only when that tool <Case>' -ForEach @(
             @{ Case = 'skipped it (not found)'; Outcome = 'skipped-other'; Message = 'Not found in tenant'; Finding = $false }
@@ -292,5 +361,22 @@ Describe 'Compare-SmokeResult' {
             $record.case | Should -Be 'only-in-webapp'
             $record.finding | Should -Be $Finding
         }
+    }
+}
+
+Describe 'Web app result fixtures' {
+    # A blocked web app task reports its skip reason, not the Graph message, and the web app gives the
+    # reason its sub code (knownSubCode in scripts/smoke/results.ts). A fixture with the Graph message
+    # describes a web app that no longer exists.
+    It "Should give '<Name>' in <File> the web app's skip reason for sub code <SubCode>" -ForEach @(
+        Get-ChildItem -Path (Join-Path $PSScriptRoot 'Fixtures') -Filter '*webapp*.json' | ForEach-Object {
+            $file = $_.Name
+            $json = Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json -AsHashtable
+            @($json['items']) | Where-Object { $_ -and $_['outcome'] -eq 'skipped-gated' -and $_['subCode'] -in '1267', '1342', '1101' } |
+                ForEach-Object { @{ File = $file; Name = $_['name']; SubCode = $_['subCode']; Message = $_['message'] } }
+        }
+    ) {
+        $Message | Should -Not -Match '^\s*\d{3,5}\s*:'
+        Get-SmokeSubCode -Message $Message | Should -BeExactly $SubCode
     }
 }
