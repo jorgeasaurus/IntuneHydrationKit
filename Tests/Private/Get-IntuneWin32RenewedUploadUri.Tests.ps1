@@ -1,8 +1,11 @@
 #Requires -Modules Pester
 
 BeforeAll {
-    . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphRequest.ps1
+    . $PSScriptRoot/../../Private/Auth/Get-HydrationGraphEnvironmentInfo.ps1
     . $PSScriptRoot/../../Private/Graph/Get-GraphStatusCode.ps1
+    . $PSScriptRoot/../../Private/Graph/Resolve-GraphErrorRecord.ps1
+    . $PSScriptRoot/../../Private/Graph/Get-HydrationBatchRetryAfterSeconds.ps1
+    . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphRequest.ps1
     . $PSScriptRoot/../../Private/Graph/Get-GraphErrorMessage.ps1
     . $PSScriptRoot/../../Private/Graph/Get-GraphErrorDetail.ps1
     . $PSScriptRoot/../../Public/Logging/Write-HydrationLog.ps1

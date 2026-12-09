@@ -16,11 +16,12 @@ function Get-HydrationGraphAccessIssue {
         [string]$RoleHint = 'Use a Global Administrator account with active Intune service access.'
     )
 
-    $statusCode = Get-GraphStatusCode -ErrorRecord $ErrorRecord
-    $rawMessage = if ($ErrorRecord.ErrorDetails -and $ErrorRecord.ErrorDetails.Message) {
-        $ErrorRecord.ErrorDetails.Message
+    $sourceRecord = Resolve-GraphErrorRecord -ErrorRecord $ErrorRecord
+    $statusCode = Get-GraphStatusCode -ErrorRecord $sourceRecord
+    $rawMessage = if ($sourceRecord.ErrorDetails -and $sourceRecord.ErrorDetails.Message) {
+        $sourceRecord.ErrorDetails.Message
     } else {
-        $ErrorRecord.Exception.Message
+        $sourceRecord.Exception.Message
     }
 
     if (-not $statusCode) {

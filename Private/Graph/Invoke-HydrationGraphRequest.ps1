@@ -37,7 +37,7 @@ function Invoke-HydrationGraphRequest {
             $graphEndpoint = if ($script:GraphEndpoint) {
                 $script:GraphEndpoint.TrimEnd('/')
             } else {
-                'https://graph.microsoft.com'
+                (Get-HydrationGraphEnvironmentInfo -Environment 'Global').GraphEndpoint.TrimEnd('/')
             }
 
             if ($RawUri.StartsWith($graphEndpoint, [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -116,59 +116,12 @@ function Invoke-HydrationGraphRequest {
             [int]$BaseDelaySeconds
         )
 
-        $headerCandidates = @(
-            $ErrorRecord.Exception.ResponseHeaders,
-            $ErrorRecord.Exception.Response.Headers,
-            $ErrorRecord.Exception.Headers
-        )
-
-        foreach ($headers in $headerCandidates) {
-            if (-not $headers) {
-                continue
-            }
-
-            foreach ($headerName in @('Retry-After', 'retry-after')) {
-                $headerValue = $null
-                if ($headers -is [System.Collections.IDictionary] -and $headers.Contains($headerName)) {
-                    $headerValue = $headers[$headerName]
-                } elseif ($headers.PSObject -and $headers.PSObject.Properties[$headerName]) {
-                    $headerValue = $headers.$headerName
-                }
-
-                $parsedValue = 0
-                if ([int]::TryParse([string]$headerValue, [ref]$parsedValue) -and $parsedValue -gt 0) {
-                    return $parsedValue
-                }
-            }
+        $retryAfterSeconds = Get-HydrationBatchRetryAfterSeconds -ErrorRecord $ErrorRecord
+        if ($null -ne $retryAfterSeconds -and $retryAfterSeconds -gt 0) {
+            return $retryAfterSeconds
         }
 
         return $BaseDelaySeconds * [Math]::Pow(2, $Attempt - 1)
-    }
-
-    function Resolve-GraphErrorRecord {
-        param(
-            [Parameter(Mandatory)]
-            [System.Management.Automation.ErrorRecord]$ErrorRecord
-        )
-
-        $candidateRecords = @(
-            $ErrorRecord,
-            $ErrorRecord.Exception.ErrorRecord,
-            $ErrorRecord.Exception.InnerException.ErrorRecord
-        )
-
-        foreach ($candidateRecord in $candidateRecords) {
-            if ($null -eq $candidateRecord) {
-                continue
-            }
-
-            $candidateStatusCode = Get-GraphStatusCode -ErrorRecord $candidateRecord
-            if ($null -ne $candidateStatusCode) {
-                return $candidateRecord
-            }
-        }
-
-        return $ErrorRecord
     }
 
     $resolvedUri = Resolve-GraphUri -RawUri $Uri

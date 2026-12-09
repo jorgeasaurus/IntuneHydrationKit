@@ -2,6 +2,7 @@
 
 BeforeAll {
     # Import the function under test
+    . (Join-Path $PSScriptRoot '..\..\Private\Auth\Get-HydrationEnabledServicePlan.ps1')
     $functionPath = Join-Path $PSScriptRoot '..\..\Private\Auth\Test-WindowsDriverUpdateLicense.ps1'
     . $functionPath
 }
