@@ -2,7 +2,7 @@
     # Module manifest for IntuneHydrationKit
 
     # Version number of this module
-    ModuleVersion     = '1.5.1'
+    ModuleVersion     = '1.5.2'
 
     # ID used to uniquely identify this module
     GUID              = 'f755f41b-d5fc-48db-8b11-62b7ed71b1cd'
@@ -86,12 +86,11 @@
             # Release notes for this module
             ReleaseNotes = @'
 
-## v1.5.1
+## v1.5.2
 
-- New-IntuneStaticGroup -RequiresServicePrincipalOwner builds the owner reference on the Graph host of the connected environment (USGov, USGovDoD, Germany, China). Before, it always used graph.microsoft.com. Commercial tenants see no change.
-- Bundled OpenIntuneBaseline metadata matches upstream: releases.json lists the Windows 4.0.1 release, and WINDOWS/PolicyManifest.json marks the Personal Data Encryption policy (v3.4) as deprecated. No policy template content changed.
-- Tests: the StrictImportPrefix hostile-tenant tests use the shared Get-HostileTenantWrite (depth 100) to find writes that name a pre-existing object.
-- CI: the remaining Node 20 GitHub Actions move to Node 24 releases, pinned by commit SHA.
+- CIS Group Policy baselines import in sovereign clouds: Import-CISBaseline sends the Graph host of the connected environment (USGov, USGovDoD, China) in definition@odata.bind and presentation@odata.bind. The template files and catalog hashes do not change, and commercial tenants see no change.
+- Tests: a template contract test fails if a module or script source contains the removed web app skip text "Unsupported policy type". No module behaviour changed.
+- Smoke tests: Get-SmokeSubCode reads the Graph sub code after the "HTTP <status> - " prefix and the module label (tests/smoke only).
 
 '@
         }
