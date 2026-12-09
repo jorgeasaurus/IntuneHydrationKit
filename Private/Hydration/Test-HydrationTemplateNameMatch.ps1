@@ -1,5 +1,6 @@
 function Test-HydrationTemplateNameMatch {
     [CmdletBinding()]
+    [OutputType([bool])]
     param(
         [Parameter(Mandatory)]
         [string]$Name,
@@ -15,8 +16,19 @@ function Test-HydrationTemplateNameMatch {
         return $false
     }
 
-    $escapedPrefix = [regex]::Escape($Prefix)
-    $unprefixedName = $Name -replace "^$escapedPrefix", ''
+    # Exact match only: callers build the set with OrdinalIgnoreCase, so the stored
+    # name is compared again with -ceq to keep look-alikes out of delete scope.
+    $candidateNames = @($Name)
+    if ($Name.StartsWith($Prefix, [System.StringComparison]::Ordinal)) {
+        $candidateNames += $Name.Substring($Prefix.Length)
+    }
 
-    return $KnownTemplateNames.Contains($Name) -or $KnownTemplateNames.Contains($unprefixedName)
+    foreach ($candidateName in $candidateNames) {
+        $storedName = $null
+        if ($KnownTemplateNames.TryGetValue($candidateName, [ref]$storedName) -and $storedName -ceq $candidateName) {
+            return $true
+        }
+    }
+
+    return $false
 }
