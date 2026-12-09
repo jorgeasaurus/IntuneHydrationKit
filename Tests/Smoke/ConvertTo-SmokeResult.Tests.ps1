@@ -244,6 +244,18 @@ Describe 'ConvertTo-SmokeResult' {
             $item.graphCode | Should -BeExactly 'BadRequest'
         }
 
+        It 'Should read the sub code after the HTTP prefix and label of a single-request failure' {
+            $status = 'HTTP 400 - Invalid request - 1267: Cannot create or update Conditional Access policies that target agents.'
+            $report = New-Report -Result @{ Name = '[smokeps] Item'; Action = 'Failed'; Status = $status; HttpStatus = 400; ErrorCode = 'BadRequest'; ImportKey = 'conditionalAccess' }
+
+            $item = (Read-SmokeResult -Path (Invoke-Converter -ReportPath $report)).items[0]
+
+            $item.outcome | Should -BeExactly 'failed'
+            $item.subCode | Should -BeExactly '1267'
+            $item.message | Should -BeExactly $status
+            $item.graphStatus | Should -Be 400
+        }
+
         It 'Should give the <Code> skip the sub code <Code>, as the web app does' -ForEach @(
             @{ Code = '1342'; Status = "Microsoft Graph no longer accepts the 'AllAgentIdUsers' users condition that this template uses, so the policy cannot be created until the template is updated" }
             @{ Code = '1101'; Status = 'Requires tenant authorization for Microsoft Graph private preview feature: AccountRecovery' }
