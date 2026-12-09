@@ -876,6 +876,7 @@ Describe 'Import-CISBaseline' {
             }
 
             Mock Get-GraphPagedResults { return @() } -ModuleName IntuneHydrationKit
+            Mock Get-MgContext { $null } -ModuleName IntuneHydrationKit
             Mock Copy-DeepObject { param($InputObject) return ($InputObject | ConvertTo-Json -Depth 100 | ConvertFrom-Json -Depth 100) } -ModuleName IntuneHydrationKit
         }
 
@@ -913,5 +914,162 @@ Describe 'Import-CISBaseline' {
 
             ($result | Where-Object { $_.Name -eq '[IHD] Bitlocker Policy' }).Action | Should -Be 'Created'
         }
+    }
+}
+
+Describe 'Import-CISBaseline Graph host in @odata.bind references' {
+    BeforeAll {
+        $repoCisPath = Join-Path $PSScriptRoot '..\..\Templates\CISBaselines'
+        $script:OneDriveTemplate = Get-Item -LiteralPath (Join-Path $repoCisPath '8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Windows OneDrive automatically.json')
+        $script:OutlookTemplate = Get-Item -LiteralPath (Join-Path $repoCisPath '8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Configure Outlook profile .json')
+        $script:OneDriveHash = (Get-FileHash -LiteralPath $script:OneDriveTemplate.FullName).Hash
+
+        function Get-TestODataBindValue {
+            param([object]$Node)
+
+            if ($Node -is [System.Collections.IDictionary]) {
+                foreach ($key in $Node.Keys) {
+                    if ($key -like '*@odata.bind') {
+                        foreach ($value in @($Node[$key])) { $value }
+                    } else {
+                        Get-TestODataBindValue -Node $Node[$key]
+                    }
+                }
+            } elseif ($Node -is [System.Collections.IEnumerable] -and $Node -isnot [string]) {
+                foreach ($item in $Node) { Get-TestODataBindValue -Node $item }
+            }
+        }
+
+        function New-TestBaselineFolder {
+            param(
+                [Parameter(Mandatory)]
+                [string]$Name,
+
+                [Parameter(Mandatory)]
+                [System.IO.FileInfo[]]$Template
+            )
+
+            $categoryDir = Join-Path 'TestDrive:' "$Name/8.0 - Windows 11 Benchmarks"
+            New-Item -Path $categoryDir -ItemType Directory -Force | Out-Null
+            foreach ($file in $Template) {
+                Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $categoryDir $file.Name)
+            }
+            return (Join-Path 'TestDrive:' $Name)
+        }
+
+        $script:OneDrivePath = New-TestBaselineFolder -Name 'CISBindOneDrive' -Template $script:OneDriveTemplate
+        $script:OneDriveCopy = Join-Path $script:OneDrivePath "8.0 - Windows 11 Benchmarks/$($script:OneDriveTemplate.Name)"
+        $script:TwoTemplatePath = New-TestBaselineFolder -Name 'CISBindTwo' -Template @($script:OneDriveTemplate, $script:OutlookTemplate)
+        $script:ExpectedOneDriveBinds = @(Get-TestODataBindValue -Node (Get-Content -LiteralPath $script:OneDriveTemplate.FullName -Raw | ConvertFrom-Json -Depth 100 -AsHashtable))
+
+        $relativeDir = Join-Path 'TestDrive:' 'CISBindRelative/4.0 - CIS Benchmarks'
+        New-Item -Path $relativeDir -ItemType Directory -Force | Out-Null
+        Set-Content -Path (Join-Path $relativeDir 'Relative.json') -Value (@{
+                '@odata.type'    = '#microsoft.graph.groupPolicyConfiguration'
+                '@odata.context' = 'https://graph.microsoft.com/beta/$metadata#deviceManagement/groupPolicyConfigurations/$entity'
+                displayName      = 'Relative Bind Policy'
+                description      = ''
+                definitionValues = @(
+                    @{
+                        enabled                 = $true
+                        'definition@odata.bind' = "deviceManagement/groupPolicyDefinitions('def-1')"
+                    }
+                )
+            } | ConvertTo-Json -Depth 20)
+
+        $script:TenantId = '00000000-0000-0000-0000-000000000001'
+        InModuleScope IntuneHydrationKit {
+            $script:HydrationState = @{ TenantId = '00000000-0000-0000-0000-000000000001'; Connected = $true }
+            $script:ImportPrefix = '[IHD] '
+        }
+
+        Mock Invoke-MgGraphRequest { return @{ value = @() } } -ModuleName IntuneHydrationKit
+        Mock Get-GraphPagedResults { return @() } -ModuleName IntuneHydrationKit
+        Mock Write-HydrationLog -ModuleName IntuneHydrationKit
+    }
+
+    BeforeEach {
+        $script:PostedItems = [System.Collections.Generic.List[object]]::new()
+        Mock Invoke-GraphBatchOperation {
+            param($Items)
+            foreach ($item in $Items) {
+                $script:PostedItems.Add($item)
+                [PSCustomObject]@{ Name = $item.Name; Type = 'CISBaselinePolicy'; Action = 'Created'; Status = 'Success' }
+            }
+        } -ModuleName IntuneHydrationKit
+    }
+
+    It 'Should send the <Environment> Graph host in every bind' -ForEach @(
+        @{ Environment = 'USGov'; Endpoint = 'https://graph.microsoft.us' }
+        @{ Environment = 'USGovDoD'; Endpoint = 'https://dod-graph.microsoft.us' }
+        @{ Environment = 'China'; Endpoint = 'https://microsoftgraph.chinacloudapi.cn' }
+    ) {
+        Mock Get-MgContext { [PSCustomObject]@{ Environment = $Environment } } -ModuleName IntuneHydrationKit
+
+        $null = Import-CISBaseline -BaselinePath $script:OneDrivePath -TenantId $script:TenantId
+
+        $script:PostedItems.Count | Should -Be 1
+        $binds = @(Get-TestODataBindValue -Node ($script:PostedItems[0].BodyJson | ConvertFrom-Json -Depth 100 -AsHashtable))
+        $binds.Count | Should -Be $script:ExpectedOneDriveBinds.Count
+        $binds.Count | Should -BeGreaterThan 0
+        @($binds | Where-Object { $_ -notlike "$Endpoint/beta/deviceManagement/groupPolicyDefinitions(*" }) | Should -BeNullOrEmpty
+        @($binds | Where-Object { $_ -match 'graph\.microsoft\.com' }) | Should -BeNullOrEmpty
+        $binds | Should -Be @($script:ExpectedOneDriveBinds | ForEach-Object { $_ -replace '^https://graph\.microsoft\.com', $Endpoint })
+    }
+
+    It 'Should keep the commercial Graph host for <Case>' -ForEach @(
+        @{ Case = 'the Global environment'; MgContext = @{ Environment = 'Global' } }
+        @{ Case = 'a context without an environment'; MgContext = @{ Environment = $null } }
+        @{ Case = 'no Graph context'; MgContext = $null }
+    ) {
+        Mock Get-MgContext { if ($MgContext) { [PSCustomObject]$MgContext } } -ModuleName IntuneHydrationKit
+
+        { $null = Import-CISBaseline -BaselinePath $script:OneDrivePath -TenantId $script:TenantId } | Should -Not -Throw
+
+        $script:PostedItems.Count | Should -Be 1
+        $binds = @(Get-TestODataBindValue -Node ($script:PostedItems[0].BodyJson | ConvertFrom-Json -Depth 100 -AsHashtable))
+        $binds | Should -Be $script:ExpectedOneDriveBinds
+    }
+
+    It 'Should fail every bind-bearing policy for an unknown environment instead of sending the commercial host' {
+        Mock Get-MgContext { [PSCustomObject]@{ Environment = 'Mars' } } -ModuleName IntuneHydrationKit
+
+        $results = @(Import-CISBaseline -BaselinePath $script:TwoTemplatePath -TenantId $script:TenantId)
+
+        $script:PostedItems.Count | Should -Be 0
+        $results.Count | Should -Be 2
+        foreach ($result in $results) {
+            $result.Action | Should -Be 'Failed'
+            $result.Status | Should -BeLike 'Prepare error:*Mars*'
+        }
+        Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0 -Exactly
+    }
+
+    It 'Should not read the Graph context for a body without a commercial bind' {
+        Mock Get-MgContext { [PSCustomObject]@{ Environment = 'Mars' } } -ModuleName IntuneHydrationKit
+
+        $null = Import-CISBaseline -BaselinePath (Join-Path 'TestDrive:' 'CISBindRelative') -TenantId $script:TenantId
+
+        $script:PostedItems.Count | Should -Be 1
+        @(Get-TestODataBindValue -Node ($script:PostedItems[0].BodyJson | ConvertFrom-Json -Depth 100 -AsHashtable)) | Should -Be @("deviceManagement/groupPolicyDefinitions('def-1')")
+        Should -Invoke Get-MgContext -ModuleName IntuneHydrationKit -Times 0 -Exactly
+    }
+
+    It 'Should resolve the Graph host once per run' {
+        Mock Get-MgContext { [PSCustomObject]@{ Environment = 'USGov' } } -ModuleName IntuneHydrationKit
+
+        $null = Import-CISBaseline -BaselinePath $script:TwoTemplatePath -TenantId $script:TenantId
+
+        $script:PostedItems.Count | Should -Be 2
+        Should -Invoke Get-MgContext -ModuleName IntuneHydrationKit -Times 1 -Exactly
+    }
+
+    It 'Should leave the template files unchanged' {
+        Mock Get-MgContext { [PSCustomObject]@{ Environment = 'USGov' } } -ModuleName IntuneHydrationKit
+
+        $null = Import-CISBaseline -BaselinePath $script:OneDrivePath -TenantId $script:TenantId
+
+        (Get-FileHash -LiteralPath $script:OneDriveCopy).Hash | Should -Be $script:OneDriveHash
+        (Get-FileHash -LiteralPath $script:OneDriveTemplate.FullName).Hash | Should -Be $script:OneDriveHash
     }
 }
