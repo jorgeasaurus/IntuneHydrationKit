@@ -1,0 +1,173 @@
+{
+  "$schema": "./expected-outcomes.schema.json",
+  "schemaVersion": 1,
+  "tenantId": "0e3028c5-ada7-4d5d-b767-eea5ff7417b5",
+  "assumes": "Intune Plan 1, Entra ID P1, no P2, no Agent 365",
+  "notComparable": [
+    {
+      "category": "mobileApps",
+      "reason": "The web app does not sync Templates/MobileApps; it has its own Win32 app list."
+    }
+  ],
+  "onlyIn": [
+    {
+      "tool": "module",
+      "category": "conditionalAccess",
+      "name": "Secure account recovery with identity verification (Preview)",
+      "templatePath": "ConditionalAccess/Secure account recovery with identity verification (Preview).json",
+      "reason": "The web app excludes this file (EXCLUDED_FILES)."
+    }
+  ],
+  "entries": [
+    {
+      "category": "conditionalAccess",
+      "name": "Block all agent identities from accessing resources",
+      "templatePath": "ConditionalAccess/Block all agent identities from accessing resources.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-gated",
+          "subCode": "1267"
+        },
+        "webapp": {
+          "outcome": "skipped-gated",
+          "subCode": "1267"
+        }
+      },
+      "reason": "Needs a Microsoft Agent 365 or Microsoft 365 E7 licence",
+      "issue": "jorgeasaurus/IntuneHydrationKit#48",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "conditionalAccess",
+      "name": "Block all agent users from accessing resources",
+      "templatePath": "ConditionalAccess/Block all agent users from accessing resources.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-gated",
+          "subCode": "1267"
+        },
+        "webapp": {
+          "outcome": "skipped-gated",
+          "subCode": "1267"
+        }
+      },
+      "reason": "Needs a Microsoft Agent 365 or Microsoft 365 E7 licence",
+      "issue": "jorgeasaurus/IntuneHydrationKit#48",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "conditionalAccess",
+      "name": "Block access to Office365 apps for users with insider risk",
+      "templatePath": "ConditionalAccess/Block access to Office365 apps for users with insider risk.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-gated",
+          "messagePattern": "Premium P2"
+        },
+        "webapp": {
+          "outcome": "skipped-gated",
+          "messagePattern": "Premium P2"
+        }
+      },
+      "reason": "Uses a risk condition that needs Entra ID P2; the dev tenant has P1 only. Both tools skip it before calling Graph.",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "conditionalAccess",
+      "name": "Block high risk agent identities from accessing resources",
+      "templatePath": "ConditionalAccess/Block high risk agent identities from accessing resources.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-gated",
+          "messagePattern": "Premium P2"
+        },
+        "webapp": {
+          "outcome": "skipped-gated",
+          "messagePattern": "Premium P2"
+        }
+      },
+      "reason": "Uses a risk condition that needs Entra ID P2; the dev tenant has P1 only. Both tools skip it before calling Graph.",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "conditionalAccess",
+      "name": "Require multifactor authentication for risky sign-ins",
+      "templatePath": "ConditionalAccess/Require multifactor authentication for risky sign-ins.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-gated",
+          "messagePattern": "Premium P2"
+        },
+        "webapp": {
+          "outcome": "skipped-gated",
+          "messagePattern": "Premium P2"
+        }
+      },
+      "reason": "Uses a risk condition that needs Entra ID P2; the dev tenant has P1 only. Both tools skip it before calling Graph.",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "conditionalAccess",
+      "name": "Require password change for high-risk users",
+      "templatePath": "ConditionalAccess/Require password change for high-risk users.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-gated",
+          "messagePattern": "Premium P2"
+        },
+        "webapp": {
+          "outcome": "skipped-gated",
+          "messagePattern": "Premium P2"
+        }
+      },
+      "reason": "Uses a risk condition that needs Entra ID P2; the dev tenant has P1 only. Both tools skip it before calling Graph.",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "conditionalAccess",
+      "name": "Secure account recovery with identity verification (Preview)",
+      "templatePath": "ConditionalAccess/Secure account recovery with identity verification (Preview).json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-gated",
+          "messagePattern": "private preview"
+        }
+      },
+      "reason": "Private preview feature; the module always skips it (Graph 1101 otherwise). The web app does not ship this file.",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "enrollmentProfiles",
+      "name": "macOS DEP enrollment profiles",
+      "phase": "delete-plan",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^No macOS enrollment templates found"
+        }
+      },
+      "reason": "No macOS enrollment template ships, so the module skips the DEP profile delete instead of an unscoped delete.",
+      "added": "2026-12-07"
+    },
+    {
+      "category": "enrollmentProfiles",
+      "name": "macOS DEP enrollment profiles",
+      "phase": "delete",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^No macOS enrollment templates found"
+        }
+      },
+      "reason": "No macOS enrollment template ships, so the module skips the DEP profile delete instead of an unscoped delete.",
+      "added": "2026-12-07"
+    }
+  ]
+}

@@ -190,7 +190,7 @@ function Invoke-GroupBatchImport {
                 } else {
                     # Error checking existence - log and skip
                     Write-Warning "Failed to check existence of '$($groupDef.displayName)': HTTP $($resp.status)"
-                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -Action 'Failed' -Status "Existence check failed: HTTP $($resp.status)"
+                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -HttpStatus $resp.status -ErrorCode $resp.body.error.code -Action 'Failed' -Status "Existence check failed: HTTP $($resp.status)"
                 }
             }
 
@@ -209,7 +209,7 @@ function Invoke-GroupBatchImport {
             # Batch request failed - fall back to individual results
             Write-Warning "Batch existence check failed: $_"
             foreach ($groupDef in $currentBatch) {
-                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -Action 'Failed' -Status "Batch check failed: $_"
+                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Action 'Failed' -Status "Batch check failed: $_"
             }
         }
     }
@@ -217,7 +217,8 @@ function Invoke-GroupBatchImport {
     # Add skipped results for existing groups
     foreach ($displayName in $existingGroups.Keys) {
         $existingGroup = $existingGroups[$displayName]
-        $results += New-HydrationResult -Type $resultTypeName -Name $displayName -Id $existingGroup.id -Action 'Skipped' -Status 'Group already exists'
+        $templatePath = ($prefixedDefinitions | Where-Object { $_.displayName -eq $displayName } | Select-Object -First 1).TemplatePath
+        $results += New-HydrationResult -Type $resultTypeName -Name $displayName -TemplatePath $templatePath -Id $existingGroup.id -Action 'Skipped' -Status 'Group already exists'
         Write-Verbose "  Skipped: $displayName (already exists)"
     }
 
@@ -235,7 +236,7 @@ function Invoke-GroupBatchImport {
     # Handle WhatIf mode
     if ($WhatIfPreference) {
         foreach ($groupDef in $groupsToCreate) {
-            $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -Action 'WouldCreate' -Status 'DryRun'
+            $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Action 'WouldCreate' -Status 'DryRun'
             Write-Verbose "  WouldCreate: $($groupDef.displayName)"
         }
         return $results
@@ -306,7 +307,7 @@ function Invoke-GroupBatchImport {
                         $itemsToRetry = $pendingGroups
                     } else {
                         foreach ($groupDef in $pendingGroups) {
-                            $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -Action 'Failed' -Status "Creation failed: batch request throttled after retries: $_"
+                            $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Action 'Failed' -Status "Creation failed: batch request throttled after retries: $_"
                         }
                     }
                     $pendingGroups = $itemsToRetry
@@ -332,11 +333,11 @@ function Invoke-GroupBatchImport {
 
                 if ($resp.status -eq 201) {
                     # Created successfully
-                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -Id $resp.body.id -Action 'Created' -Status 'New group created'
+                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $resp.body.id -Action 'Created' -Status 'New group created'
                     Write-Verbose "  Created: $($groupDef.displayName)"
                 } elseif ($resp.status -eq 409) {
                     # Conflict - group was created between existence check and creation (race condition)
-                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -Action 'Skipped' -Status 'Group already exists (race condition)'
+                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -HttpStatus $resp.status -ErrorCode $resp.body.error.code -Action 'Skipped' -Status 'Group already exists (race condition)'
                     Write-Verbose "  Skipped: $($groupDef.displayName) (race condition)"
                 } elseif ((Test-HydrationBatchStatusRetryable -Status $resp.status -Operation 'POST') -and $retryCount -lt $maxRetries) {
                     $retryAfterSeconds = Get-HydrationBatchRetryAfterSeconds -Headers $resp.headers -Body $resp.body
@@ -350,7 +351,7 @@ function Invoke-GroupBatchImport {
                 } else {
                     # Creation failed
                     $errorMessage = if ($resp.body.error.message) { $resp.body.error.message } else { "HTTP $($resp.status)" }
-                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -Action 'Failed' -Status "Creation failed: $errorMessage"
+                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -HttpStatus $resp.status -ErrorCode $resp.body.error.code -Action 'Failed' -Status "Creation failed: $errorMessage"
                     Write-Warning "  Failed: $($groupDef.displayName) - $errorMessage"
                 }
             }
@@ -397,17 +398,44 @@ function Invoke-GroupBatchImport {
         # Get Graph base URI for owner reference
         $graphBaseUri = (Get-HydrationGraphEnvironmentInfo -Environment $mgContext.Environment).Endpoint
 
-        # Create each SP owner group sequentially (need to add owner after creation)
+        # Create each SP owner group sequentially. The owner is set in the create request itself
+        # (owners@odata.bind), so there is no window in which the group exists without it. Graph can
+        # answer the separate owners/$ref call with 404 for a group it created seconds ago (run
+        # 48067005821: four 404s over 7 seconds). The separate call stays as the fallback.
         foreach ($groupDef in $spOwnerGroups) {
+            $groupId = $null
+            $ownerSetAtCreate = $false
             $recovered = $false
+            $ownerRef = $null
+            if ($servicePrincipalId) {
+                $ownerRef = @{ "@odata.id" = "$graphBaseUri/v1.0/servicePrincipals/$servicePrincipalId" }
+            }
+
             try {
                 $groupBody = ConvertTo-HydrationGroupBody -GroupDefinition $groupDef -GroupType 'Static'
-                $groupId = (Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop).id
+                if ($ownerRef) {
+                    $groupBodyWithOwner = $groupBody.Clone()
+                    $groupBodyWithOwner['owners@odata.bind'] = @($ownerRef['@odata.id'])
+                    try {
+                        $groupId = (Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBodyWithOwner -ErrorAction Stop).id
+                        $ownerSetAtCreate = $true
+                    } catch {
+                        # A 400/403/404 means no group was created, so creating it again without the owner is safe.
+                        $createStatus = Get-GraphStatusCode -ErrorRecord $_
+                        if ($createStatus -ne 400 -and $createStatus -ne 403 -and $createStatus -ne 404) {
+                            throw
+                        }
+                        Write-Verbose "  Create with owner for '$($groupDef.displayName)' failed ($createStatus). Creating it without the owner and adding the owner afterwards."
+                        $groupId = (Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop).id
+                    }
+                } else {
+                    $groupId = (Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop).id
+                }
             } catch {
                 $statusCode = Get-GraphStatusCode -ErrorRecord $_
                 $errorMessage = Get-GraphErrorMessage -ErrorRecord $_
                 if ($null -ne $statusCode -and $statusCode -lt 500) {
-                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -Action 'Failed' -Status $errorMessage
+                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -HttpStatus $statusCode -Action 'Failed' -Status $errorMessage
                     Write-Warning "  Failed: $($groupDef.displayName) - $errorMessage"
                     continue
                 }
@@ -423,21 +451,28 @@ function Invoke-GroupBatchImport {
             }
 
             if (-not $servicePrincipalId) {
-                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -Id $groupId -Action 'Created' -Status 'Created (SP owner not available)'
+                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $groupId -Action 'Created' -Status 'Created (SP owner not available)'
                 Write-Verbose "  Created: $($groupDef.displayName) (SP owner unavailable)"
                 continue
             }
 
+            if ($ownerSetAtCreate) {
+                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $groupId -Action 'Created' -Status 'Created with service principal owner'
+                Write-Verbose "  Created: $($groupDef.displayName) (with SP owner set at creation)"
+                continue
+            }
+
+            # The group exists from here on, so a failed owner add never makes the result Failed.
             $ownerError = Add-HydrationGroupServicePrincipalOwner -GroupId $groupId -ServicePrincipalId $servicePrincipalId -GraphBaseUri $graphBaseUri -CheckExisting:$recovered
             if ($ownerError) {
-                $status = "Created; service principal owner not added: $ownerError"
-                Write-Warning "  $($groupDef.displayName) - $status"
+                $status = "Created, but the service principal owner was not added: $ownerError"
+                Write-HydrationLog -Message "  Created: $($groupDef.displayName), but the service principal owner was not added - $ownerError" -Level Warning
             } elseif ($recovered) {
                 $status = 'Created with service principal owner (found after indeterminate creation response)'
             } else {
                 $status = 'Created with service principal owner'
             }
-            $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -Id $groupId -Action 'Created' -Status $status
+            $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $groupId -Action 'Created' -Status $status
             Write-Verbose "  Created: $($groupDef.displayName) - $status"
         }
     }

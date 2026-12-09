@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "moduleVersion": "1.4.3",
+  "categories": {
+    "ConditionalAccess": {
+      "count": 3,
+      "files": {
+        "Block legacy authentication.json": "aaaa",
+        "Module only policy.json": "bbbb",
+        "Require multifactor authentication for all users.json": "cccc-new"
+      }
+    }
+  }
+}

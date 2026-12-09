@@ -1,0 +1,47 @@
+{
+  "tenant": {
+    "tenantId": "<EXPECTED_TENANT_ID>"
+  },
+  "authentication": {
+    "mode": "accessToken",
+    "environment": "Global"
+  },
+  "options": {
+    "dryRun": false,
+    "create": true,
+    "delete": false,
+    "force": true,
+    "verbose": true,
+    "importPrefix": "[smokeps] "
+  },
+  "imports": {
+    "dynamicGroups": false,
+    "staticGroups": false,
+    "deviceFilters": false,
+    "openIntuneBaseline": false,
+    "complianceTemplates": false,
+    "appProtection": false,
+    "notificationTemplates": false,
+    "enrollmentProfiles": false,
+    "conditionalAccess": false,
+    "mobileApps": true,
+    "cisBaselines": false
+  },
+  "mobileApps": {
+    "presetId": null,
+    "templateIds": [],
+    "remediation": {
+      "enabled": true
+    }
+  },
+  "platforms": [
+    "All"
+  ],
+  "reporting": {
+    "outputPath": "<OUT_DIR>",
+    "formats": [
+      "markdown",
+      "json"
+    ]
+  }
+}

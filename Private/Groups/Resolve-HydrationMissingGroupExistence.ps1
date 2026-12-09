@@ -25,7 +25,7 @@ function Resolve-HydrationMissingGroupExistence {
         return [pscustomobject]@{
             ExistingGroup = $null
             GroupToCreate = $null
-            Result        = New-HydrationResult -Type $ResultTypeName -Name $groupDef.displayName -Action 'Failed' -Status "Existence check failed: $errorMessage"
+            Result        = New-HydrationResult -Type $ResultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -HttpStatus (Get-GraphStatusCode -ErrorRecord $_) -Action 'Failed' -Status "Existence check failed: $errorMessage"
         }
     }
 }

@@ -215,7 +215,7 @@ function Import-IntuneConditionalAccessPolicy {
             # Check if policy requires P2 and tenant doesn't have it
             if (-not $hasPremiumP2 -and (Test-ConditionalAccessPolicyRequiresP2 -Policy $policy)) {
                 Write-HydrationLog -Message "  Skipped: $displayName - requires Azure AD Premium P2 license (uses risk-based conditions)" -Level Warning
-                $results += New-HydrationResult -Name $displayName -Type 'ConditionalAccessPolicy' -Action 'Skipped' -Status 'Requires Premium P2 license'
+                $results += New-HydrationResult -Name $displayName -TemplatePath $templateFile.FullName -Type 'ConditionalAccessPolicy' -Action 'Skipped' -Status 'Requires Premium P2 license'
                 continue
             }
 
@@ -223,15 +223,16 @@ function Import-IntuneConditionalAccessPolicy {
             $previewFeature = Test-ConditionalAccessPolicyRequiresPreview -Policy $policy
             if ($previewFeature) {
                 Write-HydrationLog -Message "  Skipped: $displayName - requires private preview feature: $previewFeature (tenant must be explicitly authorized)" -Level Warning
-                $results += New-HydrationResult -Name $displayName -Type 'ConditionalAccessPolicy' -Action 'Skipped' -Status "Requires private preview: $previewFeature"
+                $results += New-HydrationResult -Name $displayName -TemplatePath $templateFile.FullName -Type 'ConditionalAccessPolicy' -Action 'Skipped' -Status "Requires private preview: $previewFeature"
                 continue
             }
 
             # Check if policy already exists using prefetched list.
-            # Check both current prefixed and legacy unprefixed names to avoid duplicates.
+            # Check both current prefixed and legacy unprefixed names to avoid duplicates
+            # (prefixed name only in strict prefix mode).
             $existingPolicyName = if ($existingPolicies.ContainsKey($displayName)) {
                 $displayName
-            } elseif ($policyName -and $existingPolicies.ContainsKey($policyName)) {
+            } elseif ($script:StrictImportPrefix -ne $true -and $policyName -and $existingPolicies.ContainsKey($policyName)) {
                 $policyName
             } else {
                 $null
@@ -239,7 +240,7 @@ function Import-IntuneConditionalAccessPolicy {
             if ($existingPolicyName) {
                 $existingPolicy = $existingPolicies[$existingPolicyName]
                 Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
-                $results += New-HydrationResult -Name $displayName -Type 'ConditionalAccessPolicy' -Id $existingPolicy.Id -Action 'Skipped' -Status 'Already exists' -State $existingPolicy.State
+                $results += New-HydrationResult -Name $displayName -TemplatePath $templateFile.FullName -Type 'ConditionalAccessPolicy' -Id $existingPolicy.Id -Action 'Skipped' -Status 'Already exists' -State $existingPolicy.State
                 continue
             }
 
@@ -275,7 +276,7 @@ function Import-IntuneConditionalAccessPolicy {
         } catch {
             $errMessage = Get-GraphErrorMessage -ErrorRecord $_
             Write-HydrationLog -Message "  Failed: $displayName - $errMessage" -Level Warning
-            $results += New-HydrationResult -Name $displayName -Type 'ConditionalAccessPolicy' -Action 'Failed' -Status $errMessage
+            $results += New-HydrationResult -Name $displayName -TemplatePath $templateFile.FullName -Type 'ConditionalAccessPolicy' -Action 'Failed' -Status $errMessage
         }
     }
 
@@ -283,7 +284,7 @@ function Import-IntuneConditionalAccessPolicy {
         if ($WhatIfPreference) {
             foreach ($policy in $policiesToCreate) {
                 Write-HydrationLog -Message "  WouldCreate: $($policy.Name)" -Level Info
-                $results += New-HydrationResult -Name $policy.Name -Type 'ConditionalAccessPolicy' -Action 'WouldCreate' -Status 'DryRun' -State 'disabled'
+                $results += New-HydrationResult -Name $policy.Name -TemplatePath $policy.Path -Type 'ConditionalAccessPolicy' -Action 'WouldCreate' -Status 'DryRun' -State 'disabled'
             }
         }
         return $results

@@ -171,7 +171,7 @@ function Import-IntuneEnrollmentProfile {
             )
             $PSCmdlet.WriteError($errorRecord)
             Write-HydrationLog -Message "  Failed: $($templateFile.Name) - $($_.Exception.Message)" -Level Error
-            $results += New-HydrationResult -Name $templateFile.Name -Type 'EnrollmentTemplate' -Action 'Failed' -Status $_.Exception.Message
+            $results += New-HydrationResult -Name $templateFile.Name -TemplatePath $templateFile.FullName -Type 'EnrollmentTemplate' -Action 'Failed' -Status $_.Exception.Message
             continue
         }
         # Some templates use displayName, others use name (configurationPolicies)
@@ -193,30 +193,30 @@ function Import-IntuneEnrollmentProfile {
         # Skip templates with empty or missing @odata.type
         if ([string]::IsNullOrWhiteSpace($odataType)) {
             Write-HydrationLog -Message "  Skipped: $($templateFile.Name) - Missing @odata.type" -Level Warning
-            $results += New-HydrationResult -Name $templateFile.Name -Type 'EnrollmentTemplate' -Action 'Skipped' -Status 'Missing @odata.type'
+            $results += New-HydrationResult -Name $templateFile.Name -TemplatePath $templateFile.FullName -Type 'EnrollmentTemplate' -Action 'Skipped' -Status 'Missing @odata.type'
             continue
         }
 
         switch ($odataType) {
             '#microsoft.graph.azureADWindowsAutopilotDeploymentProfile' {
-                $results += Import-HydrationAutopilotProfile -Template $template -ProfileName $profileName -TemplateBaseName $templateBaseName -DeviceNameTemplate $DeviceNameTemplate
+                $results += Import-HydrationAutopilotProfile -Template $template -ProfileName $profileName -TemplateBaseName $templateBaseName -TemplateFile $templateFile.FullName -DeviceNameTemplate $DeviceNameTemplate
             }
 
             '#microsoft.graph.windows10EnrollmentCompletionPageConfiguration' {
-                $results += Import-HydrationEnrollmentStatusPage -Template $template -ProfileName $profileName -TemplateBaseName $templateBaseName
+                $results += Import-HydrationEnrollmentStatusPage -Template $template -ProfileName $profileName -TemplateBaseName $templateBaseName -TemplateFile $templateFile.FullName
             }
 
             '#microsoft.graph.depMacOSEnrollmentProfile' {
-                $results += Import-HydrationDepEnrollmentProfile -Template $template -ProfileName $profileName -TemplateBaseName $templateBaseName
+                $results += Import-HydrationDepEnrollmentProfile -Template $template -ProfileName $profileName -TemplateBaseName $templateBaseName -TemplateFile $templateFile.FullName
             }
 
             '#microsoft.graph.deviceManagementConfigurationPolicy' {
-                $results += Import-HydrationDevicePreparationPolicy -Template $template -ProfileName $profileName -TemplateBaseName $templateBaseName
+                $results += Import-HydrationDevicePreparationPolicy -Template $template -ProfileName $profileName -TemplateBaseName $templateBaseName -TemplateFile $templateFile.FullName
             }
 
             default {
                 Write-HydrationLog -Message "  Skipped: $profileName - Unknown profile type: $odataType" -Level Warning
-                $results += New-HydrationResult -Name $profileName -Type 'Unknown' -Action 'Skipped' -Status "Unknown @odata.type: $odataType"
+                $results += New-HydrationResult -Name $profileName -TemplatePath $templateFile.FullName -Type 'Unknown' -Action 'Skipped' -Status "Unknown @odata.type: $odataType"
             }
         }
     }

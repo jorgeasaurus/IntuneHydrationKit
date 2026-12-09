@@ -1,0 +1,14 @@
+{
+  "schema": "smoke-results.v1",
+  "tool": "webapp",
+  "toolVersion": "2.6.106",
+  "toolSha": "2222222222222222222222222222222222222222",
+  "catalogSha": "1111111111111111111111111111111111111111",
+  "slice": "core",
+  "phase": "create",
+  "mode": "live",
+  "prefix": "[smokeweb] ",
+  "aborted": true,
+  "abortMessage": "The tenant guard failed.",
+  "items": []
+}

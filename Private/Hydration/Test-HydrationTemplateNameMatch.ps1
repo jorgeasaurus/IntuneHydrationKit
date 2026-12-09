@@ -16,10 +16,16 @@ function Test-HydrationTemplateNameMatch {
         return $false
     }
 
+    # Strict prefix mode: only names that carry the import prefix are ever in scope.
+    $hasPrefix = $Name.StartsWith($Prefix, [System.StringComparison]::Ordinal)
+    if ($script:StrictImportPrefix -eq $true -and -not $hasPrefix) {
+        return $false
+    }
+
     # Exact match only: callers build the set with OrdinalIgnoreCase, so the stored
     # name is compared again with -ceq to keep look-alikes out of delete scope.
     $candidateNames = @($Name)
-    if ($Name.StartsWith($Prefix, [System.StringComparison]::Ordinal)) {
+    if ($hasPrefix) {
         $candidateNames += $Name.Substring($Prefix.Length)
     }
 

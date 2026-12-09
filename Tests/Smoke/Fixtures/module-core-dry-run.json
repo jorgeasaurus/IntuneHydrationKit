@@ -1,0 +1,17 @@
+{
+  "schema": "smoke-results.v1",
+  "tool": "module",
+  "toolVersion": "1.4.3",
+  "toolSha": null,
+  "catalogSha": null,
+  "slice": "core",
+  "phase": "create",
+  "mode": "dry-run",
+  "prefix": "[smokeps] ",
+  "aborted": false,
+  "abortMessage": null,
+  "items": [
+    { "category": "conditionalAccess", "templatePath": "ConditionalAccess/Block all agent users from accessing resources.json", "name": "Block all agent users from accessing resources", "rawName": "[smokeps] Block all agent users from accessing resources", "objectType": "ConditionalAccessPolicy", "outcome": "would-create", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": null },
+    { "category": "deviceFilters", "templatePath": "Filters/Windows.json", "name": "Fixed filter", "rawName": "[smokeps] Fixed filter", "objectType": "DeviceFilter", "outcome": "would-create", "graphStatus": null, "graphCode": null, "subCode": null, "message": null, "id": null }
+  ]
+}

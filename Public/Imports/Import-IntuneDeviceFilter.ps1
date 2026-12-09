@@ -53,7 +53,7 @@ function Import-IntuneDeviceFilter {
 
     # Prefetch existing filters with pagination (OData filter on displayName not supported for this endpoint)
     # Store full filter objects so we can check descriptions later
-    $existingFilters = @{}
+    $existingFilters = New-HydrationNameTable
     try {
         $listUri = "beta/deviceManagement/assignmentFilters?`$select=id,displayName,description"
         do {
@@ -163,24 +163,25 @@ function Import-IntuneDeviceFilter {
                 # Compute canonical prefixed name
                 $prefixedName = "$($script:ImportPrefix)$($filter.displayName)"
 
-                # Dual lookup: check both prefixed and unprefixed (legacy) names
+                # Dual lookup: check both prefixed and unprefixed (legacy) names; strict prefix mode checks the prefixed name only
                 $existingName = $null
                 $existingEntry = $null
                 if ($existingFilters.ContainsKey($prefixedName) -and $existingFilters[$prefixedName].IsTagged) {
                     $existingName = $prefixedName
                     $existingEntry = $existingFilters[$prefixedName]
-                } elseif ($existingFilters.ContainsKey($filter.displayName) -and $existingFilters[$filter.displayName].IsTagged) {
+                } elseif ($script:StrictImportPrefix -ne $true -and $existingFilters.ContainsKey($filter.displayName) -and $existingFilters[$filter.displayName].IsTagged) {
                     $existingName = $filter.displayName
                     $existingEntry = $existingFilters[$filter.displayName]
                 }
 
                 if ($existingEntry) {
                     Write-HydrationLog -Message "  Skipped: $existingName" -Level Info
-                    $results += New-HydrationResult -Name $existingName -Id $existingEntry.Id -Platform $filter.platform -Type 'DeviceFilter' -Action 'Skipped' -Status 'Already exists'
+                    $results += New-HydrationResult -Name $existingName -TemplatePath $templateFile.FullName -Id $existingEntry.Id -Platform $filter.platform -Type 'DeviceFilter' -Action 'Skipped' -Status 'Already exists'
                     continue
                 }
 
                 # Add to list of filters to create
+                $filter | Add-Member -NotePropertyName 'TemplatePath' -NotePropertyValue $templateFile.FullName -Force
                 $filtersToCreate += $filter
             }
         } catch {
@@ -196,7 +197,7 @@ function Import-IntuneDeviceFilter {
             foreach ($filter in $filtersToCreate) {
                 $prefixedName = if ($filter.displayName.StartsWith($script:ImportPrefix)) { $filter.displayName } else { "$($script:ImportPrefix)$($filter.displayName)" }
                 Write-HydrationLog -Message "  WouldCreate: $prefixedName" -Level Info
-                $results += New-HydrationResult -Name $prefixedName -Platform $filter.platform -Type 'DeviceFilter' -Action 'WouldCreate' -Status 'DryRun'
+                $results += New-HydrationResult -Name $prefixedName -TemplatePath $filter.TemplatePath -Platform $filter.platform -Type 'DeviceFilter' -Action 'WouldCreate' -Status 'DryRun'
             }
         }
         return $results
@@ -215,9 +216,10 @@ function Import-IntuneDeviceFilter {
                 roleScopeTags = @("0")
             }
             $batchItems += @{
-                Name     = $prefixedName
-                Platform = $filter.platform
-                BodyJson = ($filterBody | ConvertTo-Json -Depth 10 -Compress)
+                Name         = $prefixedName
+                Platform     = $filter.platform
+                TemplatePath = $filter.TemplatePath
+                BodyJson     = ($filterBody | ConvertTo-Json -Depth 10 -Compress)
             }
         }
         $results += Invoke-GraphBatchOperation -Items $batchItems -Operation 'POST' -BaseUrl '/deviceManagement/assignmentFilters' -ResultType 'DeviceFilter'

@@ -530,35 +530,9 @@ Describe 'Invoke-GroupBatchImport' {
 
             Should -Invoke Invoke-MgGraphRequest -ParameterFilter {
                 $Method -eq 'POST' -and
-                $Uri -like '*owners*' -and
-                $Body.'@odata.id' -eq 'https://dod-graph.microsoft.us/v1.0/servicePrincipals/sp-id-123'
+                $Uri -eq 'v1.0/groups' -and
+                @($Body['owners@odata.bind']) -contains 'https://dod-graph.microsoft.us/v1.0/servicePrincipals/sp-id-123'
             } -Times 1
-        }
-
-        It 'Should report the group as created with a warning when the owner cannot be added' {
-            Mock Write-Warning {}
-            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
-                return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
-            }
-            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like '*servicePrincipals*' } {
-                return @{ value = @(@{ id = 'sp-id-123' }) }
-            }
-            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
-                return @{ id = 'new-group-id'; displayName = '[IHD] Windows Autopilot device preparation' }
-            }
-            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*owners*' } {
-                $exception = [System.Exception]::new('Insufficient privileges to complete the operation.')
-                $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 403
-                throw $exception
-            }
-
-            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
-
-            $result | Should -HaveCount 1
-            $result[0].Action | Should -Be 'Created'
-            $result[0].Id | Should -Be 'new-group-id'
-            $result[0].Status | Should -BeLike '*service principal owner not added*'
-            Should -Invoke Write-Warning -Scope It -ParameterFilter { $Message -like '*service principal owner not added*' }
         }
     }
 
@@ -600,7 +574,7 @@ Describe 'Invoke-GroupBatchImport' {
             $result | Should -HaveCount 1
             $result[0].Action | Should -Be 'Created'
             $result[0].Id | Should -Be 'recovered-id'
-            $result[0].Status | Should -Not -BeLike '*owner not added*'
+            $result[0].Status | Should -Not -BeLike '*not added*'
             Should -Invoke Invoke-MgGraphRequest -Scope It -Times 1 -Exactly -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' }
             Should -Invoke Invoke-MgGraphRequest -Scope It -Times 1 -Exactly -ParameterFilter {
                 $Method -eq 'POST' -and $Uri -eq 'v1.0/groups/recovered-id/owners/$ref' -and
@@ -659,7 +633,7 @@ Describe 'Invoke-GroupBatchImport' {
 
             $result[0].Action | Should -Be 'Created'
             $result[0].Id | Should -Be 'recovered-id'
-            $result[0].Status | Should -Not -BeLike '*owner not added*'
+            $result[0].Status | Should -Not -BeLike '*not added*'
         }
 
         It 'Should report the recovered group as created with a warning when the owner cannot be added' {
@@ -674,9 +648,29 @@ Describe 'Invoke-GroupBatchImport' {
             $result | Should -HaveCount 1
             $result[0].Action | Should -Be 'Created'
             $result[0].Id | Should -Be 'recovered-id'
-            $result[0].Status | Should -BeLike '*service principal owner not added*'
-            Should -Invoke Write-Warning -Scope It -ParameterFilter { $Message -like '*service principal owner not added*' }
+            $result[0].Status | Should -BeLike 'Created, but the service principal owner was not added: *'
+            Should -Invoke Write-HydrationLog -Scope It -Times 1 -Exactly -ParameterFilter { $Level -eq 'Warning' -and $Message -like '*service principal owner was not added*' }
             Should -Invoke Invoke-MgGraphRequest -Scope It -Times 1 -Exactly -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' }
+        }
+
+        It 'Should retry the owner add of the recovered group after a 404' {
+            $script:recoveredOwnerAddCalls = 0
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*owners/$ref' } {
+                $script:recoveredOwnerAddCalls++
+                if ($script:recoveredOwnerAddCalls -eq 1) {
+                    $exception = [System.Exception]::new('Resource does not exist')
+                    $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 404
+                    throw $exception
+                }
+            }
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $result[0].Action | Should -Be 'Created'
+            $result[0].Id | Should -Be 'recovered-id'
+            $result[0].Status | Should -Not -BeLike '*not added*'
+            $script:recoveredOwnerAddCalls | Should -Be 2
+            Should -Invoke Start-Sleep -Times 1 -Exactly -Scope It -ParameterFilter { $Seconds -eq 1 }
         }
 
         It 'Should not take a look-alike or untagged group as the recovered group' {
@@ -698,10 +692,15 @@ Describe 'Invoke-GroupBatchImport' {
             Should -Invoke Invoke-MgGraphRequest -Scope It -Times 0 -Exactly -ParameterFilter { $Uri -like '*owners*' }
         }
 
-        It 'Should fail without a lookup when Graph refuses the create with 400' {
+        It 'Should fail without a lookup when Graph refuses the create with <Status>' -ForEach @(
+            # 400 on the create-with-owner request falls back to one plain create, which is refused too.
+            @{ Status = 400; Creates = 2 }
+            @{ Status = 409; Creates = 1 }
+            @{ Status = 429; Creates = 1 }
+        ) {
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
                 $exception = [System.Exception]::new('Invalid request')
-                $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 400
+                $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue $Status
                 throw $exception
             }
 
@@ -709,8 +708,249 @@ Describe 'Invoke-GroupBatchImport' {
 
             $result | Should -HaveCount 1
             $result[0].Action | Should -Be 'Failed'
+            $result[0].HttpStatus | Should -Be $Status
             Should -Invoke Invoke-MgGraphRequest -Scope It -Times 0 -Exactly -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups?*' }
-            Should -Invoke Invoke-MgGraphRequest -Scope It -Times 1 -Exactly -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' }
+            Should -Invoke Invoke-MgGraphRequest -Scope It -Times $Creates -Exactly -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' }
+        }
+    }
+
+    Context 'When the service principal owner is set in the create request' {
+        BeforeEach {
+            $script:spOwnerGroupDefs = @(
+                @{
+                    displayName                   = 'Windows Autopilot device preparation'
+                    description                   = 'Autopilot prep group'
+                    requiresServicePrincipalOwner = $true
+                }
+            )
+            $script:createBodies = [System.Collections.Generic.List[object]]::new()
+            $script:ownerAddCalls = 0
+            $script:createErrors = @()
+            $script:spLookupValue = @(@{ id = 'sp-id-123' })
+
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
+                return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like '*servicePrincipals*' } {
+                return @{ value = $script:spLookupValue }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
+                $script:createBodies.Add($Body)
+                $attempt = $script:createBodies.Count
+                if ($script:createErrors.Count -ge $attempt -and $script:createErrors[$attempt - 1]) {
+                    $exception = [System.Exception]::new('{"error":{"code":"Request_BadRequest","message":"refused"}}')
+                    $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue $script:createErrors[$attempt - 1]
+                    throw $exception
+                }
+                return @{ id = 'new-group-id'; displayName = 'Windows Autopilot device preparation' }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups/new-group-id/owners/$ref' } {
+                $script:ownerAddCalls++
+            }
+        }
+
+        It 'Should send the owner in the group POST body as owners@odata.bind with the service principal object id' {
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $script:createBodies | Should -HaveCount 1
+            $body = $script:createBodies[0]
+            $body.ContainsKey('owners@odata.bind') | Should -BeTrue
+            @($body['owners@odata.bind']) | Should -HaveCount 1
+            @($body['owners@odata.bind'])[0] | Should -BeExactly 'https://graph.microsoft.com/v1.0/servicePrincipals/sp-id-123'
+            $body.displayName | Should -BeExactly '[IHD] Windows Autopilot device preparation'
+            $body.securityEnabled | Should -BeTrue
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -BeExactly 'Created'
+            $result[0].Id | Should -BeExactly 'new-group-id'
+            $result[0].Status | Should -BeExactly 'Created with service principal owner'
+        }
+
+        It 'Should not call owners/$ref or sleep when the owner is set at creation' {
+            $null = Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static'
+
+            $script:ownerAddCalls | Should -Be 0
+            Should -Invoke Start-Sleep -Times 0 -Exactly -Scope It
+        }
+
+        It 'Should create the group without an owner key when no service principal is available' {
+            $script:spLookupValue = @()
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/servicePrincipals' } {
+                throw 'service principal create refused'
+            }
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static' -WarningAction SilentlyContinue)
+
+            $script:createBodies | Should -HaveCount 1
+            $script:createBodies[0].ContainsKey('owners@odata.bind') | Should -BeFalse
+            $result[0].Action | Should -BeExactly 'Created'
+            $result[0].Status | Should -BeExactly 'Created (SP owner not available)'
+        }
+
+        It 'Should create the group again without the owner and add the owner afterwards when the create-with-owner request is refused with <Status>' -ForEach @(
+            @{ Status = 400 }
+            @{ Status = 403 }
+            @{ Status = 404 }
+        ) {
+            $script:createErrors = @($Status)
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $script:createBodies | Should -HaveCount 2
+            $script:createBodies[0].ContainsKey('owners@odata.bind') | Should -BeTrue
+            $script:createBodies[1].ContainsKey('owners@odata.bind') | Should -BeFalse
+            $script:ownerAddCalls | Should -Be 1
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -BeExactly 'Created'
+            $result[0].Id | Should -BeExactly 'new-group-id'
+            $result[0].Status | Should -BeExactly 'Created with service principal owner'
+        }
+
+        It 'Should look the group up instead of creating it a second time when the create-with-owner request fails with a server error' {
+            $script:createErrors = @(500)
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups?*' } {
+                return @{ value = @() }
+            }
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static' -WarningAction SilentlyContinue)
+
+            $script:createBodies | Should -HaveCount 1
+            $script:ownerAddCalls | Should -Be 0
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -BeExactly 'Failed'
+            $result[0].Status | Should -BeLike 'Creation indeterminate*'
+            Should -Invoke Invoke-MgGraphRequest -Scope It -Times 1 -Exactly -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups?*' }
+        }
+
+        It 'Should report Failed when the create-with-owner request and the plain create are both refused' {
+            $script:createErrors = @(400, 400)
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static' -WarningAction SilentlyContinue)
+
+            $script:createBodies | Should -HaveCount 2
+            $script:ownerAddCalls | Should -Be 0
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -BeExactly 'Failed'
+            $result[0].HttpStatus | Should -Be 400
+        }
+    }
+
+    Context 'When the create-with-owner request is refused and the owner add fails after the group was created' {
+        BeforeEach {
+            $script:spOwnerGroupDefs = @(
+                @{
+                    displayName                   = 'Windows Autopilot device preparation'
+                    description                   = 'Autopilot prep group'
+                    requiresServicePrincipalOwner = $true
+                }
+            )
+            $script:ownerAddCalls = 0
+            $script:ownerAddFailures = 0
+            $script:ownerAddStatus = 404
+            $script:groupCreateFails = $false
+            # The create-with-owner request is refused, so the owner is added afterwards (the fallback).
+            $script:createWithOwnerRefused = $true
+
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
+                return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like '*servicePrincipals*' } {
+                return @{ value = @(@{ id = 'sp-id-123' }) }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
+                if ($script:groupCreateFails) {
+                    $exception = [System.Exception]::new('{"error":{"code":"Request_BadRequest","message":"Invalid group"}}')
+                    $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 400
+                    throw $exception
+                }
+                if ($script:createWithOwnerRefused -and $Body.ContainsKey('owners@odata.bind')) {
+                    $exception = [System.Exception]::new('{"error":{"code":"Request_BadRequest","message":"owners@odata.bind refused"}}')
+                    $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 400
+                    throw $exception
+                }
+                return @{ id = 'new-group-id'; displayName = 'Windows Autopilot device preparation' }
+            }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups/new-group-id/owners/$ref' } {
+                $script:ownerAddCalls++
+                if ($script:ownerAddCalls -le $script:ownerAddFailures) {
+                    $exception = [System.Exception]::new('{"error":{"code":"Request_ResourceNotFound","message":"Resource ''new-group-id'' does not exist or one of its queried reference-property objects are not present."}}')
+                    $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue $script:ownerAddStatus
+                    throw $exception
+                }
+            }
+        }
+
+        It 'Should retry the owner add after a 404 and report the group as created with its id' {
+            $script:ownerAddFailures = 1
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -BeExactly 'Created'
+            $result[0].Id | Should -BeExactly 'new-group-id'
+            $result[0].Status | Should -BeExactly 'Created with service principal owner'
+            $script:ownerAddCalls | Should -Be 2
+            Should -Invoke Start-Sleep -Times 1 -Exactly -Scope It
+            Should -Invoke Start-Sleep -Times 1 -Exactly -Scope It -ParameterFilter { $Seconds -eq 1 }
+        }
+
+        It 'Should retry the owner add after status <Status>' -ForEach @(
+            @{ Status = 429 }
+            @{ Status = 503 }
+        ) {
+            $script:ownerAddFailures = 2
+            $script:ownerAddStatus = $Status
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static')
+
+            $result[0].Status | Should -BeExactly 'Created with service principal owner'
+            $script:ownerAddCalls | Should -Be 3
+        }
+
+        It 'Should report the group as created with its id and a warning when every owner add returns 404' {
+            $script:ownerAddFailures = 99
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static' -WarningAction SilentlyContinue)
+
+            $result | Should -HaveCount 1
+            $result[0].Name | Should -BeExactly '[IHD] Windows Autopilot device preparation'
+            $result[0].Action | Should -BeExactly 'Created'
+            $result[0].Id | Should -BeExactly 'new-group-id'
+            $result[0].Status | Should -BeLike 'Created, but the service principal owner was not added: *Request_ResourceNotFound*'
+            $result[0].PSObject.Properties.Name | Should -Not -Contain 'HttpStatus'
+            $script:ownerAddCalls | Should -Be 4
+            Should -Invoke Start-Sleep -Times 3 -Exactly -Scope It
+            foreach ($expectedDelay in 1, 2, 4) {
+                Should -Invoke Start-Sleep -Times 1 -Exactly -Scope It -ParameterFilter { $Seconds -eq $expectedDelay }
+            }
+            Should -Invoke Write-HydrationLog -Times 1 -Exactly -Scope It -ParameterFilter {
+                $Level -eq 'Warning' -and $Message -like '*Windows Autopilot device preparation*owner was not added*'
+            }
+        }
+
+        It 'Should not retry an owner add that fails with status 403, and still report the group as created' {
+            $script:ownerAddFailures = 99
+            $script:ownerAddStatus = 403
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static' -WarningAction SilentlyContinue)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -BeExactly 'Created'
+            $result[0].Id | Should -BeExactly 'new-group-id'
+            $result[0].Status | Should -BeLike 'Created, but the service principal owner was not added: *'
+            $script:ownerAddCalls | Should -Be 1
+            Should -Invoke Start-Sleep -Times 0 -Exactly -Scope It
+        }
+
+        It 'Should report Failed and add no owner when the group itself cannot be created' {
+            $script:groupCreateFails = $true
+
+            $result = @(Invoke-GroupBatchImport -GroupDefinitions $script:spOwnerGroupDefs -GroupType 'Static' -WarningAction SilentlyContinue)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -BeExactly 'Failed'
+            $result[0].HttpStatus | Should -Be 400
+            $result[0].PSObject.Properties.Name | Should -Not -Contain 'Id'
+            $script:ownerAddCalls | Should -Be 0
         }
     }
 

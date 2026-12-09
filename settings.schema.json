@@ -28,8 +28,8 @@
             "properties": {
                 "mode": {
                     "type": "string",
-                    "enum": ["interactive", "clientSecret"],
-                    "description": "Authentication mode: interactive (browser) or clientSecret (service principal)"
+                    "enum": ["interactive", "clientSecret", "accessToken"],
+                    "description": "Authentication mode: interactive (browser), clientSecret (service principal) or accessToken (token passed with -AccessToken, never stored in this file)"
                 },
                 "clientId": {
                     "type": ["string", "null"],
@@ -101,6 +101,11 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Enable verbose logging output"
+                },
+                "importPrefix": {
+                    "type": "string",
+                    "pattern": "^\\[[A-Za-z0-9][A-Za-z0-9-]{0,18}\\] $",
+                    "description": "Name prefix for the run, a bracketed tag and one space such as '[smokeps] '. Defaults to '[IHD] '. With any other prefix only objects whose name starts with it count as already created or as delete candidates. -ImportPrefix overrides it."
                 }
             }
         },

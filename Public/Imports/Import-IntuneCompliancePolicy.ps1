@@ -45,7 +45,7 @@ function Import-IntuneCompliancePolicy {
 
     # Prefetch existing compliance policies (paged) from both classic and linux endpoints
     # Store full policy objects so we can check descriptions later
-    $existingPolicies = @{}
+    $existingPolicies = New-HydrationNameTable
     # Each endpoint has different property names - use endpoint-specific $select
     $includeAllPlatforms = -not $Platform -or $Platform -contains 'All'
     $includeLinuxCompliance = $includeAllPlatforms -or $Platform -contains 'Linux'
@@ -126,22 +126,30 @@ function Import-IntuneCompliancePolicy {
             }
         }
 
-        if ($policiesToDelete.Count -eq 0) {
-            Write-Verbose "No compliance policies found to delete"
-            return $results
+        # A custom import prefix (strict mode) also deletes the run's own compliance scripts. Each
+        # policy names its script, so read that before the policies are gone.
+        $linkedScriptIds = @()
+        if ($script:StrictImportPrefix -eq $true) {
+            $linkedScriptIds = @(Get-HydrationCompliancePolicyScriptId -TemplateFiles $templateFiles -Policies $policiesToDelete)
         }
 
-        # Handle WhatIf mode
-        if (-not $PSCmdlet.ShouldProcess("$($policiesToDelete.Count) compliance policies", "Delete")) {
+        if ($policiesToDelete.Count -eq 0) {
+            Write-Verbose "No compliance policies found to delete"
+        } elseif (-not $PSCmdlet.ShouldProcess("$($policiesToDelete.Count) compliance policies", "Delete")) {
+            # Handle WhatIf mode
             foreach ($policy in $policiesToDelete) {
                 Write-HydrationLog -Message "  WouldDelete: $($policy.Name)" -Level Info
                 $results += New-HydrationResult -Name $policy.Name -Type 'CompliancePolicy' -Action 'WouldDelete' -Status 'DryRun'
             }
-            return $results
+        } else {
+            # Batch delete policies using centralized helper
+            $results += Invoke-GraphBatchOperation -Items $policiesToDelete -Operation 'DELETE' -ResultType 'CompliancePolicy'
         }
 
-        # Batch delete policies using centralized helper
-        $results += Invoke-GraphBatchOperation -Items $policiesToDelete -Operation 'DELETE' -ResultType 'CompliancePolicy'
+        # The scripts go after the policies that use them. The default prefix never deletes a compliance script.
+        if ($script:StrictImportPrefix -eq $true) {
+            $results += Remove-HydrationComplianceScript -TemplateFiles $templateFiles -LinkedScriptId $linkedScriptIds -PSCmdlet $PSCmdlet -WhatIfEnabled $WhatIfPreference
+        }
 
         return $results
     }
@@ -189,12 +197,15 @@ function Import-IntuneCompliancePolicy {
             }
 
             # Check both prefixed and unprefixed names to avoid duplicates when upgrading from pre-prefix tenants
+            # (prefixed name only in strict prefix mode)
             $lookupNames = @($displayName)
-            if ($template.displayName -and $template.displayName -ne $displayName) {
-                $lookupNames += $template.displayName
-            }
-            if ($isLinuxCompliance -and $template.name -and $template.name -ne $template.displayName) {
-                $lookupNames += $template.name
+            if ($script:StrictImportPrefix -ne $true) {
+                if ($template.displayName -and $template.displayName -ne $displayName) {
+                    $lookupNames += $template.displayName
+                }
+                if ($isLinuxCompliance -and $template.name -and $template.name -ne $template.displayName) {
+                    $lookupNames += $template.name
+                }
             }
 
             $alreadyExists = $false
@@ -293,13 +304,20 @@ function Import-IntuneCompliancePolicy {
         $results += Invoke-GraphBatchOperation -Items $standardPoliciesToCreate -Operation 'POST' -ResultType 'CompliancePolicy'
     }
 
-    $existingComplianceScripts = @{}
+    # The default prefix reuses any compliance script with the bare name. A custom import prefix (strict
+    # mode) reuses only a script with exactly the prefixed name and the hydration marker.
+    $existingComplianceScripts = New-HydrationNameTable
+    $strictScriptMatch = $script:StrictImportPrefix -eq $true
+    $scriptSelect = if ($strictScriptMatch) { 'id,displayName,description' } else { 'id,displayName' }
     if ($customPoliciesToCreate.Count -gt 0) {
         try {
-            Get-GraphPagedResults -Uri "beta/deviceManagement/deviceComplianceScripts?`$select=id,displayName" -ProcessItems {
+            Get-GraphPagedResults -Uri "beta/deviceManagement/deviceComplianceScripts?`$select=$scriptSelect" -ProcessItems {
                 param($items)
 
                 foreach ($script in $items) {
+                    if ($strictScriptMatch -and -not (Test-HydrationKitObject -Description $script.description)) {
+                        continue
+                    }
                     if ($script.displayName -and -not $existingComplianceScripts.ContainsKey($script.displayName)) {
                         $existingComplianceScripts[$script.displayName] = $script.id
                     }
@@ -320,7 +338,7 @@ function Import-IntuneCompliancePolicy {
 
         try {
             $scriptDefinition = $template.deviceCompliancePolicyScriptDefinition
-            $scriptDisplayName = if ($scriptDefinition.displayName) { $scriptDefinition.displayName } else { "$displayName Script" }
+            $scriptDisplayName = Get-HydrationComplianceScriptName -Template $template
 
             # Step 1: Check if compliance script already exists or create it
             $scriptId = $null
@@ -328,8 +346,12 @@ function Import-IntuneCompliancePolicy {
                 $scriptId = $existingComplianceScripts[$scriptDisplayName]
             } elseif ($scriptDefinition -and $scriptDefinition.detectionScriptContentBase64) {
                 # Create the compliance script
+                $scriptDescription = if ($scriptDefinition.description) { $scriptDefinition.description } else { "" }
+                if ($strictScriptMatch) {
+                    $scriptDescription = New-HydrationDescription -ExistingText $scriptDescription
+                }
                 $scriptBody = @{
-                    description            = if ($scriptDefinition.description) { $scriptDefinition.description } else { "" }
+                    description            = $scriptDescription
                     detectionScriptContent = $scriptDefinition.detectionScriptContentBase64
                     displayName            = $scriptDisplayName
                     enforceSignatureCheck  = [bool]$scriptDefinition.enforceSignatureCheck
@@ -374,9 +396,10 @@ function Import-IntuneCompliancePolicy {
             Write-HydrationLog -Message "  Created: $displayName" -Level Info
             $results += New-HydrationResult -Name $displayName -Path $templateFile.FullName -Type 'CompliancePolicy' -Action 'Created' -Status 'Success'
         } catch {
-            $errMessage = Get-GraphErrorMessage -ErrorRecord $_
+            $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+            $errMessage = $errorDetail.Message
             Write-HydrationLog -Message "  Failed: $displayName - $errMessage" -Level Warning
-            $results += New-HydrationResult -Name $displayName -Path $templateFile.FullName -Type 'CompliancePolicy' -Action 'Failed' -Status $errMessage
+            $results += New-HydrationResult -Name $displayName -Path $templateFile.FullName -Type 'CompliancePolicy' -Action 'Failed' -Status $errMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
         }
     }
 

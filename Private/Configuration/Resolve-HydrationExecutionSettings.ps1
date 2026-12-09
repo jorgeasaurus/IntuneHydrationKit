@@ -32,6 +32,9 @@ function Resolve-HydrationExecutionSettings {
         [SecureString]$ClientSecret,
 
         [Parameter()]
+        [bool]$AccessTokenProvided,
+
+        [Parameter()]
         [string]$Environment,
 
         [Parameter()]
@@ -86,6 +89,9 @@ function Resolve-HydrationExecutionSettings {
         [string[]]$ReportFormats,
 
         [Parameter()]
+        [string]$ImportPrefix,
+
+        [Parameter()]
         [bool]$WhatIfEnabled,
 
         [Parameter()]
@@ -135,11 +141,34 @@ function Resolve-HydrationExecutionSettings {
         $settings = Import-HydrationSettings -Path $SettingsPath
         Write-Information (Format-HydrationDisplayMessage -Message "Loaded settings from: $SettingsPath" -Style 'Info' -Emoji '📄') -InformationAction Continue
 
+        $authenticationMode = $settings.authentication.mode
+        if ($authenticationMode -eq 'accessToken' -and -not $AccessTokenProvided) {
+            $errorRecord = [System.Management.Automation.ErrorRecord]::new(
+                [System.Exception]::new("The settings file sets authentication.mode to 'accessToken'. Pass the token with -AccessToken; it is never read from the settings file."),
+                'AccessTokenRequired',
+                [System.Management.Automation.ErrorCategory]::InvalidArgument,
+                $SettingsPath
+            )
+            $CommandRuntime.ThrowTerminatingError($errorRecord)
+        }
+        if ($AccessTokenProvided -and $authenticationMode -ne 'accessToken') {
+            $errorRecord = [System.Management.Automation.ErrorRecord]::new(
+                [System.Exception]::new("-AccessToken needs authentication.mode 'accessToken' in the settings file, which sets '$authenticationMode'."),
+                'AccessTokenModeMismatch',
+                [System.Management.Automation.ErrorCategory]::InvalidArgument,
+                $SettingsPath
+            )
+            $CommandRuntime.ThrowTerminatingError($errorRecord)
+        }
+
         if (-not $settings.options) {
             $settings['options'] = @{}
         }
 
         $settings.options.force = $Force.IsPresent -or ($settings.options.Contains('force') -and $settings.options.force)
+        if ($ImportPrefix) {
+            $settings.options['importPrefix'] = $ImportPrefix
+        }
         if ($Delete.IsPresent) {
             $settings.options.create = $false
             $settings.options.delete = $true
@@ -204,7 +233,10 @@ function Resolve-HydrationExecutionSettings {
         verbose      = $VerboseOutput.IsPresent -or $CommonVerboseEnabled
         forceConsent = $false
     }
-    $authenticationMode = if ($Interactive) { 'interactive' } else { 'clientSecret' }
+    if ($ImportPrefix) {
+        $options['importPrefix'] = $ImportPrefix
+    }
+    $authenticationMode = if ($Interactive) { 'interactive' } elseif ($AccessTokenProvided) { 'accessToken' } else { 'clientSecret' }
     $resolvedPlatforms = if ($Platform) { $Platform } else { @('All') }
     $resolvedReportFormats = if ($ReportFormats) { $ReportFormats } else { @('markdown') }
 

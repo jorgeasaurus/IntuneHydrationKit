@@ -57,6 +57,8 @@ function Write-HydrationExecutionSummary {
     $elapsedTime = $completionTime - $StartTime
     $elapsedTimeDisplay = '{0:00}:{1:00}:{2:00}' -f [Math]::Floor($elapsedTime.TotalHours), $elapsedTime.Minutes, $elapsedTime.Seconds
     $startedTimestamp = $StartTime.ToString('yyyy-MM-dd HH:mm:ss')
+    $importPrefix = $Settings.options.importPrefix
+    $importPrefixLine = if ($importPrefix) { "`n**Import Prefix:** ``$importPrefix``" } else { '' }
 
     $reportContent = @"
 # Intune Hydration Summary
@@ -66,7 +68,7 @@ function Write-HydrationExecutionSummary {
 **Elapsed:** $elapsedTimeDisplay
 **Tenant:** $($Settings.tenant.tenantId)
 **Environment:** $($Settings.authentication.environment)
-**Mode:** $(if ($WhatIfEnabled) { 'Dry-Run' } else { 'Live' })
+**Mode:** $(if ($WhatIfEnabled) { 'Dry-Run' } else { 'Live' })$importPrefixLine
 
 ## Summary
 
@@ -169,7 +171,7 @@ function Write-HydrationExecutionSummary {
             ChildPath = 'Hydration-Summary.json'
         }
         $jsonReportPath = Join-Path @joinPathParams
-        @{
+        $jsonReport = @{
             Timestamp      = $timestamp
             Started        = $startedTimestamp
             Tenant         = $Settings.tenant.tenantId
@@ -179,7 +181,11 @@ function Write-HydrationExecutionSummary {
             ElapsedSeconds = [Math]::Round($elapsedTime.TotalSeconds, 3)
             Summary        = $summary
             Results        = $Results
-        } | ConvertTo-Json -Depth 10 | ForEach-Object {
+        }
+        if ($importPrefix) {
+            $jsonReport['ImportPrefix'] = $importPrefix
+        }
+        $jsonReport | ConvertTo-Json -Depth 10 | ForEach-Object {
             $jsonOutFileParams = @{
                 FilePath = $jsonReportPath
                 Encoding = 'UTF8'

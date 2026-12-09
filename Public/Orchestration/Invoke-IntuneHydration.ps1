@@ -11,9 +11,11 @@ function Invoke-IntuneHydration {
         Three mutually exclusive invocation modes:
         1. Interactive TUI Mode: Call without arguments to launch the console wizard
         2. Settings File Mode: Use -SettingsPath to load all configuration from a JSON file
-        3. Parameter Mode: Use -Interactive or -ClientId/-ClientSecret with other parameters
+        3. Parameter Mode: Use -Interactive, -ClientId/-ClientSecret or -AccessToken with other parameters
 
-        These modes cannot be mixed - choose one.
+        These modes cannot be mixed - choose one. The one exception is -AccessToken, which a settings file
+        with authentication.mode 'accessToken' requires, because a token is never read from the file.
+        The token's tenant (tid claim) must equal the tenant ID, or the run stops before connecting.
     .PARAMETER SettingsPath
         Path to the settings JSON file. Use this for settings file-based invocation.
         Cannot be combined with -Interactive, -ClientId, or -ClientSecret.
@@ -30,6 +32,11 @@ function Invoke-IntuneHydration {
     .PARAMETER ClientSecret
         Client secret for service principal authentication (SecureString).
         Cannot be combined with -SettingsPath.
+    .PARAMETER AccessToken
+        Microsoft Graph access token (SecureString) for access token authentication, for example one minted
+        by a pipeline through a federated credential. Required with -SettingsPath when the settings file sets
+        authentication.mode to 'accessToken', and an error with any other mode. The token is not refreshed,
+        is never read from the settings file, and is never written to logs or reports.
     .PARAMETER Environment
         Azure cloud environment. Valid values: Global, USGov, USGovDoD, Germany, China
     .PARAMETER Create
@@ -71,6 +78,11 @@ function Invoke-IntuneHydration {
         Output directory for reports
     .PARAMETER ReportFormats
         Report formats to generate (markdown, json)
+    .PARAMETER ImportPrefix
+        Name prefix for the run, a bracketed tag and one space such as '[smokeps] '. Overrides options.importPrefix
+        of a settings file. Defaults to '[IHD] '. With any other prefix the run is strict: an existing object counts as
+        already created, or as a delete candidate, only when its name starts with exactly this prefix, so unprefixed
+        and '[IHD] ' objects are never skipped over, changed or deleted.
     .EXAMPLE
         Invoke-IntuneHydration
 
@@ -95,6 +107,18 @@ function Invoke-IntuneHydration {
         Invoke-IntuneHydration -TenantId "00000000-0000-0000-0000-000000000000" -Interactive -Delete -All -WhatIf
 
         Dry-run delete mode with interactive authentication.
+    .EXAMPLE
+        Invoke-IntuneHydration -SettingsPath ./settings.json -AccessToken $token
+
+        Run a settings file whose authentication.mode is 'accessToken' with a token (SecureString) minted elsewhere.
+    .EXAMPLE
+        Invoke-IntuneHydration -TenantId "00000000-0000-0000-0000-000000000000" -AccessToken $token -Create -DeviceFilters
+
+        Run with access token authentication and specific imports enabled.
+    .EXAMPLE
+        Invoke-IntuneHydration -SettingsPath ./settings.json -ImportPrefix '[smokeps] '
+
+        Run a settings file with its own name prefix, leaving objects without that prefix alone.
     #>
     [CmdletBinding(SupportsShouldProcess, DefaultParameterSetName = 'InteractiveTui')]
     param(
@@ -106,11 +130,13 @@ function Invoke-IntuneHydration {
         # Tenant parameters - required for parameter-based modes
         [Parameter(ParameterSetName = 'Interactive', Mandatory = $true)]
         [Parameter(ParameterSetName = 'ServicePrincipal', Mandatory = $true)]
+        [Parameter(ParameterSetName = 'AccessToken', Mandatory = $true)]
         [ValidatePattern('^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$')]
         [string]$TenantId,
 
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [string]$TenantName,
 
         # Authentication parameters - Interactive mode
@@ -124,96 +150,130 @@ function Invoke-IntuneHydration {
         [Parameter(ParameterSetName = 'ServicePrincipal', Mandatory = $true)]
         [SecureString]$ClientSecret,
 
+        # Authentication parameters - Access token mode, also accepted with -SettingsPath
+        [Parameter(ParameterSetName = 'AccessToken', Mandatory = $true)]
+        [Parameter(ParameterSetName = 'SettingsFile')]
+        [ValidateNotNull()]
+        [SecureString]$AccessToken,
+
         # Environment - available for parameter-based modes only
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [ValidateSet('Global', 'USGov', 'USGovDoD', 'Germany', 'China')]
         [string]$Environment = 'Global',
 
         # Options parameters - available for parameter-based modes only
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$Create,
 
         [Parameter(ParameterSetName = 'SettingsFile')]
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$Delete,
 
         [Parameter(ParameterSetName = 'SettingsFile')]
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$Force,
 
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$VerboseOutput,
 
         # Target enable switches - available for parameter-based modes only
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$OpenIntuneBaseline,
 
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$ComplianceTemplates,
 
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$AppProtection,
 
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$NotificationTemplates,
 
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$EnrollmentProfiles,
 
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$DynamicGroups,
 
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$StaticGroups,
 
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$DeviceFilters,
 
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$ConditionalAccess,
 
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$MobileApps,
 
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$CISBaselines,
 
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$All,
 
         # Platform filter - available for all parameter sets
         [Parameter(ParameterSetName = 'SettingsFile')]
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [ValidateSet('Windows', 'macOS', 'iOS', 'Android', 'Linux', 'All')]
         [string[]]$Platform = @('All'),
 
         # Reporting parameters - available for parameter-based modes only
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [string]$ReportOutputPath,
 
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [ValidateSet('markdown', 'json')]
-        [string[]]$ReportFormats
+        [string[]]$ReportFormats,
+
+        # Import prefix - available for all non-TUI parameter sets; overrides the settings file
+        [Parameter(ParameterSetName = 'SettingsFile')]
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
+        [ValidatePattern('^\[[A-Za-z0-9][A-Za-z0-9-]{0,18}\] $')]
+        [string]$ImportPrefix
     )
 
     $ErrorActionPreference = 'Stop'
@@ -265,6 +325,7 @@ function Invoke-IntuneHydration {
             Interactive           = $Interactive
             ClientId              = $ClientId
             ClientSecret          = $ClientSecret
+            AccessTokenProvided   = $PSBoundParameters.ContainsKey('AccessToken')
             Environment           = $Environment
             Create                = $Create
             Delete                = $Delete
@@ -283,12 +344,17 @@ function Invoke-IntuneHydration {
             All                   = $All
             ReportOutputPath      = $ReportOutputPath
             ReportFormats         = $ReportFormats
+            ImportPrefix          = $ImportPrefix
             WhatIfEnabled         = [bool]$WhatIfPreference
             CommonVerboseEnabled  = ($VerbosePreference -eq 'Continue')
             TuiSelection          = $tuiSelection
             CommandRuntime        = $PSCmdlet
         }
         $settings = Resolve-HydrationExecutionSettings @resolveSettingsParams
+
+        # Module state outlives a call, so every run sets both, back to the defaults when it has no custom prefix.
+        $script:ImportPrefix = if ($settings.options.importPrefix) { $settings.options.importPrefix } else { '[IHD] ' }
+        $script:StrictImportPrefix = $script:ImportPrefix -cne '[IHD] '
 
         $effectiveWhatIfEnabled = [bool]$WhatIfPreference -or ($settings.options.dryRun -eq $true)
         $effectiveVerboseEnabled = ($VerbosePreference -eq 'Continue') -or ($settings.options.verbose -eq $true)
@@ -383,6 +449,7 @@ function Invoke-IntuneHydration {
         $getAuthParams = @{
             AuthenticationSettings = $settings.authentication
             TenantId               = $settings.tenant.tenantId
+            AccessToken            = $AccessToken
         }
         $authParams = Get-HydrationAuthParameters @getAuthParams
         $requiredGraphScopes = Get-HydrationGraphScopes `
@@ -391,7 +458,7 @@ function Invoke-IntuneHydration {
             -Delete:$deleteEnabled `
             -MobileAppConfiguration $preflightMobileAppConfiguration `
             -MobileAppPlatforms $platformFilters.MobileApps
-        if ($settings.authentication.mode -ne 'clientSecret') {
+        if ($settings.authentication.mode -eq 'interactive') {
             $authParams['Scopes'] = $requiredGraphScopes
             $authParams['ForceConsent'] = [bool]$settings.options.forceConsent
         }
@@ -435,7 +502,7 @@ function Invoke-IntuneHydration {
                 RemoveExisting = $RemoveExisting
                 WhatIfEnabled  = $effectiveWhatIfEnabled
             }
-            $dynamicGroupResults = @((Invoke-HydrationGroupStep @dynamicGroupStepParams) | Where-Object { $null -ne $_ })
+            $dynamicGroupResults = @((Invoke-HydrationGroupStep @dynamicGroupStepParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'dynamicGroups')
             $allResults += $dynamicGroupResults
         }
 
@@ -454,7 +521,7 @@ function Invoke-IntuneHydration {
                 RemoveExisting = $RemoveExisting
                 WhatIfEnabled  = $effectiveWhatIfEnabled
             }
-            $staticGroupResults = @((Invoke-HydrationGroupStep @staticGroupStepParams) | Where-Object { $null -ne $_ })
+            $staticGroupResults = @((Invoke-HydrationGroupStep @staticGroupStepParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'staticGroups')
             $allResults += $staticGroupResults
         }
 
@@ -473,7 +540,7 @@ function Invoke-IntuneHydration {
                 WhatIf         = $effectiveWhatIfEnabled
                 Verbose        = $effectiveVerboseEnabled
             }
-            $filterResults = @((Import-IntuneDeviceFilter @filterParams) | Where-Object { $null -ne $_ })
+            $filterResults = @((Import-IntuneDeviceFilter @filterParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'deviceFilters')
             $allResults += $filterResults
         }
 
@@ -493,7 +560,7 @@ function Invoke-IntuneHydration {
             $baselineParams['WhatIf'] = $effectiveWhatIfEnabled
             $baselineParams['Platform'] = $platformFilters.Baseline
             $baselineParams['Verbose'] = $effectiveVerboseEnabled
-            $baselineResults = @((Import-IntuneBaseline @baselineParams) | Where-Object { $null -ne $_ })
+            $baselineResults = @((Import-IntuneBaseline @baselineParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'openIntuneBaseline')
             $allResults += $baselineResults
         }
 
@@ -512,7 +579,7 @@ function Invoke-IntuneHydration {
                 Platform       = $platformFilters.CISBaseline
                 Verbose        = $effectiveVerboseEnabled
             }
-            $cisResults = @((Import-CISBaseline @cisParams) | Where-Object { $null -ne $_ })
+            $cisResults = @((Import-CISBaseline @cisParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'cisBaselines')
             $allResults += $cisResults
         }
 
@@ -531,7 +598,7 @@ function Invoke-IntuneHydration {
                 WhatIf         = $effectiveWhatIfEnabled
                 Verbose        = $effectiveVerboseEnabled
             }
-            $complianceResults = @((Import-IntuneCompliancePolicy @complianceParams) | Where-Object { $null -ne $_ })
+            $complianceResults = @((Import-IntuneCompliancePolicy @complianceParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'complianceTemplates')
             $allResults += $complianceResults
         }
 
@@ -549,7 +616,7 @@ function Invoke-IntuneHydration {
                 WhatIf         = $effectiveWhatIfEnabled
                 Verbose        = $effectiveVerboseEnabled
             }
-            $notificationResults = @((Import-IntuneNotificationTemplate @notificationParams) | Where-Object { $null -ne $_ })
+            $notificationResults = @((Import-IntuneNotificationTemplate @notificationParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'notificationTemplates')
             $allResults += $notificationResults
         }
 
@@ -568,7 +635,7 @@ function Invoke-IntuneHydration {
                 WhatIf         = $effectiveWhatIfEnabled
                 Verbose        = $effectiveVerboseEnabled
             }
-            $mamResults = @((Import-IntuneAppProtectionPolicy @mamParams) | Where-Object { $null -ne $_ })
+            $mamResults = @((Import-IntuneAppProtectionPolicy @mamParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'appProtection')
             $allResults += $mamResults
         }
 
@@ -587,7 +654,7 @@ function Invoke-IntuneHydration {
                 WhatIf         = $effectiveWhatIfEnabled
                 Verbose        = $effectiveVerboseEnabled
             }
-            $enrollmentResults = @((Import-IntuneEnrollmentProfile @enrollmentParams) | Where-Object { $null -ne $_ })
+            $enrollmentResults = @((Import-IntuneEnrollmentProfile @enrollmentParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'enrollmentProfiles')
             $allResults += $enrollmentResults
         }
 
@@ -605,7 +672,7 @@ function Invoke-IntuneHydration {
                 WhatIf         = $effectiveWhatIfEnabled
                 Verbose        = $effectiveVerboseEnabled
             }
-            $caResults = @((Import-IntuneConditionalAccessPolicy @caParams) | Where-Object { $null -ne $_ })
+            $caResults = @((Import-IntuneConditionalAccessPolicy @caParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'conditionalAccess')
             $allResults += $caResults
         }
 
@@ -639,7 +706,7 @@ function Invoke-IntuneHydration {
                     $winGetAppParams['TemplateId'] = $mobileAppConfiguration.templateIds
                 }
 
-                $winGetAppResults = @((Import-IntuneWinGetApp @winGetAppParams) | Where-Object { $null -ne $_ })
+                $winGetAppResults = @((Import-IntuneWinGetApp @winGetAppParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'mobileApps')
                 $allResults += $winGetAppResults
             }
 
@@ -650,7 +717,7 @@ function Invoke-IntuneHydration {
                     WhatIf         = $effectiveWhatIfEnabled
                     Verbose        = $effectiveVerboseEnabled
                 }
-                $macOSMobileAppResults = @((Import-IntuneMobileApp @macOSMobileAppParams) | Where-Object { $null -ne $_ })
+                $macOSMobileAppResults = @((Import-IntuneMobileApp @macOSMobileAppParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'mobileApps')
                 $allResults += $macOSMobileAppResults
             }
 
@@ -662,7 +729,7 @@ function Invoke-IntuneHydration {
                     WhatIf         = $effectiveWhatIfEnabled
                     Verbose        = $effectiveVerboseEnabled
                 }
-                $windowsFallbackMobileAppResults = @((Import-IntuneMobileApp @windowsFallbackMobileAppParams) | Where-Object { $null -ne $_ })
+                $windowsFallbackMobileAppResults = @((Import-IntuneMobileApp @windowsFallbackMobileAppParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'mobileApps')
                 $allResults += $windowsFallbackMobileAppResults
             }
         }
