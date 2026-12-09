@@ -384,15 +384,8 @@ Describe 'Import prefix against a hostile tenant: <TypeName>' -ForEach @(
         }
 
         It 'Should not write to or reference a pre-existing object during create' {
-            $writes = @($script:Run.Create.Requests | Where-Object Method -NE 'GET')
-
-            @($writes | Where-Object Method -In @('PATCH', 'PUT', 'DELETE')) | Should -HaveCount 0
-            foreach ($write in $writes) {
-                $reference = "$($write.Path) $($write.Body | ConvertTo-Json -Depth 20 -Compress)"
-                foreach ($id in $script:Run.Tenant.SeededIds) {
-                    $reference | Should -Not -BeLike "*$id*" -Because "$($write.Method) $($write.Path) must not touch a pre-existing object"
-                }
-            }
+            @($script:Run.Create.Requests | Where-Object Method -In @('PATCH', 'PUT', 'DELETE')) | Should -HaveCount 0
+            Get-HostileTenantWrite -Tenant $script:Run.Tenant -Id $script:Run.Tenant.SeededIds | Should -HaveCount 0
         }
 
         It 'Should plan to delete only the objects the create made' {
@@ -502,8 +495,24 @@ Describe 'Device preparation with the prefix [smokeps]' {
 
         $assignment | Should -HaveCount 1
         $assignment[0].Body.enrollmentTimeDeviceMembershipTargets[0].targetId | Should -BeExactly 'smoke-device-preparation-group'
-        @($run.Requests | Where-Object Method -NE 'GET' | Where-Object { "$($_.Path) $($_.Body | ConvertTo-Json -Depth 20 -Compress)" -like "*$variantId*" }) | Should -HaveCount 0
+        Get-HostileTenantWrite -Tenant $tenant -Id $variantId | Should -HaveCount 0
         $tenant.Unhandled | Should -HaveCount 0
+    }
+}
+
+Describe 'The write check of the hostile-tenant tests' {
+    It 'Should report a write whose body names a pre-existing object below level 20' {
+        # A settings catalog body nests children deeper than 20 levels; put the seeded id at level 25.
+        $tenant = New-HostileTenant -Collection $script:Collections
+        $seededId = Add-HostileTenantObject -Tenant $tenant -Collection 'groups' -Object @{ displayName = 'Hostile Deep Group' } -Seeded
+        $body = @{ id = $seededId }
+        foreach ($level in 1..25) { $body = @{ children = @($body) } }
+        $tenant.Requests.Add(@{ Method = 'POST'; Path = 'deviceManagement/configurationPolicies'; Body = $body })
+
+        $writes = @(Get-HostileTenantWrite -Tenant $tenant -Id $tenant.SeededIds)
+
+        $writes | Should -HaveCount 1
+        "$($writes[0].Method) $($writes[0].Path)" | Should -BeExactly 'POST deviceManagement/configurationPolicies'
     }
 }
 
