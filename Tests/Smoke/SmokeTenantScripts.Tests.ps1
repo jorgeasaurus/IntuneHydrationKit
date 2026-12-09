@@ -56,6 +56,30 @@ BeforeAll {
     }
 }
 
+Describe 'Get-HostileTenantWrite' {
+    BeforeAll {
+        # A settings catalog body nests children deeper than 20 levels; put the id at level 25.
+        $deep = @{ id = 'seeded-deep' }
+        foreach ($level in 1..25) { $deep = @{ children = @($deep) } }
+        $script:WriteTenant = New-HostileTenant -Collection @('groups')
+        $script:WriteTenant.Requests.Add(@{ Method = 'POST'; Path = 'deviceManagement/configurationPolicies'; Body = $deep })
+        $script:WriteTenant.Requests.Add(@{ Method = 'PATCH'; Path = 'groups/seeded-path'; Body = @{ displayName = 'x' } })
+        $script:WriteTenant.Requests.Add(@{ Method = 'GET'; Path = 'groups/seeded-path'; Body = $null })
+        $script:WriteTenant.Requests.Add(@{ Method = 'POST'; Path = 'groups'; Body = @{ displayName = 'unrelated' } })
+    }
+
+    It 'Should return each write whose path or body names an id, at any body depth, without a warning' {
+        $writes = @(Get-HostileTenantWrite -Tenant $script:WriteTenant -Id @('seeded-deep', 'seeded-path') -WarningVariable jsonWarnings)
+
+        $writes | ForEach-Object { "$($_.Method) $($_.Path)" } | Should -Be @('POST deviceManagement/configurationPolicies', 'PATCH groups/seeded-path')
+        $jsonWarnings | Should -BeNullOrEmpty
+    }
+
+    It 'Should return nothing when no write names an id' {
+        @(Get-HostileTenantWrite -Tenant $script:WriteTenant -Id @('other-id')) | Should -HaveCount 0
+    }
+}
+
 Describe 'Test-SmokeName -CaseSensitive' {
     It 'Tests <Name> for <Tag>: <Expected>' -ForEach @(
         @{ Name = '[smokeps] X'; Tag = '[smokeps]'; Expected = $true }

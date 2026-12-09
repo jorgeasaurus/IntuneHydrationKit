@@ -67,7 +67,9 @@ Accept wildcard characters: False
 ```
 
 ### -RequiresServicePrincipalOwner
-If set, adds the Intune Provisioning Client service principal as owner (required for Autopilot device preparation)
+If set, adds the Intune Provisioning Client service principal as owner (required for Autopilot device preparation).
+The owner add is retried after a 404, 429 or 5xx answer.
+When it still fails, a new group is reported as Created with a warning, and an existing group as Failed.
 
 ```yaml
 Type: SwitchParameter

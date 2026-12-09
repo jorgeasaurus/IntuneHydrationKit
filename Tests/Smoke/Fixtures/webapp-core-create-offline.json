@@ -34,7 +34,7 @@
       "graphStatus": 400,
       "graphCode": "BadRequest",
       "subCode": "1267",
-      "message": "Agent licence required",
+      "message": "Requires a Microsoft Agent 365 or Microsoft 365 E7 license",
       "id": null
     },
     {
@@ -47,7 +47,7 @@
       "graphStatus": 400,
       "graphCode": "BadRequest",
       "subCode": "1267",
-      "message": "Agent licence required",
+      "message": "Requires a Microsoft Agent 365 or Microsoft 365 E7 license",
       "id": null
     },
     {

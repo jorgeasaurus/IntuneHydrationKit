@@ -153,9 +153,24 @@ function Invoke-GraphBatchOperation {
         $graphError = $Response.body.error
         $errorText = "$($graphError.message) $($graphError.innerError.message) $($graphError.innererror.message)"
 
+        # The same rules, texts and order as the web app (lib/hydration/conditionalAccessBatch.ts).
+        if ($Operation -eq 'POST') {
+            # 1101 on any create. Like the web app, read the inner message when there is one, else the outer one.
+            $innerError = if ($graphError.innerError) { $graphError.innerError } else { $graphError.innererror }
+            $previewText = if ($innerError.message) { $innerError.message } else { $graphError.message }
+            if ("$previewText" -match '1101:.*tenant must be explicitly authorized.*private preview feature:\s*([A-Za-z0-9_-]+)') {
+                return "Requires tenant authorization for Microsoft Graph private preview feature: $($Matches[1])"
+            }
+        }
+
         if ($Operation -eq 'POST' -and $Type -eq 'ConditionalAccessPolicy' -and
             $errorText -match '\b1267:|requires a Microsoft Agent 365 or Microsoft 365 E7 license') {
             return 'Requires a Microsoft Agent 365 or Microsoft 365 E7 license'
+        }
+
+        if ($Operation -eq 'POST' -and $Type -eq 'ConditionalAccessPolicy' -and
+            $errorText -match "\b1342:|'AllAgentIdUsers' in the users condition is no longer supported") {
+            return "Microsoft Graph no longer accepts the 'AllAgentIdUsers' users condition that this template uses, so the policy cannot be created until the template is updated"
         }
 
         $itemUrl = Get-ItemUrl -Item $Item -OperationName $Operation -DefaultUrl $BaseUrl

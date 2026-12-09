@@ -50,6 +50,17 @@ function Add-HostileTenantObject {
     return $stored['id']
 }
 
+function Get-HostileTenantWrite {
+    # The recorded writes (every method but GET) whose path or body names one of -Id. A settings catalog body
+    # nests deeper than 20 levels, and ConvertTo-Json writes a type name below its depth, so use its maximum.
+    param([hashtable]$Tenant, [string[]]$Id)
+
+    return @($Tenant.Requests | Where-Object { $_.Method -ne 'GET' } | Where-Object {
+            $reference = "$($_.Path) $($_.Body | ConvertTo-Json -Depth 100 -Compress)"
+            @($Id | Where-Object { $reference.Contains($_) }).Count -gt 0
+        })
+}
+
 function Get-HostileTenantObject {
     param([hashtable]$Tenant, [string]$Id)
 
