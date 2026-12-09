@@ -97,16 +97,18 @@ function Get-IntuneMobileAppByType {
 
     do {
         $response = Invoke-MgGraphRequest -Method GET -Uri $uri -ErrorAction Stop
-        foreach ($app in @($response.value)) {
-            if ($app.'@odata.type' -in $IncludedTypes) {
-                $apps.Add($app)
+        if ($null -ne $response.value) {
+            foreach ($app in @($response.value)) {
+                if ($null -ne $app -and $app.'@odata.type' -in $IncludedTypes) {
+                    $apps.Add($app)
+                }
             }
         }
 
         $uri = $response.'@odata.nextLink'
     } while ($uri)
 
-    return @($apps)
+    return , $apps.ToArray()
 }
 
 function Get-MobileAppAssignment {
@@ -122,14 +124,18 @@ function Get-MobileAppAssignment {
 
     do {
         $response = Invoke-MgGraphRequest -Method GET -Uri $uri -ErrorAction Stop
-        foreach ($assignment in @($response.value)) {
-            $assignments.Add($assignment)
+        if ($null -ne $response.value) {
+            foreach ($assignment in @($response.value)) {
+                if ($null -ne $assignment) {
+                    $assignments.Add($assignment)
+                }
+            }
         }
 
         $uri = $response.'@odata.nextLink'
     } while ($uri)
 
-    return @($assignments)
+    return , $assignments.ToArray()
 }
 
 function ConvertTo-WritableAssignmentSetting {

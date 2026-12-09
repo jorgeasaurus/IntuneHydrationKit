@@ -244,7 +244,20 @@ function Get-StoreAppDetails {
 
                     Write-Verbose "Downloading icon from: $iconUrl"
                     $iconResponse = Invoke-WebRequest -Uri $iconUrl -ErrorAction Stop
-                    $iconBytes = [byte[]]$iconResponse.Content
+                    $iconBytes = if ($iconResponse.Content -is [byte[]]) {
+                        $iconResponse.Content
+                    } elseif ($iconResponse.RawContentStream) {
+                        $iconResponse.RawContentStream.Position = 0
+                        $memoryStream = [System.IO.MemoryStream]::new()
+                        try {
+                            $iconResponse.RawContentStream.CopyTo($memoryStream)
+                            $memoryStream.ToArray()
+                        } finally {
+                            $memoryStream.Dispose()
+                        }
+                    } else {
+                        [System.Text.Encoding]::UTF8.GetBytes([string]$iconResponse.Content)
+                    }
                     $iconBase64 = [Convert]::ToBase64String($iconBytes)
 
                     # Store images are typically PNG

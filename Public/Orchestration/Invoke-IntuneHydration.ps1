@@ -289,6 +289,7 @@ function Invoke-IntuneHydration {
     $executionStartTime = Get-Date
     $previousImportPrefix = $script:ImportPrefix
     $previousStrictImportPrefix = $script:StrictImportPrefix
+    $hydrationCompleted = $false
 
     try {
         $tuiSelection = $null
@@ -744,6 +745,8 @@ function Invoke-IntuneHydration {
         $elapsedTime = $summaryOutput.ElapsedTime
         $elapsedTimeDisplay = $summaryOutput.ElapsedTimeDisplay
 
+        $hydrationCompleted = $true
+
         # Return summary object (functions shouldn't call exit)
         return @{
             Success            = $summary.Failed -eq 0
@@ -755,14 +758,17 @@ function Invoke-IntuneHydration {
             ElapsedTimeDisplay = $elapsedTimeDisplay
         }
     } catch {
-        $script:ImportPrefix = $previousImportPrefix
-        $script:StrictImportPrefix = $previousStrictImportPrefix
         $logParams = @{
             Message = "Fatal error: $_"
             Level   = 'Error'
         }
         Write-HydrationLog @logParams
         throw
+    } finally {
+        if (-not $hydrationCompleted) {
+            $script:ImportPrefix = $previousImportPrefix
+            $script:StrictImportPrefix = $previousStrictImportPrefix
+        }
     }
 
     #endregion

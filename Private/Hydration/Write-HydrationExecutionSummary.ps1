@@ -145,7 +145,7 @@
 
 "@
 
-    $requestedFormats = @($Settings.reporting.formats)
+    $requestedFormats = @($Settings.reporting.formats | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
     $writeMarkdown = $requestedFormats.Count -eq 0 -or ('markdown' -in $requestedFormats)
     if ($writeMarkdown) {
         $outFileParams = @{

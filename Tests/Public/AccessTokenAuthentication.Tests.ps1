@@ -2,8 +2,8 @@
 
 BeforeAll {
     $script:ModuleRoot = Join-Path $PSScriptRoot '../..'
-    Import-Module (Join-Path $script:ModuleRoot 'IntuneHydrationKit.psd1') -Force
-    $script:TestModule = Get-Module -Name IntuneHydrationKit
+    Remove-Module -Name IntuneHydrationKit -Force -ErrorAction SilentlyContinue
+    $script:TestModule = Import-Module (Join-Path $script:ModuleRoot 'IntuneHydrationKit.psd1') -Force -PassThru
 
     $script:TenantId = '11111111-2222-3333-4444-555555555555'
     $script:OtherTenantId = '99999999-8888-7777-6666-555555555555'
@@ -40,12 +40,12 @@ BeforeAll {
             $script:HydrationState = @{
                 Connected          = $false
                 TenantId           = $null
+                Environment        = $null
                 AccessToken        = $false
                 AccessTokenAppOnly = $false
                 AccessTokenScopes  = @()
             }
             $script:GraphEndpoint = $null
-            $script:GraphEnvironment = $null
         }
     }
 

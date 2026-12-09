@@ -37,7 +37,7 @@ function Invoke-HydrationGraphRequest {
             $graphEndpoint = if ($script:GraphEndpoint) {
                 $script:GraphEndpoint.TrimEnd('/')
             } else {
-                (Get-HydrationGraphEnvironmentInfo -Environment 'Global').GraphEndpoint.TrimEnd('/')
+                (Get-HydrationGraphEnvironmentInfo -Environment 'Global').Endpoint.TrimEnd('/')
             }
 
             if ($RawUri.StartsWith($graphEndpoint, [System.StringComparison]::OrdinalIgnoreCase)) {

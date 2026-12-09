@@ -25,6 +25,21 @@ Describe 'Invoke-HydrationGraphRequest' {
             }
         }
 
+        It 'Should fall back to the Global Graph endpoint when GraphEndpoint is unset' {
+            Mock Invoke-MgGraphRequest { @{ ok = $true } }
+            $previousEndpoint = $script:GraphEndpoint
+            try {
+                $script:GraphEndpoint = $null
+                $null = Invoke-HydrationGraphRequest -Method GET -Uri 'https://graph.microsoft.com/beta/deviceAppManagement/mobileApps'
+            } finally {
+                $script:GraphEndpoint = $previousEndpoint
+            }
+
+            Should -Invoke Invoke-MgGraphRequest -Exactly 1 -ParameterFilter {
+                $Uri -eq 'beta/deviceAppManagement/mobileApps'
+            }
+        }
+
         It 'Should preserve relative URIs' {
             Mock Invoke-MgGraphRequest { @{ ok = $true } }
 

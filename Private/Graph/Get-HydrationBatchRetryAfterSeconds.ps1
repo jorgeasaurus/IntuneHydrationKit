@@ -28,8 +28,21 @@ function Get-HydrationBatchRetryAfterSeconds {
         )
 
         if ($HeaderCollection -is [System.Collections.IDictionary]) {
-            if ($HeaderCollection.Contains($HeaderName)) {
-                return $HeaderCollection[$HeaderName]
+            $dict = [System.Collections.IDictionary]$HeaderCollection
+            if ($dict.Contains($HeaderName)) {
+                $val = $dict[$HeaderName]
+                if ($val -is [System.Collections.IEnumerable] -and $val -isnot [string]) {
+                    return @($val)[0]
+                }
+                return $val
+            }
+            return $null
+        }
+
+        if ($HeaderCollection -is [System.Collections.Specialized.NameValueCollection]) {
+            $values = $HeaderCollection.GetValues($HeaderName)
+            if ($values -and $values.Count -gt 0) {
+                return $values[0]
             }
             return $null
         }
@@ -43,7 +56,11 @@ function Get-HydrationBatchRetryAfterSeconds {
         }
 
         if ($HeaderCollection.PSObject -and $HeaderCollection.PSObject.Properties[$HeaderName]) {
-            return $HeaderCollection.$HeaderName
+            $val = $HeaderCollection.$HeaderName
+            if ($val -is [System.Collections.IEnumerable] -and $val -isnot [string]) {
+                return @($val)[0]
+            }
+            return $val
         }
 
         return $null
@@ -116,16 +133,18 @@ function Get-HydrationBatchRetryAfterSeconds {
         }
     }
 
-    $retryAfterCandidates = @(
-        $Body.error.innerError.retryAfterSeconds,
-        $Body.error.innerError.retryAfter,
-        $Body.error.details.retryAfterSeconds,
-        $Body.error.details.retryAfter
-    )
-    foreach ($candidate in $retryAfterCandidates) {
-        $seconds = ConvertTo-RetryAfterSeconds -RawValue $candidate
-        if ($null -ne $seconds) {
-            return $seconds
+    if ($null -ne $Body) {
+        $retryAfterCandidates = @(
+            $Body.error.innerError.retryAfterSeconds,
+            $Body.error.innerError.retryAfter,
+            $Body.error.details.retryAfterSeconds,
+            $Body.error.details.retryAfter
+        )
+        foreach ($candidate in $retryAfterCandidates) {
+            $seconds = ConvertTo-RetryAfterSeconds -RawValue $candidate
+            if ($null -ne $seconds) {
+                return $seconds
+            }
         }
     }
 
