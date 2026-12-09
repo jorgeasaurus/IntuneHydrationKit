@@ -272,8 +272,8 @@ Describe 'Bundled template contracts' {
         $releases.manifestVersion | Should -Be '1.0'
         $windows | Should -HaveCount 1
         $windows[0].status | Should -Be 'available'
-        $windows[0].releases[0].version | Should -Be '4.0'
-        $windows[0].releases[0].tag | Should -Be 'windows-v4.0'
+        $windows[0].releases[0].version | Should -Be '4.0.1'
+        $windows[0].releases[0].tag | Should -Be 'windows-v4.0.1'
         $windows[0].releases[0].channel | Should -Be 'stable'
     }
 
