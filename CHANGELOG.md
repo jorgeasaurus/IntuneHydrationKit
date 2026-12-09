@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Unsupported policy type guard** (tests only): A template contract test now fails if any module or script source contains `Unsupported policy type`, the skip text of the CIS branch the web app removed. Unroutable CIS and OpenIntuneBaseline templates still skip with `Unsupported @odata.type: <type>`, and the existing routability tests keep every bundled template off that path. No module behaviour changed.
+
 ## [1.5.1] - 2026-12-09
 
 ### Changed
