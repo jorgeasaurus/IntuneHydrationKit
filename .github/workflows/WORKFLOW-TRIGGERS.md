@@ -31,7 +31,7 @@ git commit -m "Add new feature"
 git push -u origin feature/my-feature
 
 # Create PR via GitHub CLI
-gh pr create --base main --title "My Feature" --body "Description of changes"
+gh pr create --base dev --title "My Feature" --body "Description of changes"
 ```
 
 ### 3. Push a Version Tag (Full Release)
@@ -72,7 +72,7 @@ gh workflow run "CI/CD Pipeline" --ref feature/my-branch
 | Scenario | Command | Jobs Run |
 |----------|---------|----------|
 | Push to any branch | `git push origin <branch>` | build |
-| Open PR | `gh pr create --base main` | build |
+| Open PR | `gh pr create --base dev` | build |
 | Release | `git tag v1.0.0 && git push origin v1.0.0` | build, publish, release |
 | Manual | `gh workflow run "CI/CD Pipeline"` | build |
 
@@ -88,6 +88,20 @@ gh workflow run "OpenIntuneBaseline Parity Check" --ref main
 |----------|---------|----------|
 | Weekly schedule | Automatic Mondays at 13:00 UTC | compare |
 | Manual parity check | `gh workflow run "OpenIntuneBaseline Parity Check"` | compare |
+
+## Main Source Guard (`main-source-guard.yml`)
+
+Feature pull requests target `dev`. A pull request into `main` fails the **Require dev source** check unless its head branch is in this repository (not a fork) and is one of these:
+
+| Head branch | Use |
+|---|---|
+| `dev` | Release merge from `dev` into `main` |
+| `hotfix/<name>` | Urgent fix straight to `main`. Back-merge it into `dev` the same day. |
+| `backmerge/<name>` | Back-merge branch that has to land on `main` |
+
+Branch names are case-sensitive: `Dev`, `hotfix/` with nothing after the slash, and `hotfixfoo` fail. The check runs on `opened`, `synchronize`, `reopened`, and `edited`, so changing the base of an open pull request to `main` also runs it. To fix a failed check, change the base to `dev` (Edit > base: `dev`).
+
+The rules are in `scripts/ci/Test-MainPrSource.ps1`. The job runs the script from the pull request merge commit. If the script is missing there, the check fails. With `pull_request`, GitHub runs the workflow file and the script from the pull request itself, so a pull request that edits `main-source-guard.yml` or `Test-MainPrSource.ps1` could weaken the guard. Reviewers should check changes to those two files.
 
 ## Monitoring Workflow Runs
 
