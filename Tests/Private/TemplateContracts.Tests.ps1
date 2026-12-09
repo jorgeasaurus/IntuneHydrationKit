@@ -479,3 +479,95 @@ Describe 'Bundled template contracts' {
         $fileIconRule.then.properties.fileName.minLength | Should -Be 1
     }
 }
+
+Describe 'Bundled template @odata.bind contract' {
+    BeforeAll {
+        $script:TemplatesRoot = (Resolve-Path (Join-Path $modulePath 'Templates')).Path
+        $script:CisRoot = Join-Path $script:TemplatesRoot 'CISBaselines'
+        $script:CommercialGraphPrefix = 'https://graph.microsoft.com/'
+
+        function Get-TestODataBindValue {
+            param([object]$Node)
+
+            if ($Node -is [System.Collections.IDictionary]) {
+                foreach ($key in $Node.Keys) {
+                    if ($key -like '*@odata.bind') {
+                        foreach ($value in @($Node[$key])) { $value }
+                    } else {
+                        Get-TestODataBindValue -Node $Node[$key]
+                    }
+                }
+            } elseif ($Node -is [System.Collections.IEnumerable] -and $Node -isnot [string]) {
+                foreach ($item in $Node) { Get-TestODataBindValue -Node $item }
+            }
+        }
+
+        $script:BindTemplates = foreach ($templateFile in (Get-ChildItem -LiteralPath $script:TemplatesRoot -Filter '*.json' -File -Recurse)) {
+            $template = Get-Content -LiteralPath $templateFile.FullName -Raw | ConvertFrom-Json -Depth 100 -AsHashtable
+            $binds = @(Get-TestODataBindValue -Node $template)
+            if ($binds.Count -gt 0) {
+                [PSCustomObject]@{ File = $templateFile; Binds = $binds }
+            }
+        }
+    }
+
+    It 'Should write every @odata.bind as a relative reference or with the commercial Graph host the importer rewrites' {
+        $offenders = foreach ($bindTemplate in $script:BindTemplates) {
+            foreach ($bind in $bindTemplate.Binds) {
+                $isRelative = $bind -is [string] -and $bind -notmatch '^([A-Za-z][A-Za-z0-9+.\-]*:|//)'
+                $isCommercial = $bind -is [string] -and $bind.StartsWith($script:CommercialGraphPrefix, [System.StringComparison]::Ordinal)
+                if (-not $isRelative -and -not $isCommercial) {
+                    "$($bindTemplate.File.FullName): $bind"
+                }
+            }
+        }
+
+        @($offenders) | Should -BeNullOrEmpty
+    }
+
+    It 'Should keep absolute @odata.bind references in CIS baseline templates, the only importer that rewrites them' {
+        $offenders = foreach ($bindTemplate in $script:BindTemplates) {
+            $isUnderCis = $bindTemplate.File.FullName.StartsWith($script:CisRoot + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::Ordinal)
+            if (-not $isUnderCis -and @($bindTemplate.Binds | Where-Object { $_ -is [string] -and $_ -match '^[A-Za-z][A-Za-z0-9+.\-]*:' }).Count -gt 0) {
+                $bindTemplate.File.FullName
+            }
+        }
+
+        @($offenders) | Should -BeNullOrEmpty
+    }
+
+    It 'Should send no commercial Graph host in any CIS @odata.bind when importing into USGov' {
+        $cisBindTemplates = @($script:BindTemplates | Where-Object { $_.File.FullName.StartsWith($script:CisRoot, [System.StringComparison]::Ordinal) })
+        $scannedBinds = @($cisBindTemplates | ForEach-Object { $_.Binds })
+        $commercialBindCount = @($scannedBinds | Where-Object { $_ -is [string] -and $_.StartsWith($script:CommercialGraphPrefix, [System.StringComparison]::Ordinal) }).Count
+        $commercialBindCount | Should -BeGreaterThan 0
+
+        $sweepRoot = Join-Path $TestDrive 'CISBindSweep'
+        foreach ($bindTemplate in $cisBindTemplates) {
+            $destination = Join-Path $sweepRoot ([System.IO.Path]::GetRelativePath($script:CisRoot, $bindTemplate.File.FullName))
+            New-Item -Path (Split-Path -Parent $destination) -ItemType Directory -Force | Out-Null
+            Copy-Item -LiteralPath $bindTemplate.File.FullName -Destination $destination
+        }
+
+        $script:PostedItems = [System.Collections.Generic.List[object]]::new()
+        Mock Get-MgContext { [PSCustomObject]@{ Environment = 'USGov' } } -ModuleName IntuneHydrationKit
+        Mock Invoke-MgGraphRequest { return @{ value = @() } } -ModuleName IntuneHydrationKit
+        Mock Get-GraphPagedResults { return @() } -ModuleName IntuneHydrationKit
+        Mock Write-HydrationLog -ModuleName IntuneHydrationKit
+        Mock Invoke-GraphBatchOperation {
+            param($Items)
+            foreach ($item in $Items) {
+                $script:PostedItems.Add($item)
+                [PSCustomObject]@{ Name = $item.Name; Type = 'CISBaselinePolicy'; Action = 'Created'; Status = 'Success' }
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $null = Import-CISBaseline -BaselinePath $sweepRoot -TenantId '00000000-0000-0000-0000-000000000001'
+
+        $script:PostedItems.Count | Should -Be $cisBindTemplates.Count
+        $sentBinds = @($script:PostedItems | ForEach-Object { Get-TestODataBindValue -Node ($_.BodyJson | ConvertFrom-Json -Depth 100 -AsHashtable) })
+        @($sentBinds | Where-Object { $_ -match 'graph\.microsoft\.com' }) | Should -BeNullOrEmpty
+        $sentBinds.Count | Should -Be $scannedBinds.Count
+        @($sentBinds | Where-Object { $_ -like 'https://graph.microsoft.us/*' }).Count | Should -Be $commercialBindCount
+    }
+}
