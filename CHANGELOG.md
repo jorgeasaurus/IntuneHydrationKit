@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Group Policy CIS baselines in sovereign clouds**: `Import-CISBaseline` now sends the Graph host of the connected environment in `definition@odata.bind` and `presentation@odata.bind`, so the Group Policy (ADMX) CIS baselines import in USGov (`https://graph.microsoft.us`), USGovDoD (`https://dod-graph.microsoft.us`) and China (`https://microsoftgraph.chinacloudapi.cn`). The templates keep `https://graph.microsoft.com`; the host is rewritten at import time, so the template files and the catalog hashes do not change. Commercial (Global) tenants see no change. A template test now requires every `@odata.bind` in `Templates/` to be relative or to start with `https://graph.microsoft.com/`.
+
 ## [1.5.1] - 2026-12-09
 
 ### Changed
