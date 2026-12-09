@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **OpenIntuneBaseline metadata matches upstream**: `Templates/OpenIntuneBaseline/releases.json` lists the Windows 4.0.1 release, and `WINDOWS/PolicyManifest.json` marks the Personal Data Encryption policy (v3.4) as deprecated. No policy template content changed.
 
+### Fixed
+
+- **Static group owner in sovereign clouds**: `New-IntuneStaticGroup -RequiresServicePrincipalOwner` now builds the owner reference (`@odata.id`) on the Graph host of the connected environment, as the group batch import does: `https://graph.microsoft.us` for USGov, `https://dod-graph.microsoft.us` for USGovDoD, `https://graph.microsoft.de` for Germany and `https://microsoftgraph.chinacloudapi.cn` for China. Before, it always used `https://graph.microsoft.com`. Commercial (Global) tenants see no change.
+
 ## [1.5.0] - 2026-12-09
 
 ### Added
