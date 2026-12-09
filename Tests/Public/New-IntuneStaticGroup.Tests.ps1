@@ -305,6 +305,55 @@ Describe 'New-IntuneStaticGroup' {
         }
     }
 
+    Context 'Service principal owner reference Graph environment' {
+        BeforeEach {
+            Mock Write-HydrationLog { } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'GET' -and $Uri -like '*servicePrincipals*' } {
+                @{ value = @(@{ id = 'sp-id-123'; appId = 'f1346770-5b25-470b-88bd-d5744ab7952c' }) }
+            }
+            Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*' } {
+                @{ value = @() }
+            }
+            Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
+                @{ id = 'new-group-id'; displayName = '[IHD] Autopilot Prep' }
+            }
+            Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*owners/$ref' } { }
+        }
+
+        It 'Should build the owner reference of <Group> group on the <Environment> Graph host' -ForEach @(
+            @{ Group = 'a new'; GroupId = 'new-group-id'; Environment = 'Global'; GraphHost = 'https://graph.microsoft.com' }
+            @{ Group = 'a new'; GroupId = 'new-group-id'; Environment = 'USGovDoD'; GraphHost = 'https://dod-graph.microsoft.us' }
+            @{ Group = 'a new'; GroupId = 'new-group-id'; Environment = 'China'; GraphHost = 'https://microsoftgraph.chinacloudapi.cn' }
+            @{ Group = 'an existing'; GroupId = 'existing-group-id'; Environment = 'Global'; GraphHost = 'https://graph.microsoft.com' }
+            @{ Group = 'an existing'; GroupId = 'existing-group-id'; Environment = 'USGovDoD'; GraphHost = 'https://dod-graph.microsoft.us' }
+            @{ Group = 'an existing'; GroupId = 'existing-group-id'; Environment = 'China'; GraphHost = 'https://microsoftgraph.chinacloudapi.cn' }
+        ) {
+            $existing = if ($Group -eq 'an existing') { @(@{ id = 'existing-group-id'; displayName = '[IHD] Autopilot Prep' }) } else { @() }
+            Mock Get-GraphPagedResults { $existing } -ModuleName IntuneHydrationKit
+            Mock Get-MgContext { @{ Environment = $Environment; TenantId = '00000000-0000-0000-0000-000000000000' } } -ModuleName IntuneHydrationKit
+
+            New-IntuneStaticGroup -DisplayName 'Autopilot Prep' -RequiresServicePrincipalOwner | Out-Null
+
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 1 -Exactly -ParameterFilter {
+                $Method -eq 'POST' -and $Uri -eq "v1.0/groups/$GroupId/owners/`$ref" -and
+                $Body['@odata.id'] -eq "$GraphHost/v1.0/servicePrincipals/sp-id-123"
+            }
+        }
+
+        It 'Should build the owner reference on the commercial Graph host when there is no Graph context' {
+            Mock Get-GraphPagedResults { @() } -ModuleName IntuneHydrationKit
+            Mock Get-MgContext { $null } -ModuleName IntuneHydrationKit
+
+            $result = New-IntuneStaticGroup -DisplayName 'Autopilot Prep' -RequiresServicePrincipalOwner
+
+            $result.Action | Should -Be 'Created'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 1 -Exactly -ParameterFilter {
+                $Method -eq 'POST' -and $Uri -eq 'v1.0/groups/new-group-id/owners/$ref' -and
+                $Body['@odata.id'] -eq 'https://graph.microsoft.com/v1.0/servicePrincipals/sp-id-123'
+            }
+        }
+    }
+
     Context 'Service principal owner add retries and failures' {
         BeforeAll {
             # A Graph error as Invoke-MgGraphRequest throws it: the status is on the exception.
