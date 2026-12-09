@@ -91,12 +91,6 @@ function Import-IntuneCompliancePolicy {
         }
     }
 
-    # Build a simple name->id lookup for backwards compatibility in the import section
-    $existingByName = @{}
-    foreach ($key in $existingPolicies.Keys) {
-        $existingByName[$key] = $existingPolicies[$key].Id
-    }
-
     $results = @()
 
     # Remove existing policies if requested

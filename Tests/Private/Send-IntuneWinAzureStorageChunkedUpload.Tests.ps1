@@ -2,6 +2,7 @@
 
 BeforeAll {
     . $PSScriptRoot/../../Public/Logging/Write-HydrationLog.ps1
+    . $PSScriptRoot/../../Private/Graph/Get-HydrationBatchRetryAfterSeconds.ps1
     . $PSScriptRoot/../../Private/WinGet/Get-IntuneWin32UploadPolicy.ps1
     . $PSScriptRoot/../../Private/WinGet/Get-IntuneWinAzureStorageFailure.ps1
     . $PSScriptRoot/../../Private/WinGet/Get-IntuneWinUploadUriDiagnostic.ps1
@@ -339,5 +340,56 @@ Describe 'Send-IntuneWinAzureStorageChunkedUpload' {
         $thrown.TargetObject | Should -BeNullOrEmpty
         ($thrown | Out-String) | Should -Not -Match 'SECRETSIG|sig='
         Should -Invoke Start-Sleep -Exactly 2 -ParameterFilter { $Seconds -gt 0 }
+    }
+
+    It 'Should not retry permanent 4xx errors other than 403, 408, and 429' {
+        Mock Invoke-IntuneWinAzureStorageBlockUpload {
+            throw (New-AzureStorageError -Status 400 -Code 'InvalidBlockId')
+        }
+
+        $thrown = $null
+        try {
+            Send-IntuneWinAzureStorageChunkedUpload -FilePath $script:testFile -UploadUri $script:OriginalUri -ChunkSizeBytes 3 -RenewUploadUri $script:renewUploadUri
+        } catch {
+            $thrown = $_
+        }
+
+        $thrown | Should -Not -BeNullOrEmpty
+        [int]$thrown.Exception.Response.StatusCode | Should -Be 400
+        Should -Invoke Invoke-IntuneWinAzureStorageBlockUpload -Exactly 1
+        Should -Invoke Start-Sleep -Exactly 0
+    }
+
+    It 'Should honor Retry-After on HTTP 429 responses' {
+        $script:throttleAttempts = 0
+        Mock Invoke-IntuneWinAzureStorageBlockUpload {
+            $script:throttleAttempts++
+            if ($script:throttleAttempts -eq 1) {
+                $response = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::TooManyRequests)
+                $response.Headers.Add('Retry-After', '12')
+                $exception = [Microsoft.PowerShell.Commands.HttpResponseException]::new('Too Many Requests', $response)
+                throw [System.Management.Automation.ErrorRecord]::new($exception, 'WebCmdletWebResponseException', 'InvalidOperation', $null)
+            }
+            return @{ StatusCode = 201 }
+        }
+
+        $null = Send-IntuneWinAzureStorageChunkedUpload -FilePath $script:testFile -UploadUri $script:OriginalUri -ChunkSizeBytes 10
+
+        Should -Invoke Start-Sleep -Exactly 1 -ParameterFilter { $Seconds -eq 12 }
+    }
+
+    It 'Should URL-encode Base64 blockid and send application/xml Content-Type on blocklist commit' {
+        $script:capturedCommitHeaders = $null
+        Mock Invoke-RestMethod {
+            param($Uri, $Headers)
+            $script:commitCalls.Add($Uri)
+            $script:capturedCommitHeaders = $Headers
+            return @{}
+        }
+
+        $null = Send-IntuneWinAzureStorageChunkedUpload -FilePath $script:testFile -UploadUri $script:OriginalUri -ChunkSizeBytes 10
+
+        $script:blockCalls[0].Uri | Should -Match 'blockid=MDAwMA%3D%3D$'
+        $script:capturedCommitHeaders['Content-Type'] | Should -BeExactly 'application/xml; charset=UTF-8'
     }
 }

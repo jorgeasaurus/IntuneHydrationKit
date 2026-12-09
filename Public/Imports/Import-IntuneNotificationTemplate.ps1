@@ -105,45 +105,23 @@ function Import-IntuneNotificationTemplate {
                 # so verify the template still exists via targeted GET (handles eventual
                 # consistency after recent deletes returning stale list data)
                 $existId = $existingTemplates[$displayName].Id
-                $verified = $false
-                try {
-                    $null = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/notificationMessageTemplates/$existId" -ErrorAction Stop
-                    $verified = $true
-                } catch {
-                    $statusCode = Get-GraphStatusCode -ErrorRecord $_
-                    if ($statusCode -eq 404) {
-                        Write-Verbose "Template '$displayName' (ID: $existId) no longer exists - proceeding to create"
-                    } else {
-                        throw
-                    }
-                }
-                if ($verified) {
+                if (Test-GraphResourceExists -Uri "beta/deviceManagement/notificationMessageTemplates/$existId") {
                     Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
                     $results += New-HydrationResult -Name $displayName -Path $templateFile.FullName -Type 'NotificationTemplate' -Action 'Skipped' -Status 'Already exists'
                     continue
                 }
+                Write-Verbose "Template '$displayName' (ID: $existId) no longer exists - proceeding to create"
             }
 
             # Check for legacy unprefixed template to prevent duplicates on upgrade (not in strict prefix mode)
             if ($script:StrictImportPrefix -ne $true -and $existingTemplates.ContainsKey($template.displayName)) {
                 $existId = $existingTemplates[$template.displayName].Id
-                $verified = $false
-                try {
-                    $null = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/notificationMessageTemplates/$existId" -ErrorAction Stop
-                    $verified = $true
-                } catch {
-                    $statusCode = Get-GraphStatusCode -ErrorRecord $_
-                    if ($statusCode -eq 404) {
-                        Write-Verbose "Legacy template '$($template.displayName)' (ID: $existId) no longer exists - proceeding to create"
-                    } else {
-                        throw
-                    }
-                }
-                if ($verified) {
+                if (Test-GraphResourceExists -Uri "beta/deviceManagement/notificationMessageTemplates/$existId") {
                     Write-HydrationLog -Message "  Skipped: $displayName (legacy match: '$($template.displayName)')" -Level Info
                     $results += New-HydrationResult -Name $displayName -Path $templateFile.FullName -Type 'NotificationTemplate' -Action 'Skipped' -Status 'Already exists (legacy name)'
                     continue
                 }
+                Write-Verbose "Legacy template '$($template.displayName)' (ID: $existId) no longer exists - proceeding to create"
             }
 
             # Split template into main body and localized messages

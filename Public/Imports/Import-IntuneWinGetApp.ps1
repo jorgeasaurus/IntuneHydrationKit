@@ -63,15 +63,7 @@ function Import-IntuneWinGetApp {
     $templateIds = (@($templates.templateId)) -join "', '"
     Write-Debug "Loaded $($templates.Count) WinGet template(s): '$templateIds'."
 
-    $knownTemplateNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($template in $templates) {
-        if (-not [string]::IsNullOrWhiteSpace($template.displayName)) {
-            $templateDisplayName = [string]$template.displayName
-            foreach ($nameVariant in Get-HydrationMobileAppNameVariant -DisplayName $templateDisplayName) {
-                [void]$knownTemplateNames.Add($nameVariant)
-            }
-        }
-    }
+    $knownTemplateNames = Get-MobileAppTemplateNameSet -Templates $templates
 
     $existingApps = Get-ExistingWinGetApps -KnownTemplateNames $knownTemplateNames
     Write-Debug "Resolved $($existingApps.Items.Count) existing app(s) from Graph for WinGet ownership evaluation. LookupEntries=$($existingApps.Lookup.Count)."

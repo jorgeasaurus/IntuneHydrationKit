@@ -7,14 +7,10 @@ function Import-IntuneBaseline {
         Supports Settings Catalog, Device Configuration, Compliance, and Update policies.
     .PARAMETER BaselinePath
         Path to the OpenIntuneBaseline directory (defaults to Templates/OpenIntuneBaseline)
-    .PARAMETER IntuneManagementPath
-        Path to IntuneManagement module (will download if not specified)
     .PARAMETER TenantId
         Target tenant ID (uses connected tenant if not specified)
     .PARAMETER ImportMode
         Import mode: SkipIfExists (default - skip policies that already exist)
-    .PARAMETER IncludeAssignments
-        Include policy assignments during import
     .PARAMETER Platform
         Filter baseline imports by platform. Valid values: Windows, macOS, iOS, Android, All.
         Defaults to 'All' which imports all baseline policies regardless of platform.
@@ -48,58 +44,15 @@ function Import-IntuneBaseline {
         [switch]$RemoveExisting
     )
 
-    if (-not $TenantId) {
-        $TenantId = $script:HydrationState.TenantId
-    }
-
-    if (-not $TenantId) {
-        $errorRecord = [System.Management.Automation.ErrorRecord]::new(
-            [System.Exception]::new("TenantId is required. Either connect using Connect-IntuneHydration or specify -TenantId parameter."),
-            'MissingTenantId',
-            [System.Management.Automation.ErrorCategory]::InvalidArgument,
-            $null
-        )
-        $PSCmdlet.ThrowTerminatingError($errorRecord)
-    }
-
-    # Resolve BaselinePath to bundled templates if not provided
-    if ($BaselinePath -and -not (Test-Path -Path $BaselinePath)) {
-        Write-Verbose "Specified BaselinePath '$BaselinePath' not found, using bundled templates"
-        $BaselinePath = $null
-    }
-
-    if (-not $BaselinePath) {
-        if ($script:TemplatesPath -and (Test-Path -Path $script:TemplatesPath)) {
-            $BaselinePath = Join-Path -Path $script:TemplatesPath -ChildPath 'OpenIntuneBaseline'
-        } elseif ($script:ModuleRoot -and (Test-Path -Path $script:ModuleRoot)) {
-            $BaselinePath = Join-Path -Path (Join-Path -Path $script:ModuleRoot -ChildPath 'Templates') -ChildPath 'OpenIntuneBaseline'
-        } else {
-            # Fallback: Calculate from this function's script file location
-            $scriptPath = $MyInvocation.MyCommand.ScriptBlock.File
-            if ($scriptPath) {
-                $moduleRoot = Split-Path -Parent (Split-Path -Parent $scriptPath)
-                $BaselinePath = Join-Path -Path (Join-Path -Path $moduleRoot -ChildPath 'Templates') -ChildPath 'OpenIntuneBaseline'
-            } elseif (-not $RemoveExisting) {
-                $errorRecord = [System.Management.Automation.ErrorRecord]::new(
-                    [System.Exception]::new("Cannot determine OpenIntuneBaseline path. Please specify -BaselinePath parameter."),
-                    'BaselinePathNotFound',
-                    [System.Management.Automation.ErrorCategory]::ObjectNotFound,
-                    $null
-                )
-                $PSCmdlet.ThrowTerminatingError($errorRecord)
-            }
-        }
-    }
-
-    if (-not $RemoveExisting -and (-not $BaselinePath -or -not (Test-Path -Path $BaselinePath))) {
-        $errorRecord = [System.Management.Automation.ErrorRecord]::new(
-            [System.Exception]::new("OpenIntuneBaseline templates not found at: $BaselinePath"),
-            'BaselineTemplatesNotFound',
-            [System.Management.Automation.ErrorCategory]::ObjectNotFound,
-            $BaselinePath
-        )
-        $PSCmdlet.ThrowTerminatingError($errorRecord)
-    }
+    $baselineContext = Resolve-HydrationBaselineContext `
+        -TenantId $TenantId `
+        -BaselinePath $BaselinePath `
+        -TemplateSubfolder 'OpenIntuneBaseline' `
+        -Label 'OpenIntuneBaseline' `
+        -RemoveExisting:$RemoveExisting `
+        -CommandRuntime $PSCmdlet
+    $TenantId = $baselineContext.TenantId
+    $BaselinePath = $baselineContext.BaselinePath
 
     # OpenIntuneBaseline uses OS-based folder structure:
     # - OS/IntuneManagement/ - Exported by IntuneManagement tool (requires Windows GUI to import)
@@ -403,112 +356,8 @@ function Import-IntuneBaseline {
                         continue
                     }
 
-                    # Prepare import body - remove read-only and assignment properties
-                    $importBody = Copy-DeepObject -InputObject $policyContent
-                    Remove-ReadOnlyGraphProperties -InputObject $importBody -AdditionalProperties @(
-                        'supportsScopeTags', 'deviceManagementApplicabilityRuleOsEdition',
-                        'deviceManagementApplicabilityRuleOsVersion',
-                        'deviceManagementApplicabilityRuleDeviceMode',
-                        '@odata.id', '@odata.editLink',
-                        'creationSource', 'settingCount', 'priorityMetaData',
-                        'assignments', 'settingDefinitions', 'isAssigned'
-                    )
-
-                    # Scope tag IDs are tenant-specific; never carry a template's IDs into the destination tenant
-                    Reset-BaselineScopeTag -InputObject $importBody
-
-                    # Add hydration kit tag to description
-                    $importBody.description = New-HydrationDescription -ExistingText $importBody.description
-
-                    # Apply import prefix to body properties
-                    if ($importBody.displayName) { $importBody.displayName = $displayName }
-                    if ($importBody.name) { $importBody.name = $displayName }
-
-                    # Remove properties with @odata annotations (metadata) except @odata.type
-                    # Also remove #microsoft.graph.* action properties
-                    $metadataProps = @($importBody.PSObject.Properties | Where-Object {
-                            ($_.Name -match '^@odata\.' -and $_.Name -ne '@odata.type') -or
-                            ($_.Name -match '@odata\.') -or
-                            ($_.Name -match '^#microsoft\.graph\.')
-                        })
-                    foreach ($prop in $metadataProps) {
-                        if ($prop.Name -ne '@odata.type') {
-                            $importBody.PSObject.Properties.Remove($prop.Name)
-                        }
-                    }
-
-                    # Special handling for Settings Catalog (configurationPolicies)
-                    if ($typeEndpoint -eq 'deviceManagement/configurationPolicies') {
-                        Write-Verbose "  Processing Settings Catalog policy: $displayName"
-
-                        # Build a clean body with only the required properties
-                        $cleanBody = @{
-                            name         = $importBody.name
-                            description  = $importBody.description
-                            platforms    = $importBody.platforms
-                            technologies = $importBody.technologies
-                            settings     = @()
-                        }
-
-                        # Add optional properties if present
-                        if ($importBody.roleScopeTagIds) {
-                            $cleanBody.roleScopeTagIds = $importBody.roleScopeTagIds
-                        }
-                        if ($importBody.templateReference -and $importBody.templateReference.templateId) {
-                            $cleanBody.templateReference = @{
-                                templateId = $importBody.templateReference.templateId
-                            }
-                        }
-
-                        # Clean settings - remove id and odata navigation properties from each setting
-                        if ($importBody.settings) {
-                            foreach ($setting in $importBody.settings) {
-                                $cleanSetting = $setting | ConvertTo-Json -Depth 100 -Compress | ConvertFrom-Json
-
-                                # Remove read-only properties from the setting
-                                $propsToRemove = @($cleanSetting.PSObject.Properties | Where-Object {
-                                        $_.Name -eq 'id' -or $_.Name -match '@odata\.' -or $_.Name -eq 'settingDefinitions'
-                                    })
-                                foreach ($prop in $propsToRemove) {
-                                    $cleanSetting.PSObject.Properties.Remove($prop.Name)
-                                }
-
-                                $cleanBody.settings += $cleanSetting
-                            }
-                        }
-
-                        $importBody = [PSCustomObject]$cleanBody
-                    }
-
-                    # Clean up scheduledActionsForRule - remove nested @odata.context and IDs
-                    if ($importBody.scheduledActionsForRule) {
-                        $cleanedActions = @()
-                        foreach ($action in $importBody.scheduledActionsForRule) {
-                            $cleanAction = @{
-                                ruleName = $action.ruleName
-                            }
-                            if ($action.scheduledActionConfigurations) {
-                                $cleanConfigs = @()
-                                foreach ($config in $action.scheduledActionConfigurations) {
-                                    # Ensure notificationMessageCCList is always an array, never null
-                                    $ccList = @()
-                                    if ($null -ne $config.notificationMessageCCList -and $config.notificationMessageCCList.Count -gt 0) {
-                                        $ccList = @($config.notificationMessageCCList)
-                                    }
-                                    $cleanConfig = @{
-                                        actionType                = $config.actionType
-                                        gracePeriodHours          = [int]$config.gracePeriodHours
-                                        notificationTemplateId    = if ($config.notificationTemplateId) { $config.notificationTemplateId } else { "" }
-                                        notificationMessageCCList = $ccList
-                                    }
-                                    $cleanConfigs += $cleanConfig
-                                }
-                                $cleanAction.scheduledActionConfigurations = $cleanConfigs
-                            }
-                            $cleanedActions += $cleanAction
-                        }
-                        $importBody.scheduledActionsForRule = $cleanedActions
-                    }
+                    # Prepare import body using canonical baseline payload builder
+                    $importBody = ConvertTo-HydrationBaselinePayload -PolicyContent $policyContent -DisplayName $displayName -Endpoint $typeEndpoint
 
                     # Add to collection for batch creation
                     # Store body as JSON string to avoid PowerShell serialization issues with circular references
@@ -597,25 +446,16 @@ function Import-IntuneBaseline {
                 }
 
                 # Clean up import properties that shouldn't be sent
-                $importBody = Copy-DeepObject -InputObject $policyContent
-
-                # Remove read-only and system properties
-                Remove-ReadOnlyGraphProperties -InputObject $importBody -AdditionalProperties @(
-                    'supportsScopeTags', 'deviceManagementApplicabilityRuleOsEdition',
-                    'deviceManagementApplicabilityRuleOsVersion',
-                    'deviceManagementApplicabilityRuleDeviceMode',
-                    'creationSource', 'settingCount', 'priorityMetaData'
-                )
-
-                # Scope tag IDs are tenant-specific; never carry a template's IDs into the destination tenant
-                Reset-BaselineScopeTag -InputObject $importBody
-
-                # Add hydration kit tag to description
-                $importBody.description = New-HydrationDescription -ExistingText $importBody.description
-
-                # Apply import prefix to body properties
-                if ($importBody.displayName) { $importBody.displayName = $displayName }
-                if ($importBody.name) { $importBody.name = $displayName }
+                $importBody = ConvertTo-HydrationBaselinePayload `
+                    -PolicyContent $policyContent `
+                    -DisplayName $displayName `
+                    -Endpoint $endpoint `
+                    -AdditionalReadOnlyProperties @(
+                        'supportsScopeTags', 'deviceManagementApplicabilityRuleOsEdition',
+                        'deviceManagementApplicabilityRuleOsVersion',
+                        'deviceManagementApplicabilityRuleDeviceMode',
+                        'creationSource', 'settingCount', 'priorityMetaData'
+                    )
 
                 # Add to collection for batch creation
                 # Store body as JSON string to avoid PowerShell serialization issues with circular references
