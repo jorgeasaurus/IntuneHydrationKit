@@ -96,6 +96,7 @@
 - Delete mode takes an object as the kit's own only when its name matches the template name exactly, so case-only look-alikes are no longer deleted.
 - The Autopilot device preparation group gets its service principal owner at creation, owner adds retry on 404, 429 and 5xx, and a group whose owner add fails is reported as Created with a warning.
 - Agent Conditional Access policies refused for a missing Agent 365 or Microsoft 365 E7 license, and device filters still used by assignments, are reported as Skipped instead of Failed.
+- New-IntuneStaticGroup -RequiresServicePrincipalOwner adds the service principal owner with the same retries (1, 2 and 4 seconds on 404, 429 and 5xx), and a new group whose owner add fails is reported as Created with a warning. Creates that Graph refuses with 1101 (the tenant is not authorized for a private preview feature) or 1342 (the retired AllAgentIdUsers users condition) are reported as Skipped instead of Failed.
 - Win32 uploads stop on any Failed or TimedOut state, retry Azure Storage 403 answers on the same URL, then renew the upload or recreate the app (up to 3 attempts). Diagnostics never log the SAS signature.
 - Autopilot profiles with a hyphen in the name or description now fail before the request, with the field named.
 - Graph batch errors report the inner error message when the outer one is generic.
