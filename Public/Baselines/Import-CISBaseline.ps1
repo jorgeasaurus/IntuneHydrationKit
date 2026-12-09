@@ -220,7 +220,7 @@ function Import-CISBaseline {
             Level   = 'Info'
         }
         Write-HydrationLog @logParams
-        $endpointPolicyCache[$cacheEndpoint] = @{}
+        $endpointPolicyCache[$cacheEndpoint] = New-HydrationNameTable
         try {
             Get-GraphPagedResults -Uri "beta/$cacheEndpoint" -ProcessItems {
                 param($items)

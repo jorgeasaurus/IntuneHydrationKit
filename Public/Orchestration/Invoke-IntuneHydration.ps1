@@ -279,20 +279,14 @@ function Invoke-IntuneHydration {
     $ErrorActionPreference = 'Stop'
     $InformationPreference = 'Continue'
 
-    # Resolve module root - use $script:ModuleRoot if set by psm1, otherwise use PSScriptRoot parent
-    $moduleRoot = if ($script:ModuleRoot) {
-        $script:ModuleRoot
-    } else {
-        $splitPathParams = @{
-            Path   = $PSScriptRoot
-            Parent = $true
-        }
-        Split-Path @splitPathParams
-    }
+    # Resolve module root via canonical helper (handles both module import and direct dot-sourcing)
+    $moduleRoot = Get-HydrationModuleRoot
 
     #region Main Execution
 
     $executionStartTime = Get-Date
+    $previousImportPrefix = $script:ImportPrefix
+    $previousStrictImportPrefix = $script:StrictImportPrefix
 
     try {
         $tuiSelection = $null
@@ -759,6 +753,8 @@ function Invoke-IntuneHydration {
             ElapsedTimeDisplay = $elapsedTimeDisplay
         }
     } catch {
+        $script:ImportPrefix = $previousImportPrefix
+        $script:StrictImportPrefix = $previousStrictImportPrefix
         $logParams = @{
             Message = "Fatal error: $_"
             Level   = 'Error'

@@ -77,7 +77,7 @@ function Import-IntuneConditionalAccessPolicy {
     $results = @()
 
     function Get-ExistingConditionalAccessPolicies {
-        $policies = @{}
+        $policies = New-HydrationNameTable
 
         try {
             Get-GraphPagedResults -Uri "beta/identity/conditionalAccess/policies?`$select=id,displayName,state" -ProcessItems {

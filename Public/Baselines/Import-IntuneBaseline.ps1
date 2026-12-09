@@ -286,7 +286,7 @@ function Import-IntuneBaseline {
             Level   = 'Info'
         }
         Write-HydrationLog @logParams
-        $endpointPolicyCache[$cacheEndpoint] = @{}
+        $endpointPolicyCache[$cacheEndpoint] = New-HydrationNameTable
         try {
             Get-GraphPagedResults -Uri "beta/$cacheEndpoint" -ProcessItems {
                 param($items)
@@ -540,7 +540,7 @@ function Import-IntuneBaseline {
         }
 
         # Pre-fetch existing policies for this endpoint to avoid repeated API calls (page through all results)
-        $existingPolicies = @{}
+        $existingPolicies = New-HydrationNameTable
         try {
             Get-GraphPagedResults -Uri "beta/$endpoint" -ProcessItems {
                 param($items)

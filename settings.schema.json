@@ -97,6 +97,11 @@
                     "default": false,
                     "description": "Skip confirmation prompts"
                 },
+                "forceConsent": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Force interactive consent prompt during browser authentication"
+                },
                 "verbose": {
                     "type": "boolean",
                     "default": false,

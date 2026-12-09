@@ -32,5 +32,5 @@ function Get-MobileAppTemplateNameSet {
         }
     }
 
-    return $displayNames
+    return , $displayNames
 }

@@ -176,9 +176,10 @@ function Import-IntuneEnrollmentProfile {
         }
         # Some templates use displayName, others use name (configurationPolicies)
         $templateBaseName = if ($template.displayName) { $template.displayName } else { $template.name }
-        $importPrefix = if ([string]::IsNullOrEmpty($script:ImportPrefix)) { '[IHD] ' } else { [string]$script:ImportPrefix }
+        $importPrefix = Get-HydrationImportPrefix
         $templateBaseName = [string]$templateBaseName
-        $isPrefixedTemplateName = $templateBaseName.StartsWith($importPrefix, [System.StringComparison]::OrdinalIgnoreCase)
+        $isPrefixedTemplateName = -not [string]::IsNullOrEmpty($importPrefix) -and
+            $templateBaseName.StartsWith($importPrefix, [System.StringComparison]::OrdinalIgnoreCase)
         $profileName = if ($isPrefixedTemplateName) {
             $templateBaseName
         } else {

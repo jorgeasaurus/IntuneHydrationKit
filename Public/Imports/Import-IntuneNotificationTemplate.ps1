@@ -37,7 +37,7 @@ function Import-IntuneNotificationTemplate {
     $results = @()
 
     # Prefetch existing templates for duplicate detection
-    $existingTemplates = @{}
+    $existingTemplates = New-HydrationNameTable
     try {
         Get-GraphPagedResults -Uri "beta/deviceManagement/notificationMessageTemplates?`$select=id,displayName" -ProcessItems {
             param($items)
@@ -50,7 +50,7 @@ function Import-IntuneNotificationTemplate {
             }
         }
     } catch {
-        $existingTemplates = @{}
+        $existingTemplates = New-HydrationNameTable
     }
 
     # Remove existing notification templates if requested

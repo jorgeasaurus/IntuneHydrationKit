@@ -80,7 +80,7 @@ function Import-IntuneDeviceFilter {
         } while ($listUri)
     } catch {
         Write-Warning "Could not retrieve existing filters: $_"
-        $existingFilters = @{}
+        $existingFilters = New-HydrationNameTable
     }
 
     # Remove existing filters if requested

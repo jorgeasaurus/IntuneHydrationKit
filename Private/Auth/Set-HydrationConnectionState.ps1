@@ -20,7 +20,6 @@ function Set-HydrationConnectionState {
     )
 
     $environmentInfo = Get-HydrationGraphEnvironmentInfo -Environment $Environment
-    $script:GraphEnvironment = $environmentInfo.Environment
     $script:GraphEndpoint = $environmentInfo.Endpoint
     $script:HydrationState.Connected = $true
     $script:HydrationState.TenantId = $TenantId

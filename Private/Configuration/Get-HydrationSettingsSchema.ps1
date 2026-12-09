@@ -2,11 +2,14 @@ function Get-HydrationSettingsSchema {
     [CmdletBinding()]
     param()
 
-    if ($script:ModuleRoot -and (Test-Path -Path $script:ModuleRoot)) {
-        $schemaPath = Join-Path -Path $script:ModuleRoot -ChildPath 'settings.schema.json'
+    $moduleRoot = if (Get-Command -Name 'Get-HydrationModuleRoot' -ErrorAction SilentlyContinue) {
+        Get-HydrationModuleRoot
+    } elseif ($script:ModuleRoot -and (Test-Path -Path $script:ModuleRoot)) {
+        $script:ModuleRoot
     } else {
-        $schemaPath = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'settings.schema.json'
+        Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
     }
+    $schemaPath = Join-Path -Path $moduleRoot -ChildPath 'settings.schema.json'
 
     if (-not (Test-Path -Path $schemaPath)) {
         $errorRecord = [System.Management.Automation.ErrorRecord]::new(
