@@ -84,3 +84,123 @@ function ConvertTo-PlainValue {
         $null = $Seen.Remove($InputObject)
     }
 }
+
+function Get-IntuneMobileAppByType {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string[]]$IncludedTypes
+    )
+
+    $apps = [System.Collections.Generic.List[object]]::new()
+    $uri = 'beta/deviceAppManagement/mobileApps'
+
+    do {
+        $response = Invoke-MgGraphRequest -Method GET -Uri $uri -ErrorAction Stop
+        foreach ($app in @($response.value)) {
+            if ($app.'@odata.type' -in $IncludedTypes) {
+                $apps.Add($app)
+            }
+        }
+
+        $uri = $response.'@odata.nextLink'
+    } while ($uri)
+
+    return @($apps)
+}
+
+function Get-MobileAppAssignment {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [string]$AppId
+    )
+
+    $assignments = [System.Collections.Generic.List[object]]::new()
+    $uri = "beta/deviceAppManagement/mobileApps/$AppId/assignments"
+
+    do {
+        $response = Invoke-MgGraphRequest -Method GET -Uri $uri -ErrorAction Stop
+        foreach ($assignment in @($response.value)) {
+            $assignments.Add($assignment)
+        }
+
+        $uri = $response.'@odata.nextLink'
+    } while ($uri)
+
+    return @($assignments)
+}
+
+function ConvertTo-WritableAssignmentSetting {
+    [CmdletBinding()]
+    param(
+        [Parameter()]
+        [AllowNull()]
+        [object]$Settings
+    )
+
+    $writableSettings = ConvertTo-PlainValue -InputObject $Settings
+    if ($writableSettings -is [System.Collections.IDictionary]) {
+        foreach ($readOnlyKey in @('id', 'lastModifiedDateTime')) {
+            if ($writableSettings.Contains($readOnlyKey)) {
+                $null = $writableSettings.Remove($readOnlyKey)
+            }
+        }
+    }
+
+    return $writableSettings
+}
+
+function Get-MobileAppAssignmentSetting {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$MobileAppType,
+
+        [Parameter(Mandatory)]
+        [ValidateSet('required', 'available')]
+        [string]$Intent,
+
+        [Parameter()]
+        [AllowNull()]
+        [object[]]$ExistingAssignments
+    )
+
+    $matchingAssignment = @($ExistingAssignments | Where-Object { $_.intent -eq $Intent } | Select-Object -First 1)
+    if ($matchingAssignment.Count -gt 0 -and $null -ne $matchingAssignment[0].settings) {
+        return ConvertTo-WritableAssignmentSetting -Settings $matchingAssignment[0].settings
+    }
+
+    switch ($MobileAppType) {
+        '#microsoft.graph.win32LobApp' {
+            return @{
+                '@odata.type'                = '#microsoft.graph.win32LobAppAssignmentSettings'
+                notifications                = 'showAll'
+                deliveryOptimizationPriority = 'notConfigured'
+                installTimeSettings          = $null
+                restartSettings              = $null
+            }
+        }
+        default {
+            return $null
+        }
+    }
+}
+
+function ConvertTo-MobileAppAssignmentPayload {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory, ValueFromPipeline)]
+        [object]$Assignment
+    )
+
+    process {
+        @{
+            '@odata.type' = '#microsoft.graph.mobileAppAssignment'
+            intent        = [string]$Assignment.intent
+            target        = ConvertTo-PlainValue -InputObject $Assignment.target
+            settings      = ConvertTo-WritableAssignmentSetting -Settings $Assignment.settings
+        }
+    }
+}

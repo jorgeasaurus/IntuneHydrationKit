@@ -47,20 +47,26 @@ function Get-HydrationDeleteCandidates {
             [object]$GraphObject,
 
             [Parameter()]
-            [string]$EndpointPath
+            [string]$EndpointPath,
+
+            [Parameter()]
+            [AllowNull()]
+            [AllowEmptyCollection()]
+            [System.Collections.Generic.HashSet[string]]$TemplateNames,
+
+            [Parameter()]
+            [scriptblock]$Filter
         )
 
         $objectName = if ($GraphObject.displayName) {
             $GraphObject.displayName
         } elseif ($GraphObject.name) {
             $GraphObject.name
-        } elseif ($GraphObject.Name) {
-            $GraphObject.Name
         } else {
             'Unknown'
         }
 
-        if ($CandidateFilter -and -not [bool](& $CandidateFilter $GraphObject)) {
+        if ($Filter -and -not [bool](& $Filter $GraphObject)) {
             Write-Verbose "Skipping '$objectName' - object type is not in scope for this delete operation"
             return $null
         }
@@ -77,7 +83,7 @@ function Get-HydrationDeleteCandidates {
             -Name $objectName `
             -Description $GraphObject.description `
             -Notes $GraphObject.notes `
-            -KnownTemplateNames $KnownTemplateNames `
+            -KnownTemplateNames $TemplateNames `
             -FullObjectUri $fullObjectUri
 
         if (-not $deleteDecision.IsMatch) {
@@ -106,7 +112,7 @@ function Get-HydrationDeleteCandidates {
     }
 
     foreach ($candidateObject in $InputObject) {
-        $candidate = Add-HydrationDeleteCandidate -GraphObject $candidateObject
+        $candidate = Add-HydrationDeleteCandidate -GraphObject $candidateObject -TemplateNames $KnownTemplateNames -Filter $CandidateFilter
         if ($candidate) {
             $deleteCandidates += $candidate
         }
@@ -118,7 +124,7 @@ function Get-HydrationDeleteCandidates {
         try {
             $allPolicies = Get-GraphPagedResults -Uri $currentEndpoint
             foreach ($policy in $allPolicies) {
-                $candidate = Add-HydrationDeleteCandidate -GraphObject $policy -EndpointPath $endpointPath
+                $candidate = Add-HydrationDeleteCandidate -GraphObject $policy -EndpointPath $endpointPath -TemplateNames $KnownTemplateNames -Filter $CandidateFilter
                 if ($candidate) {
                     $deleteCandidates += $candidate
                 }

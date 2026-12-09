@@ -31,6 +31,8 @@ function Remove-ReadOnlyGraphProperties {
         return
     }
 
+    $stripODataOnly = $ODataAnnotationsOnly.IsPresent
+
     # Core read-only properties common to most Graph resources
     $coreReadOnlyProperties = @(
         'id',
@@ -50,7 +52,7 @@ function Remove-ReadOnlyGraphProperties {
             [string]$Name
         )
 
-        if ($ODataAnnotationsOnly) {
+        if ($stripODataOnly) {
             return $Name -like '*@odata.*' -and $Name -ne '@odata.type'
         }
 

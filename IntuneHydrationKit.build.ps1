@@ -41,17 +41,12 @@ Task Clean {
 Task Analyze {
     Write-Build White "Running PSScriptAnalyzer..."
 
+    $settingsPath = Join-Path -Path $SourcePath -ChildPath 'PSScriptAnalyzerSettings.psd1'
     $analyzerParams = @{
-        Path        = $SourcePath
-        Recurse     = $true
-        ExcludeRule = @(
-            'PSUseShouldProcessForStateChangingFunctions'  # We handle this manually
-            'PSAvoidUsingConvertToSecureStringWithPlainText'  # Required for settings file workflow
-        )
-        Severity    = @('Error', 'Warning')
+        Settings = $settingsPath
     }
 
-    # Exclude build output, test files, and dev scripts from analysis
+    # Exclude build output and generated directories from analysis
     $excludePaths = @(
         (Join-Path $SourcePath 'build')
         (Join-Path $SourcePath 'TestResults')
@@ -59,22 +54,17 @@ Task Analyze {
         (Join-Path $SourcePath 'Logs')
         (Join-Path $SourcePath 'Reports')
     )
-
-    # Files to exclude (dev/test scripts not published to PSGallery)
-    $excludeFiles = @(
-        'Test-ModuleConfigurations.ps1'
-        'Test-ModuleConfigurationsParams.ps1'
-    )
+    $dirSep = [System.IO.Path]::DirectorySeparatorChar
 
     $results = Get-ChildItem -Path $SourcePath -Include '*.ps1', '*.psm1', '*.psd1' -Recurse |
         Where-Object {
-            # Exclude paths
             $excludePath = $false
             foreach ($ep in $excludePaths) {
-                if ($_.FullName.StartsWith($ep)) { $excludePath = $true; break }
+                if ($_.FullName.StartsWith("$ep$dirSep", [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $excludePath = $true
+                    break
+                }
             }
-            # Exclude specific files
-            if ($_.Name -in $excludeFiles) { $excludePath = $true }
             -not $excludePath
         } |
         ForEach-Object { Invoke-ScriptAnalyzer -Path $_.FullName @analyzerParams }
@@ -125,6 +115,14 @@ Task Test {
     }
 
     Write-Build Green "All $($testResult.PassedCount) tests passed"
+}
+
+# Synopsis: Fail when Public/ exports are out of sync with IntuneHydrationKit.psd1 and .psm1
+Task ExportSync {
+    & pwsh -NoLogo -NoProfile -File (Join-Path -Path $SourcePath -ChildPath 'scripts/Sync-PublicFunctionExports.ps1') -CheckOnly
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Public function exports are out of sync. Run scripts/Sync-PublicFunctionExports.ps1 and commit the result.'
+    }
 }
 
 # Synopsis: Fail when Templates/catalog.manifest.json does not match Templates/
@@ -226,10 +224,10 @@ Task GetReleaseNotes {
 }
 
 # Synopsis: Default task - run tests and build
-Task . Analyze, Test, Build
+Task . Analyze, ExportSync, Test, Build
 
 # Synopsis: CI task - full validation without publishing
-Task CI Analyze, Test, Build
+Task CI Analyze, ExportSync, Test, Build
 
 # Synopsis: Release task - build and publish
-Task Release Analyze, Test, Publish
+Task Release Analyze, ExportSync, Test, Publish

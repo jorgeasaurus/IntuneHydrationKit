@@ -67,6 +67,8 @@ function Invoke-IntuneHydration {
         Process Conditional Access starter pack policies
     .PARAMETER MobileApps
         Process mobile app templates
+    .PARAMETER CISBaselines
+        Process CIS benchmark baseline policies
     .PARAMETER All
         Enable all targets
     .PARAMETER Platform
@@ -380,11 +382,11 @@ function Invoke-IntuneHydration {
         $RemoveExisting = $deleteEnabled
 
         $testOperationSettingsParams = @{
-            CreateEnabled = $createEnabled
-            DeleteEnabled = $deleteEnabled
-            ForceDelete   = $forceDelete
-            WhatIfEnabled = $effectiveWhatIfEnabled
-            PSCmdlet      = $PSCmdlet
+            CreateEnabled  = $createEnabled
+            DeleteEnabled  = $deleteEnabled
+            Force          = $forceDelete
+            WhatIfEnabled  = $effectiveWhatIfEnabled
+            CommandRuntime = $PSCmdlet
         }
         if (-not (Test-HydrationOperationSettings @testOperationSettingsParams)) {
             return

@@ -87,7 +87,7 @@ function Import-IntuneWinGetApp {
     $templates = $validTemplates
 
     if ($RemoveExisting) {
-        $results += Remove-IntuneWinGetApps -ExistingApps $existingApps -KnownTemplateNames $knownTemplateNames -PSCmdlet $PSCmdlet -WhatIfPreference:$WhatIfPreference
+        $results += Remove-IntuneWinGetApps -ExistingApps $existingApps -KnownTemplateNames $knownTemplateNames -CommandRuntime $PSCmdlet -WhatIfEnabled:$WhatIfPreference
 
         if ($RemediationEnabled.IsPresent) {
             $results += Sync-IntuneWinGetProactiveRemediation -Templates $templates -RemoveExisting -WhatIfEnabled:$WhatIfPreference

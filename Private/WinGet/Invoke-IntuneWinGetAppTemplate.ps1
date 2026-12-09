@@ -1,4 +1,5 @@
 function Invoke-IntuneWinGetAppTemplate {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseCmdletCorrectly', '', Justification = 'Calls the module-private New-IntuneWinPackage helper rather than any external module cmdlet of the same name.')]
     [CmdletBinding()]
     [OutputType([PSCustomObject])]
     param(

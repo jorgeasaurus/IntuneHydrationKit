@@ -142,7 +142,7 @@ function Import-IntuneCompliancePolicy {
 
         # The scripts go after the policies that use them. The default prefix never deletes a compliance script.
         if ($script:StrictImportPrefix -eq $true) {
-            $results += Remove-HydrationComplianceScript -TemplateFiles $templateFiles -LinkedScriptId $linkedScriptIds -PSCmdlet $PSCmdlet -WhatIfEnabled $WhatIfPreference
+            $results += Remove-HydrationComplianceScript -TemplateFiles $templateFiles -LinkedScriptId $linkedScriptIds -CommandRuntime $PSCmdlet -WhatIfEnabled $WhatIfPreference
         }
 
         return $results

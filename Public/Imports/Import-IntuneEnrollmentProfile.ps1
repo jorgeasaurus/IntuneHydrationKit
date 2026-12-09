@@ -18,6 +18,7 @@ function Import-IntuneEnrollmentProfile {
     .EXAMPLE
         Import-IntuneEnrollmentProfile -Platform Windows
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Declares SupportsShouldProcess to accept -WhatIf/-Confirm and delegates ShouldProcess checks to sub-importers and Invoke-HydrationDeleteCandidates.')]
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter()]
