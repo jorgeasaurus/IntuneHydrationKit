@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "moduleVersion": "1.5.0",
+  "moduleVersion": "1.5.1",
   "hashAlgorithm": "sha256 of the text as UTF-8 without BOM and with LF line endings; .png files as raw bytes",
   "importKeys": ["appProtection", "cisBaselines", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "enrollmentProfiles", "mobileApps", "notificationTemplates", "openIntuneBaseline", "staticGroups"],
   "graphScopes": ["Application.Read.All", "DeviceManagementApps.ReadWrite.All", "DeviceManagementConfiguration.ReadWrite.All", "DeviceManagementManagedDevices.ReadWrite.All", "DeviceManagementScripts.ReadWrite.All", "DeviceManagementServiceConfig.ReadWrite.All", "Directory.ReadWrite.All", "Group.ReadWrite.All", "LicenseAssignment.Read.All", "Organization.Read.All", "Policy.Read.All", "Policy.ReadWrite.ConditionalAccess"],
@@ -1032,11 +1032,11 @@
         "WINDOWS/IntuneManagement/UpdatePolicies/Win - OIB - WUfB - Ring 1 - Pilot - v3.0.json": "ff3816c9c2d04b3b8175b415be81a147be08842b6732b349ed7833b340f582d9",
         "WINDOWS/IntuneManagement/UpdatePolicies/Win - OIB - WUfB - Ring 2 - UAT - v3.0.json": "7001e8bcfe5470110dbdea17505a85c38dbf6640ed59e34fba331966e10d000e",
         "WINDOWS/IntuneManagement/UpdatePolicies/Win - OIB - WUfB - Ring 3 - Production - v3.0.json": "b4eedc5eed549e994b10d5bda672f2a04dd16d8fd60cc63de0c7322f26e28fc2",
-        "WINDOWS/PolicyManifest.json": "aeccc26357fda781956cda8fcc8784e06414390d6910b4e556d73840eca355b8",
+        "WINDOWS/PolicyManifest.json": "9739cd0d1d635fb1dc1f0431285b72ede487fd811b061ec0ce6206673b2d29be",
         "WINDOWS365/IntuneManagement/CompliancePolicies/Win365 - OIB - Compliance - U - Device Health - v1.0.json": "d2016fa4cafa65a1f9396a7cf0467273fad80385aaa45197db2274d3a5e1edf4",
         "WINDOWS365/IntuneManagement/SettingsCatalog/Win365 - OIB - Device Security - D - Connectivity Settings - v1.0.json": "e27b4a786f33eb129cff785403569392c30f0edff805e16939517b5313c08261",
         "WINDOWS365/IntuneManagement/SettingsCatalog/Win365 - OIB - Device Security - D - Resource Redirection - v1.0.json": "5a2bdb4c0b7ddb2b3d0821f1e96b924e4d24638d3b69599080a3cc9c17ece63e",
-        "releases.json": "d628862b54c5aea0a01784cb5bdce06a4a60a560d649807eba71f53e0765c61d"
+        "releases.json": "e54d2cfdea8b60c24b8f48a76623665490cfc24b34683ba5e5b9bbeb932dffca"
       }
     },
     "StaticGroups": {

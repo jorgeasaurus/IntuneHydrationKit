@@ -32,13 +32,16 @@ function New-IntuneStaticGroup {
 
     # Intune Provisioning Client app ID (required for Autopilot device preparation)
     $intuneProvisioningClientAppId = "f1346770-5b25-470b-88bd-d5744ab7952c"
-    # Graph endpoint of the owner reference, unchanged from the earlier inline owner add.
-    $graphBaseUri = "https://graph.microsoft.com"
 
     try {
         # If this group requires the service principal owner, ensure it exists first
         $servicePrincipalId = $null
         if ($RequiresServicePrincipalOwner) {
+            # The owner reference names the tenant's Graph host. Without a Graph context the service principal
+            # lookup below fails and no owner is added, so the Global default only fills that gap.
+            $graphEnvironment = (Get-MgContext).Environment
+            $graphBaseUri = (Get-HydrationGraphEnvironmentInfo -Environment ($graphEnvironment ? $graphEnvironment : 'Global')).Endpoint
+
             Write-Verbose "Checking for Intune Provisioning Client service principal..."
             try {
                 $spResponse = Invoke-MgGraphRequest -Method GET -Uri "v1.0/servicePrincipals?`$filter=appId eq '$intuneProvisioningClientAppId'" -ErrorAction Stop

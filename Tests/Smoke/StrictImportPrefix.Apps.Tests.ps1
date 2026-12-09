@@ -177,16 +177,6 @@ BeforeAll {
         return @($Requests | Where-Object { $_.Method -eq 'DELETE' } | ForEach-Object { ($_.Path -split '/')[-1] })
     }
 
-    function Get-SeededWrite {
-        # Every write whose path or body names a pre-existing object.
-        param([hashtable]$Tenant, [object[]]$Requests)
-
-        return @($Requests | Where-Object Method -NE 'GET' | Where-Object {
-                $reference = "$($_.Path) $($_.Body | ConvertTo-Json -Depth 20 -Compress)"
-                @($Tenant.SeededIds | Where-Object { $reference -like "*$_*" }).Count -gt 0
-            })
-    }
-
     function Get-NameLookup {
         param([object[]]$Requests)
 
@@ -216,7 +206,7 @@ BeforeAll {
         # No phase wrote to or referenced a pre-existing object, and each one is still as it was seeded.
         param([hashtable]$Run)
 
-        Get-SeededWrite -Tenant $Run.Tenant -Requests $Run.Tenant.Requests | Should -HaveCount 0
+        Get-HostileTenantWrite -Tenant $Run.Tenant -Id $Run.Tenant.SeededIds | Should -HaveCount 0
         foreach ($id in $Run.Tenant.SeededIds) {
             $now = Get-HostileTenantObject -Tenant $Run.Tenant -Id $id
             $now | Should -Not -BeNullOrEmpty -Because "pre-existing object $id must survive the run"
@@ -383,7 +373,7 @@ Describe 'WinGet apps and their remediations against a hostile tenant' {
         }
 
         It 'Should not write to or reference a pre-existing object during create' {
-            Get-SeededWrite -Tenant $script:Run.Tenant -Requests $script:Run.Create.Requests | Should -HaveCount 0
+            Get-HostileTenantWrite -Tenant $script:Run.Tenant -Id $script:Run.Tenant.SeededIds | Should -HaveCount 0
             foreach ($write in @($script:Run.Create.Requests | Where-Object Method -In @('PATCH', 'PUT', 'DELETE'))) {
                 $write.Path | Should -BeLike 'deviceAppManagement/mobileApps/new-*'
             }
@@ -470,7 +460,6 @@ Describe 'A hand-made WinGet App Updates (System) remediation' {
 
         $system.Action | Should -BeExactly 'Created'
         @($script:Strict.Create.Results | Where-Object Status -EQ 'Name collision') | Should -HaveCount 0
-        Get-SeededWrite -Tenant $script:Strict.Tenant -Requests $script:Strict.Create.Requests | Should -HaveCount 0
         Assert-SeededUnchanged -Run $script:Strict
         $script:Strict.Tenant.Unhandled | Should -HaveCount 0
     }
@@ -502,7 +491,6 @@ Describe 'A failed WinGet content upload with the prefix [smokeps]' {
             $delete.Path | Should -BeLike 'deviceAppManagement/mobileApps/new-*'
         }
         @($script:Run.Tenant.Collections['deviceAppManagement/mobileApps'] | Where-Object { $_['id'] -like 'new-*' }) | Should -HaveCount 0
-        Get-SeededWrite -Tenant $script:Run.Tenant -Requests $script:Run.Create.Requests | Should -HaveCount 0
         Assert-SeededUnchanged -Run $script:Run
         $script:Run.Tenant.Unhandled | Should -HaveCount 0
     }
@@ -602,7 +590,7 @@ Describe 'Mobile apps against a hostile tenant' {
             $script:Run.Create.Results.Action | ForEach-Object { $_ | Should -BeExactly 'Created' }
             @($script:Run.Create.Results.Name | Sort-Object) | Should -Be $expected
             @(Get-HostileTenantCreate -Tenant $script:Run.Tenant -Requests $script:Run.Create.Requests | ForEach-Object Name | Sort-Object) | Should -Be $expected
-            Get-SeededWrite -Tenant $script:Run.Tenant -Requests $script:Run.Create.Requests | Should -HaveCount 0
+            Get-HostileTenantWrite -Tenant $script:Run.Tenant -Id $script:Run.Tenant.SeededIds | Should -HaveCount 0
         }
 
         It 'Should plan and delete only the apps the create made' {
@@ -707,7 +695,7 @@ Describe 'The custom compliance script against a hostile tenant' {
             $policyPost | Should -HaveCount 1
             $policyPost[0].Body.displayName | Should -BeExactly '[smokeps] Windows Custom Compliance'
             $policyPost[0].Body.deviceCompliancePolicyScript.deviceComplianceScriptId | Should -BeExactly $scriptIds[0]
-            Get-SeededWrite -Tenant $script:Run.Tenant -Requests $script:Run.Create.Requests | Should -HaveCount 0
+            Get-HostileTenantWrite -Tenant $script:Run.Tenant -Id $script:Run.Tenant.SeededIds | Should -HaveCount 0
         }
 
         It 'Should plan to delete the policy and its script' {
@@ -869,7 +857,7 @@ Describe 'The custom compliance script against a hostile tenant' {
             $result.Action | Should -BeExactly 'Skipped'
             $result.Status | Should -BeExactly 'Not deleted: in use by a compliance policy'
             $result.HttpStatus | Should -Be 400
-            Get-SeededWrite -Tenant $script:InUseTenant -Requests $script:InUseTenant.Requests | Should -HaveCount 0
+            Get-HostileTenantWrite -Tenant $script:InUseTenant -Id $script:InUseTenant.SeededIds | Should -HaveCount 0
             Get-HostileTenantObject -Tenant $script:InUseTenant -Id $script:InUseScriptId | Should -Not -BeNullOrEmpty
             Get-HostileTenantObject -Tenant $script:InUseTenant -Id $script:HandMadePolicy | Should -Not -BeNullOrEmpty
             ($script:Delete.Results | Where-Object Type -EQ 'CompliancePolicy').Action | Should -BeExactly 'Deleted'
@@ -882,5 +870,20 @@ Describe 'The custom compliance script against a hostile tenant' {
             ($items | Where-Object rawName -EQ '[smokeps] Windows Custom Compliance Script').name | Should -BeExactly 'Windows Custom Compliance Script'
             ($items | Where-Object rawName -EQ '[smokeps] Windows Custom Compliance').outcome | Should -BeExactly 'deleted'
         }
+    }
+}
+
+Describe 'Assert-SeededUnchanged' {
+    It 'Should fail on a write whose body names a pre-existing object below level 20' {
+        # A settings catalog body nests children deeper than 20 levels; put the seeded id at level 25.
+        # The import stands in for the create phase: it records one write and ignores the phase arguments.
+        $deepWrite = {
+            $body = @{ id = $script:HostileTenant.SeededIds[0] }
+            foreach ($level in 1..25) { $body = @{ children = @($body) } }
+            $script:HostileTenant.Requests.Add(@{ Method = 'POST'; Path = 'deviceManagement/deviceCompliancePolicies'; Body = $body })
+        }
+        $run = Invoke-AppsScenario -Prefix $script:SmokePrefix -Import $deepWrite -CreateOnly -Seed @({ param($Tenant) Add-ComplianceScriptSeed -Tenant $Tenant })
+
+        { Assert-SeededUnchanged -Run $run } | Should -Throw -ExpectedMessage '*but got collection with size 1*'
     }
 }
