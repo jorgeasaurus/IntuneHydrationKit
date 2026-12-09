@@ -209,6 +209,8 @@ Describe 'ConvertTo-SmokeResult' {
             @{ Status = 'FeatureUnavailable'; Outcome = 'skipped-gated' }
             @{ Status = 'InsufficientPermissions'; Outcome = 'skipped-gated' }
             @{ Status = 'Requires a Microsoft Agent 365 or Microsoft 365 E7 license'; Outcome = 'skipped-gated' }
+            @{ Status = "Microsoft Graph no longer accepts the 'AllAgentIdUsers' users condition that this template uses, so the policy cannot be created until the template is updated"; Outcome = 'skipped-gated' }
+            @{ Status = 'Requires tenant authorization for Microsoft Graph private preview feature: AccountRecovery'; Outcome = 'skipped-gated' }
             @{ Status = 'Not deleted: policy is enabled (must be disabled)'; Outcome = 'skipped-inuse' }
             @{ Status = 'Not deleted: policy is enabledForReportingButNotEnforced (must be disabled)'; Outcome = 'skipped-inuse' }
             @{ Status = 'Device filter is used by one or more assignments. Remove the filter from those assignments, then delete it again.'; Outcome = 'skipped-inuse' }
@@ -238,6 +240,21 @@ Describe 'ConvertTo-SmokeResult' {
 
             $item.outcome | Should -BeExactly 'skipped-gated'
             $item.subCode | Should -BeExactly '1267'
+            $item.graphStatus | Should -Be 400
+            $item.graphCode | Should -BeExactly 'BadRequest'
+        }
+
+        It 'Should give the <Code> skip the sub code <Code>, as the web app does' -ForEach @(
+            @{ Code = '1342'; Status = "Microsoft Graph no longer accepts the 'AllAgentIdUsers' users condition that this template uses, so the policy cannot be created until the template is updated" }
+            @{ Code = '1101'; Status = 'Requires tenant authorization for Microsoft Graph private preview feature: AccountRecovery' }
+        ) {
+            $report = New-Report -Result @{ Name = '[smokeps] Item'; Action = 'Skipped'; Status = $Status; HttpStatus = 400; ErrorCode = 'BadRequest'; ImportKey = 'conditionalAccess' }
+
+            $item = (Read-SmokeResult -Path (Invoke-Converter -ReportPath $report)).items[0]
+
+            $item.outcome | Should -BeExactly 'skipped-gated'
+            $item.subCode | Should -BeExactly $Code
+            $item.message | Should -BeExactly $Status
             $item.graphStatus | Should -Be 400
             $item.graphCode | Should -BeExactly 'BadRequest'
         }

@@ -113,6 +113,13 @@ Describe 'Get-SmokeSubCode' {
         @{ Message = $null; Expected = $null }
         # Skip reasons that replace the Graph message keep its code, as in the web app (knownSubCode).
         @{ Message = 'Requires a Microsoft Agent 365 or Microsoft 365 E7 license'; Expected = '1267' }
+        @{ Message = "Microsoft Graph no longer accepts the 'AllAgentIdUsers' users condition that this template uses, so the policy cannot be created until the template is updated"; Expected = '1342' }
+        @{ Message = 'Requires tenant authorization for Microsoft Graph private preview feature: AccountRecovery'; Expected = '1101' }
+        # The web app matches the private preview reason by its start, with any feature name.
+        @{ Message = 'Requires tenant authorization for Microsoft Graph private preview feature: X'; Expected = '1101' }
+        # The module's own pre-flight skip has no Graph code.
+        @{ Message = 'Requires private preview: identityVerification'; Expected = $null }
+        @{ Message = 'requires tenant authorization for microsoft graph private preview feature: X'; Expected = $null }
         @{ Message = 'Requires Premium P2 license'; Expected = $null }
     ) {
         Get-SmokeSubCode -Message $Message | Should -Be $Expected

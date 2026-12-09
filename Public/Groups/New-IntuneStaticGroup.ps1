@@ -10,7 +10,9 @@ function New-IntuneStaticGroup {
     .PARAMETER Description
         Description of the group
     .PARAMETER RequiresServicePrincipalOwner
-        If set, adds the Intune Provisioning Client service principal as owner (required for Autopilot device preparation)
+        If set, adds the Intune Provisioning Client service principal as owner (required for Autopilot device preparation).
+        The owner add is retried after a 404, 429 or 5xx answer. When it still fails, a new group is reported as
+        Created with a warning, and an existing group as Failed.
     .EXAMPLE
         New-IntuneStaticGroup -DisplayName "Intune - Update Ring Pilot Users" -Description "Users for pilot ring"
     .EXAMPLE
@@ -30,6 +32,8 @@ function New-IntuneStaticGroup {
 
     # Intune Provisioning Client app ID (required for Autopilot device preparation)
     $intuneProvisioningClientAppId = "f1346770-5b25-470b-88bd-d5744ab7952c"
+    # Graph endpoint of the owner reference, unchanged from the earlier inline owner add.
+    $graphBaseUri = "https://graph.microsoft.com"
 
     try {
         # If this group requires the service principal owner, ensure it exists first
@@ -97,23 +101,24 @@ function New-IntuneStaticGroup {
             # If service principal owner is required, ensure it's an owner
             if ($RequiresServicePrincipalOwner -and $servicePrincipalId) {
                 if ($PSCmdlet.ShouldProcess($DisplayName, "Ensure Intune Provisioning Client is owner")) {
+                    # Read the owners first: the helper returns $null both when it adds the owner and when the
+                    # owner is already there, and only the read tells the two apart.
                     try {
-                        $ownerRef = @{ "@odata.id" = "https://graph.microsoft.com/v1.0/servicePrincipals/$servicePrincipalId" }
-                        Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups/$($existingGroup.id)/owners/`$ref" -Body $ownerRef -ErrorAction Stop
-                        return New-HydrationResult -Name $existingGroup.displayName -Id $existingGroup.id -Type 'StaticGroup' -Action 'Updated' -Status 'Added service principal owner'
-                    } catch {
-                        # Check if the error is "already exists" - that's fine, means SP is already owner
-                        $errorMsg = $_.Exception.Message
-                        if ($_.ErrorDetails.Message) {
-                            $errorMsg = $_.ErrorDetails.Message
-                        }
-                        if ($errorMsg -like "*already exist*") {
+                        $owners = Invoke-MgGraphRequest -Method GET -Uri "v1.0/groups/$($existingGroup.id)/owners?`$select=id" -ErrorAction Stop
+                        if (@($owners.value | Where-Object { $_.id -eq $servicePrincipalId }).Count -gt 0) {
                             Write-Verbose "Service principal is already an owner of $DisplayName"
                             return New-HydrationResult -Name $existingGroup.displayName -Id $existingGroup.id -Type 'StaticGroup' -Action 'Skipped' -Status 'Group already exists with correct owner'
                         }
-                        # Re-throw other errors
-                        throw
+                    } catch {
+                        Write-Verbose "Could not read the owners of $DisplayName; adding the owner: $_"
                     }
+
+                    $ownerError = Add-HydrationGroupServicePrincipalOwner -GroupId $existingGroup.id -ServicePrincipalId $servicePrincipalId -GraphBaseUri $graphBaseUri
+                    if ($ownerError) {
+                        Write-HydrationLog -Message "  Failed: $DisplayName - $ownerError" -Level Warning
+                        return New-HydrationResult -Name $DisplayName -Type 'StaticGroup' -Action 'Failed' -Status $ownerError
+                    }
+                    return New-HydrationResult -Name $existingGroup.displayName -Id $existingGroup.id -Type 'StaticGroup' -Action 'Updated' -Status 'Added service principal owner'
                 }
             }
             return New-HydrationResult -Name $existingGroup.displayName -Id $existingGroup.id -Type 'StaticGroup' -Action 'Skipped' -Status 'Group already exists'
@@ -136,8 +141,12 @@ function New-IntuneStaticGroup {
 
             # Add service principal as owner if required
             if ($RequiresServicePrincipalOwner -and $servicePrincipalId) {
-                $ownerRef = @{ "@odata.id" = "https://graph.microsoft.com/v1.0/servicePrincipals/$servicePrincipalId" }
-                Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups/$($newGroup.id)/owners/`$ref" -Body $ownerRef -ErrorAction Stop
+                # The group exists from here on, so a failed owner add never makes the result Failed.
+                $ownerError = Add-HydrationGroupServicePrincipalOwner -GroupId $newGroup.id -ServicePrincipalId $servicePrincipalId -GraphBaseUri $graphBaseUri
+                if ($ownerError) {
+                    Write-HydrationLog -Message "  Created: $($newGroup.displayName), but the service principal owner was not added - $ownerError" -Level Warning
+                    return New-HydrationResult -Name $newGroup.displayName -Id $newGroup.id -Type 'StaticGroup' -Action 'Created' -Status "Created, but the service principal owner was not added: $ownerError"
+                }
                 return New-HydrationResult -Name $newGroup.displayName -Id $newGroup.id -Type 'StaticGroup' -Action 'Created' -Status 'Created with service principal owner'
             }
 

@@ -144,6 +144,9 @@ function Get-SmokeJoinKey {
 # Skip reasons that replace the Graph message, with the Graph code behind each (the web app's knownSubCode).
 $script:SmokeKnownSubCodes = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
 $script:SmokeKnownSubCodes['Requires a Microsoft Agent 365 or Microsoft 365 E7 license'] = '1267'
+$script:SmokeKnownSubCodes["Microsoft Graph no longer accepts the 'AllAgentIdUsers' users condition that this template uses, so the policy cannot be created until the template is updated"] = '1342'
+# The private preview reason ends with the feature name, so it is matched by its start (the web app's startsWith).
+$script:SmokePrivatePreviewReasonStart = 'Requires tenant authorization for Microsoft Graph private preview feature: '
 
 function Get-SmokeSubCode {
     <#
@@ -163,6 +166,9 @@ function Get-SmokeSubCode {
     $knownCode = $null
     if ($Message -and $script:SmokeKnownSubCodes.TryGetValue($Message, [ref]$knownCode)) {
         return $knownCode
+    }
+    if ($Message -and $Message.StartsWith($script:SmokePrivatePreviewReasonStart, [System.StringComparison]::Ordinal)) {
+        return '1101'
     }
     if ($Message -match '^\s*(\d{3,5})\s*:') {
         return $Matches[1]

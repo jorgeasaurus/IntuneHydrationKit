@@ -283,16 +283,15 @@ Describe 'New-IntuneStaticGroup' {
                 if ($Method -eq 'GET' -and $Uri -like '*servicePrincipals*') {
                     return @{ value = @(@{ id = 'sp-id-123'; appId = 'f1346770-5b25-470b-88bd-d5744ab7952c' }) }
                 }
-                # POST add owner - fails because already exists
+                # GET owners - the service principal is already an owner
+                if ($Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*') {
+                    return @{ value = @(@{ id = 'sp-id-123' }) }
+                }
+                # POST add owner - Graph answers 400 because it already exists
                 if ($Method -eq 'POST' -and $Uri -like '*owners*') {
                     $exception = [System.Exception]::new("One or more added object references already exist")
-                    $errorRecord = [System.Management.Automation.ErrorRecord]::new(
-                        $exception,
-                        'OwnerAlreadyExists',
-                        [System.Management.Automation.ErrorCategory]::ResourceExists,
-                        $null
-                    )
-                    throw $errorRecord
+                    $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 400
+                    throw $exception
                 }
             } -ModuleName IntuneHydrationKit
         }
@@ -303,6 +302,169 @@ Describe 'New-IntuneStaticGroup' {
             $result | Should -Not -BeNullOrEmpty
             $result.Action | Should -Be 'Skipped'
             $result.Status | Should -BeLike '*already exists*'
+        }
+    }
+
+    Context 'Service principal owner add retries and failures' {
+        BeforeAll {
+            # A Graph error as Invoke-MgGraphRequest throws it: the status is on the exception.
+            function New-OwnerAddError {
+                param([int]$Status, [string]$Message)
+                $exception = [System.Exception]::new($Message)
+                $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue $Status
+                return $exception
+            }
+            $script:alreadyOwnerMessage = "One or more added object references already exist for the following modified properties: 'owners'."
+        }
+
+        BeforeEach {
+            Mock Write-HydrationLog { } -ModuleName IntuneHydrationKit
+            Mock Start-Sleep { } -ModuleName IntuneHydrationKit
+            # Owner add answers, one per attempt; an attempt past the list succeeds.
+            $script:ownerAddErrors = @()
+            $script:ownerAddCalls = 0
+            $script:existingOwners = @()
+            Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'GET' -and $Uri -like '*servicePrincipals*' } {
+                @{ value = @(@{ id = 'sp-id-123'; appId = 'f1346770-5b25-470b-88bd-d5744ab7952c' }) }
+            }
+            Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*' } {
+                @{ value = @($script:existingOwners | ForEach-Object { @{ id = $_ } }) }
+            }
+            Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
+                @{ id = 'new-group-id'; displayName = '[IHD] Autopilot Prep' }
+            }
+            Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*owners/$ref' } {
+                $script:ownerAddCalls++
+                if ($script:ownerAddCalls -le $script:ownerAddErrors.Count) {
+                    throw $script:ownerAddErrors[$script:ownerAddCalls - 1]
+                }
+            }
+        }
+
+        Context 'When the group is created' {
+            BeforeEach {
+                Mock Get-GraphPagedResults { @() } -ModuleName IntuneHydrationKit
+            }
+
+            It 'Should retry the owner add of the new group after a <Status> and succeed' -ForEach @(
+                @{ Status = 404 }
+                @{ Status = 429 }
+                @{ Status = 500 }
+                @{ Status = 503 }
+            ) {
+                $script:ownerAddErrors = @(New-OwnerAddError -Status $Status -Message 'Transient')
+
+                $result = New-IntuneStaticGroup -DisplayName 'Autopilot Prep' -RequiresServicePrincipalOwner
+
+                $result.Action | Should -Be 'Created'
+                $result.Id | Should -Be 'new-group-id'
+                $result.Status | Should -BeExactly 'Created with service principal owner'
+                $script:ownerAddCalls | Should -Be 2
+                Should -Invoke Start-Sleep -ModuleName IntuneHydrationKit -Scope It -Times 1 -Exactly -ParameterFilter { $Seconds -eq 1 }
+            }
+
+            It 'Should not retry a 403 and report the group as created with a warning' {
+                $script:ownerAddErrors = @(New-OwnerAddError -Status 403 -Message 'Insufficient privileges to complete the operation.')
+
+                $result = New-IntuneStaticGroup -DisplayName 'Autopilot Prep' -RequiresServicePrincipalOwner
+
+                $result.Action | Should -Be 'Created'
+                $result.Id | Should -Be 'new-group-id'
+                $result.Status | Should -BeLike 'Created, but the service principal owner was not added: *Insufficient privileges*'
+                $script:ownerAddCalls | Should -Be 1
+                Should -Invoke Start-Sleep -ModuleName IntuneHydrationKit -Scope It -Times 0 -Exactly
+                Should -Invoke Write-HydrationLog -ModuleName IntuneHydrationKit -Scope It -Times 1 -Exactly -ParameterFilter {
+                    $Level -eq 'Warning' -and $Message -like '*service principal owner was not added*'
+                }
+            }
+
+            It 'Should report the group as created with a warning when every owner add attempt answers 404' {
+                $script:ownerAddErrors = @(1..4 | ForEach-Object { New-OwnerAddError -Status 404 -Message 'Resource does not exist' })
+
+                $result = New-IntuneStaticGroup -DisplayName 'Autopilot Prep' -RequiresServicePrincipalOwner
+
+                $result.Action | Should -Be 'Created'
+                $result.Status | Should -BeLike 'Created, but the service principal owner was not added: *'
+                $script:ownerAddCalls | Should -Be 4
+                Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Scope It -Times 1 -Exactly -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' }
+            }
+
+            It 'Should count a 400 already exist answer as the owner in place' {
+                $script:ownerAddErrors = @(New-OwnerAddError -Status 400 -Message $script:alreadyOwnerMessage)
+
+                $result = New-IntuneStaticGroup -DisplayName 'Autopilot Prep' -RequiresServicePrincipalOwner
+
+                $result.Action | Should -Be 'Created'
+                $result.Status | Should -BeExactly 'Created with service principal owner'
+                $script:ownerAddCalls | Should -Be 1
+            }
+        }
+
+        Context 'When the group already exists' {
+            BeforeEach {
+                Mock Get-GraphPagedResults { @(@{ id = 'existing-group-id'; displayName = '[IHD] Autopilot Prep' }) } -ModuleName IntuneHydrationKit
+            }
+
+            It 'Should retry the owner add of the existing group after a <Status> and report it updated' -ForEach @(
+                @{ Status = 404 }
+                @{ Status = 429 }
+                @{ Status = 502 }
+            ) {
+                $script:ownerAddErrors = @(New-OwnerAddError -Status $Status -Message 'Transient')
+
+                $result = New-IntuneStaticGroup -DisplayName 'Autopilot Prep' -RequiresServicePrincipalOwner
+
+                $result.Action | Should -Be 'Updated'
+                $result.Id | Should -Be 'existing-group-id'
+                $result.Status | Should -BeExactly 'Added service principal owner'
+                $script:ownerAddCalls | Should -Be 2
+            }
+
+            It 'Should skip without an owner add when the owners already include the service principal' {
+                $script:existingOwners = @('sp-id-123')
+
+                $result = New-IntuneStaticGroup -DisplayName 'Autopilot Prep' -RequiresServicePrincipalOwner
+
+                $result.Action | Should -Be 'Skipped'
+                $result.Status | Should -BeExactly 'Group already exists with correct owner'
+                $script:ownerAddCalls | Should -Be 0
+            }
+
+            # The owners read decides Skipped. When it misses the service principal (another writer added it
+            # since, or the read failed), the helper counts the 400 as done and cannot say which, so the result is Updated.
+            It 'Should report the owner as in place when the owners read <Case> and the owner add answers 400 already exist' -ForEach @(
+                @{ Case = 'does not list it'; ReadThrows = $false }
+                @{ Case = 'fails'; ReadThrows = $true }
+            ) {
+                if ($ReadThrows) {
+                    Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*' } {
+                        throw (New-OwnerAddError -Status 403 -Message 'Owners read refused')
+                    }
+                }
+                $script:ownerAddErrors = @(New-OwnerAddError -Status 400 -Message $script:alreadyOwnerMessage)
+
+                $result = New-IntuneStaticGroup -DisplayName 'Autopilot Prep' -RequiresServicePrincipalOwner
+
+                $result.Action | Should -Be 'Updated'
+                $result.Status | Should -BeExactly 'Added service principal owner'
+                $result.Id | Should -Be 'existing-group-id'
+                $script:ownerAddCalls | Should -Be 1
+            }
+
+            It 'Should not retry a 403 and return Failed with the Graph message' {
+                $script:ownerAddErrors = @(New-OwnerAddError -Status 403 -Message 'Insufficient privileges to complete the operation.')
+
+                $result = New-IntuneStaticGroup -DisplayName 'Autopilot Prep' -RequiresServicePrincipalOwner
+
+                $result.Action | Should -Be 'Failed'
+                $result.Name | Should -Be 'Autopilot Prep'
+                $result.Status | Should -BeLike '*Insufficient privileges*'
+                $script:ownerAddCalls | Should -Be 1
+                Should -Invoke Start-Sleep -ModuleName IntuneHydrationKit -Scope It -Times 0 -Exactly
+                Should -Invoke Write-HydrationLog -ModuleName IntuneHydrationKit -Scope It -Times 1 -Exactly -ParameterFilter {
+                    $Level -eq 'Warning' -and $Message -like '  Failed: Autopilot Prep - *Insufficient privileges*'
+                }
+            }
         }
     }
 
