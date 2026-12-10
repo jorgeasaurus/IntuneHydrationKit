@@ -20,12 +20,12 @@ $ModuleFiles = @(
     'IntuneHydrationKit.psd1'
     'IntuneHydrationKit.psm1'
     'settings.schema.json'
+    'media/IHTLogoClearLight.png'
 )
 
 $ModuleFolders = @(
     'Public'
     'Private'
-    'media'
     'Templates'
 )
 
@@ -144,7 +144,12 @@ Task Build Clean, CatalogManifest, {
     foreach ($file in $ModuleFiles) {
         $sourceFilePath = Join-Path -Path $SourcePath -ChildPath $file
         if (Test-Path $sourceFilePath) {
-            Copy-Item -Path $sourceFilePath -Destination $ModuleBuildPath -Force
+            $destFilePath = Join-Path -Path $ModuleBuildPath -ChildPath $file
+            $destDirectory = Split-Path -Path $destFilePath -Parent
+            if (-not (Test-Path -Path $destDirectory)) {
+                New-Item -Path $destDirectory -ItemType Directory -Force | Out-Null
+            }
+            Copy-Item -Path $sourceFilePath -Destination $destFilePath -Force
             Write-Build Gray "  Copied: $file"
         } else {
             Write-Build Yellow "  Warning: $file not found"
