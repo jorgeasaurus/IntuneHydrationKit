@@ -1,4 +1,4 @@
-function Get-GraphPagedResults {
+﻿function Get-GraphPagedResults {
     <#
     .SYNOPSIS
         Fetches all pages of a Graph API paginated response
@@ -68,18 +68,13 @@ function Get-GraphPagedResults {
                 }
 
                 # Handle transient errors (429 throttling, 5xx server errors) with retry
-                $httpStatus = $null
-                if ($_.Exception.Response.StatusCode) {
-                    $httpStatus = [int]$_.Exception.Response.StatusCode
-                }
-                $isRetryable = $httpStatus -in @(429, 503) -or ($httpStatus -ge 500 -and $httpStatus -lt 600)
+                $graphErrorRecord = Resolve-GraphErrorRecord -ErrorRecord $_
+                $httpStatus = Get-GraphStatusCode -ErrorRecord $graphErrorRecord
+                $isRetryable = $null -ne $httpStatus -and ($httpStatus -eq 429 -or ($httpStatus -ge 500 -and $httpStatus -lt 600))
 
                 if ($isRetryable -and $retryCount -lt $maxRetries) {
-                    $retryAfter = 0
-                    if ($_.Exception.Response.Headers -and $_.Exception.Response.Headers['Retry-After']) {
-                        [int]::TryParse([string]$_.Exception.Response.Headers['Retry-After'], [ref]$retryAfter) | Out-Null
-                    }
-                    $delay = if ($retryAfter -gt 0) { $retryAfter } else { $baseRetryDelay * [Math]::Pow(2, $retryCount) }
+                    $retryAfter = Get-HydrationBatchRetryAfterSeconds -ErrorRecord $graphErrorRecord
+                    $delay = if ($null -ne $retryAfter -and $retryAfter -gt 0) { $retryAfter } else { $baseRetryDelay * [Math]::Pow(2, $retryCount) }
                     Write-Verbose "Transient error (HTTP $httpStatus) fetching '$listUri' - retrying after ${delay}s (attempt $($retryCount + 1) of $maxRetries)"
                     Start-Sleep -Seconds $delay
                     $retryCount++

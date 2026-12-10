@@ -44,57 +44,15 @@ function Import-CISBaseline {
         [switch]$RemoveExisting
     )
 
-    if (-not $TenantId) {
-        $TenantId = $script:HydrationState.TenantId
-    }
-
-    if (-not $TenantId) {
-        $errorRecord = [System.Management.Automation.ErrorRecord]::new(
-            [System.Exception]::new("TenantId is required. Either connect using Connect-IntuneHydration or specify -TenantId parameter."),
-            'MissingTenantId',
-            [System.Management.Automation.ErrorCategory]::InvalidArgument,
-            $null
-        )
-        $PSCmdlet.ThrowTerminatingError($errorRecord)
-    }
-
-    # Resolve BaselinePath to bundled templates if not provided
-    if ($BaselinePath -and -not (Test-Path -Path $BaselinePath)) {
-        Write-Verbose "Specified BaselinePath '$BaselinePath' not found, using bundled templates"
-        $BaselinePath = $null
-    }
-
-    if (-not $BaselinePath) {
-        if ($script:TemplatesPath -and (Test-Path -Path $script:TemplatesPath)) {
-            $BaselinePath = Join-Path -Path $script:TemplatesPath -ChildPath 'CISBaselines'
-        } elseif ($script:ModuleRoot -and (Test-Path -Path $script:ModuleRoot)) {
-            $BaselinePath = Join-Path -Path (Join-Path -Path $script:ModuleRoot -ChildPath 'Templates') -ChildPath 'CISBaselines'
-        } else {
-            $scriptPath = $MyInvocation.MyCommand.ScriptBlock.File
-            if ($scriptPath) {
-                $moduleRoot = Split-Path -Parent (Split-Path -Parent $scriptPath)
-                $BaselinePath = Join-Path -Path (Join-Path -Path $moduleRoot -ChildPath 'Templates') -ChildPath 'CISBaselines'
-            } elseif (-not $RemoveExisting) {
-                $errorRecord = [System.Management.Automation.ErrorRecord]::new(
-                    [System.Exception]::new("Cannot determine CIS Baselines path. Please specify -BaselinePath parameter."),
-                    'BaselinePathNotFound',
-                    [System.Management.Automation.ErrorCategory]::ObjectNotFound,
-                    $null
-                )
-                $PSCmdlet.ThrowTerminatingError($errorRecord)
-            }
-        }
-    }
-
-    if (-not $RemoveExisting -and (-not $BaselinePath -or -not (Test-Path -Path $BaselinePath))) {
-        $errorRecord = [System.Management.Automation.ErrorRecord]::new(
-            [System.Exception]::new("CIS Baseline templates not found at: $BaselinePath"),
-            'BaselineTemplatesNotFound',
-            [System.Management.Automation.ErrorCategory]::ObjectNotFound,
-            $BaselinePath
-        )
-        $PSCmdlet.ThrowTerminatingError($errorRecord)
-    }
+    $baselineContext = Resolve-HydrationBaselineContext `
+        -TenantId $TenantId `
+        -BaselinePath $BaselinePath `
+        -TemplateSubfolder 'CISBaselines' `
+        -Label 'CIS Baseline' `
+        -RemoveExisting:$RemoveExisting `
+        -CommandRuntime $PSCmdlet
+    $TenantId = $baselineContext.TenantId
+    $BaselinePath = $baselineContext.BaselinePath
 
     $importMetadata = Get-BaselineImportMetadata -Kind 'CIS'
     $odataTypeToEndpoint = $importMetadata.ODataTypeToEndpoint
@@ -220,7 +178,7 @@ function Import-CISBaseline {
             Level   = 'Info'
         }
         Write-HydrationLog @logParams
-        $endpointPolicyCache[$cacheEndpoint] = @{}
+        $endpointPolicyCache[$cacheEndpoint] = New-HydrationNameTable
         try {
             Get-GraphPagedResults -Uri "beta/$cacheEndpoint" -ProcessItems {
                 param($items)
@@ -414,35 +372,17 @@ function Import-CISBaseline {
                 }
             }
 
-            # Prepare import body
-            $importBody = Copy-DeepObject -InputObject $policyContent
-            Remove-ReadOnlyGraphProperties -InputObject $importBody -AdditionalProperties @(
-                'supportsScopeTags', 'deviceManagementApplicabilityRuleOsEdition',
-                'deviceManagementApplicabilityRuleOsVersion',
-                'deviceManagementApplicabilityRuleDeviceMode',
-                '@odata.id', '@odata.editLink',
-                'creationSource', 'settingCount', 'priorityMetaData',
-                'assignments', 'settingDefinitions', 'isAssigned'
-            )
-
-            # Scope tag IDs are tenant-specific; never carry a template's IDs into the destination tenant
-            Reset-BaselineScopeTag -InputObject $importBody
-
-            # Add hydration kit tag to description
-            $importBody.description = New-HydrationDescription -ExistingText $importBody.description
-
-            # Apply import prefix to body properties
-            if ($importBody.displayName) { $importBody.displayName = $displayName }
-            if ($importBody.name) { $importBody.name = $displayName }
-
-            if ($typeEndpoint -eq 'deviceManagement/groupPolicyConfigurations' -and $importBody.PSObject.Properties['definitionValues']) {
-                $importBody.definitionValues = @($importBody.definitionValues)
-                foreach ($definitionValue in $importBody.definitionValues) {
-                    if ($definitionValue -and $definitionValue.PSObject.Properties['presentationValues']) {
-                        $definitionValue.presentationValues = @($definitionValue.presentationValues)
-                    }
+            # Prepare import body using canonical baseline payload builder
+            $importBody = ConvertTo-HydrationBaselinePayload `
+                -PolicyContent $policyContent `
+                -DisplayName $displayName `
+                -Endpoint $typeEndpoint `
+                -TransformSetting {
+                    param($settingNode)
+                    Update-CISSecretSettingValues -Node $settingNode
                 }
 
+            if ($typeEndpoint -eq 'deviceManagement/groupPolicyConfigurations' -and $importBody.PSObject.Properties['definitionValues']) {
                 # Templates name the commercial Graph host in @odata.bind references; send the connected cloud's host.
                 # An environment Get-HydrationGraphEnvironmentInfo does not know fails this policy below.
                 if ((Convert-HydrationODataBindHost -InputObject $importBody.definitionValues) -gt 0) {
@@ -452,85 +392,6 @@ function Import-CISBaseline {
                     }
                     $null = Convert-HydrationODataBindHost -InputObject $importBody.definitionValues -GraphBaseUri $graphBaseUri
                 }
-            }
-
-            # Remove @odata metadata and action properties except @odata.type
-            $metadataProps = @($importBody.PSObject.Properties | Where-Object {
-                    ($_.Name -match '^@odata\.' -and $_.Name -ne '@odata.type') -or
-                    ($_.Name -match '@odata\.') -or
-                    ($_.Name -match '^#microsoft\.graph\.')
-                })
-            foreach ($prop in $metadataProps) {
-                if ($prop.Name -ne '@odata.type') {
-                    $importBody.PSObject.Properties.Remove($prop.Name)
-                }
-            }
-
-            # Settings Catalog policies need special clean body construction
-            if ($typeEndpoint -eq 'deviceManagement/configurationPolicies') {
-                $cleanBody = @{
-                    name         = $importBody.name
-                    description  = $importBody.description
-                    platforms    = $importBody.platforms
-                    technologies = $importBody.technologies
-                    settings     = @()
-                }
-
-                if ($importBody.roleScopeTagIds) {
-                    $cleanBody.roleScopeTagIds = $importBody.roleScopeTagIds
-                }
-                if ($importBody.templateReference -and $importBody.templateReference.templateId) {
-                    $cleanBody.templateReference = @{
-                        templateId = $importBody.templateReference.templateId
-                    }
-                }
-
-                if ($importBody.settings) {
-                    foreach ($setting in $importBody.settings) {
-                        $cleanSetting = $setting | ConvertTo-Json -Depth 100 -Compress | ConvertFrom-Json
-
-                        $propsToRemove = @($cleanSetting.PSObject.Properties | Where-Object {
-                                $_.Name -eq 'id' -or $_.Name -match '@odata\.' -or $_.Name -eq 'settingDefinitions'
-                            })
-                        foreach ($prop in $propsToRemove) {
-                            $cleanSetting.PSObject.Properties.Remove($prop.Name)
-                        }
-
-                        Update-CISSecretSettingValues -Node $cleanSetting
-                        $cleanBody.settings += $cleanSetting
-                    }
-                }
-
-                $importBody = [PSCustomObject]$cleanBody
-            }
-
-            # Compliance policies: clean scheduledActionsForRule
-            if ($importBody.scheduledActionsForRule) {
-                $cleanedActions = @()
-                foreach ($action in $importBody.scheduledActionsForRule) {
-                    $cleanAction = @{
-                        ruleName = $action.ruleName
-                    }
-                    if ($action.scheduledActionConfigurations) {
-                        $cleanConfigs = @()
-                        foreach ($config in $action.scheduledActionConfigurations) {
-                            $ccList = @()
-                            if ($null -ne $config.notificationMessageCCList -and $config.notificationMessageCCList.Count -gt 0) {
-                                $ccList = @($config.notificationMessageCCList)
-                            }
-                            $cleanConfig = @{
-                                actionType                = $config.actionType
-                                gracePeriodHours          = [int]$config.gracePeriodHours
-                                notificationTemplateId    = if ($config.notificationTemplateId) { $config.notificationTemplateId } else { "" }
-                                notificationMessageCCList = $ccList
-                            }
-                            $cleanConfigs += $cleanConfig
-                        }
-                        $cleanAction.scheduledActionConfigurations = $cleanConfigs
-                    }
-                    $cleanedActions += $cleanAction
-                }
-                $importBody.scheduledActionsForRule = $cleanedActions
             }
 
             $policiesToCreate += @{

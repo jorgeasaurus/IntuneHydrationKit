@@ -1,4 +1,4 @@
-function New-IntuneStaticGroup {
+﻿function New-IntuneStaticGroup {
     <#
     .SYNOPSIS
         Creates a static Azure AD security group for Intune

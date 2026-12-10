@@ -98,9 +98,9 @@ Invoke-IntuneHydration -Interactive -Create -TenantId "guid" -All
 ### Module-Level State
 
 The module maintains state in script-scoped variables (defined in `IntuneHydrationKit.psm1`):
-- `$script:HydrationState` - Tracks connection status, tenant ID, and results (Groups, Policies, Baselines, Profiles, ConditionalAccess, Errors, Warnings)
-- `$script:LogPath`, `$script:CurrentLogFile`, `$script:VerboseLogging` - Logging state
-- `$script:GraphEnvironment`, `$script:GraphEndpoint` - Graph API configuration
+- `$script:HydrationState` - Tracks connection status, tenant ID, cloud environment, access-token claims, and results (Groups, Policies, Baselines, Profiles, ConditionalAccess, Errors, Warnings)
+- `$script:CurrentLogFile`, `$script:VerboseLogging`, `$script:GeneratedScriptsPath` - Logging and generated-script state
+- `$script:GraphEndpoint` - Graph API base URL (resolved from `Get-HydrationGraphEnvironmentInfo`)
 - `$script:ImportPrefix` - Resource naming prefix, defaults to `'[IHD] '`
 - `$script:MaxBatchSize` - Batch API item limit per request, defaults to `10` (Graph max is 20)
 - `$script:TemplatesPath` - Path to Templates directory

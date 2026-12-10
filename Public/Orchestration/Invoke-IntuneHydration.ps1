@@ -67,6 +67,8 @@ function Invoke-IntuneHydration {
         Process Conditional Access starter pack policies
     .PARAMETER MobileApps
         Process mobile app templates
+    .PARAMETER CISBaselines
+        Process CIS benchmark baseline policies
     .PARAMETER All
         Enable all targets
     .PARAMETER Platform
@@ -120,6 +122,7 @@ function Invoke-IntuneHydration {
 
         Run a settings file with its own name prefix, leaving objects without that prefix alone.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Declares SupportsShouldProcess to accept -WhatIf/-Confirm and delegates ShouldProcess checks to child Import-* cmdlets.')]
     [CmdletBinding(SupportsShouldProcess, DefaultParameterSetName = 'InteractiveTui')]
     param(
         # Settings file parameter - exclusive mode
@@ -279,20 +282,15 @@ function Invoke-IntuneHydration {
     $ErrorActionPreference = 'Stop'
     $InformationPreference = 'Continue'
 
-    # Resolve module root - use $script:ModuleRoot if set by psm1, otherwise use PSScriptRoot parent
-    $moduleRoot = if ($script:ModuleRoot) {
-        $script:ModuleRoot
-    } else {
-        $splitPathParams = @{
-            Path   = $PSScriptRoot
-            Parent = $true
-        }
-        Split-Path @splitPathParams
-    }
+    # Resolve module root via canonical helper (handles both module import and direct dot-sourcing)
+    $moduleRoot = Get-HydrationModuleRoot
 
     #region Main Execution
 
     $executionStartTime = Get-Date
+    $previousImportPrefix = $script:ImportPrefix
+    $previousStrictImportPrefix = $script:StrictImportPrefix
+    $hydrationCompleted = $false
 
     try {
         $tuiSelection = $null
@@ -386,11 +384,11 @@ function Invoke-IntuneHydration {
         $RemoveExisting = $deleteEnabled
 
         $testOperationSettingsParams = @{
-            CreateEnabled = $createEnabled
-            DeleteEnabled = $deleteEnabled
-            ForceDelete   = $forceDelete
-            WhatIfEnabled = $effectiveWhatIfEnabled
-            PSCmdlet      = $PSCmdlet
+            CreateEnabled  = $createEnabled
+            DeleteEnabled  = $deleteEnabled
+            Force          = $forceDelete
+            WhatIfEnabled  = $effectiveWhatIfEnabled
+            CommandRuntime = $PSCmdlet
         }
         if (-not (Test-HydrationOperationSettings @testOperationSettingsParams)) {
             return
@@ -748,6 +746,8 @@ function Invoke-IntuneHydration {
         $elapsedTime = $summaryOutput.ElapsedTime
         $elapsedTimeDisplay = $summaryOutput.ElapsedTimeDisplay
 
+        $hydrationCompleted = $true
+
         # Return summary object (functions shouldn't call exit)
         return @{
             Success            = $summary.Failed -eq 0
@@ -765,6 +765,11 @@ function Invoke-IntuneHydration {
         }
         Write-HydrationLog @logParams
         throw
+    } finally {
+        if (-not $hydrationCompleted) {
+            $script:ImportPrefix = $previousImportPrefix
+            $script:StrictImportPrefix = $previousStrictImportPrefix
+        }
     }
 
     #endregion

@@ -2,7 +2,7 @@
     # Module manifest for IntuneHydrationKit
 
     # Version number of this module
-    ModuleVersion     = '1.5.2'
+    ModuleVersion     = '1.5.3'
 
     # ID used to uniquely identify this module
     GUID              = 'f755f41b-d5fc-48db-8b11-62b7ed71b1cd'
@@ -85,6 +85,12 @@
 
             # Release notes for this module
             ReleaseNotes = @'
+
+## v1.5.3
+
+- Consolidate Graph error unwrapping, Retry-After parsing, JWT claim decoding, subscribed-SKU service plan lookup, OData annotation cleanup, and baseline context/payload builders into canonical internal helpers.
+- Fix strict-prefix case-sensitivity in importer lookups, HashSet pipeline unrolling in `Get-MobileAppTemplateNameSet`, and Win32 Azure Storage upload retry/encoding parity with the WebApp relay.
+- Eliminate dead private functions/state and critical PSScriptAnalyzer findings; add `Tests/Architecture.Tests.ps1` and `ExportSync` CI gate.
 
 ## v1.5.2
 

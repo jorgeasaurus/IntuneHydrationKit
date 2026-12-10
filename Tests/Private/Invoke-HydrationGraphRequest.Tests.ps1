@@ -1,7 +1,10 @@
 #Requires -Modules Pester
 
 BeforeAll {
+    . $PSScriptRoot/../../Private/Auth/Get-HydrationGraphEnvironmentInfo.ps1
     . $PSScriptRoot/../../Private/Graph/Get-GraphStatusCode.ps1
+    . $PSScriptRoot/../../Private/Graph/Resolve-GraphErrorRecord.ps1
+    . $PSScriptRoot/../../Private/Graph/Get-HydrationBatchRetryAfterSeconds.ps1
     . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphRequest.ps1
 }
 
@@ -16,6 +19,21 @@ Describe 'Invoke-HydrationGraphRequest' {
             Mock Invoke-MgGraphRequest { @{ ok = $true } }
 
             $null = Invoke-HydrationGraphRequest -Method GET -Uri 'https://graph.microsoft.us/beta/deviceAppManagement/mobileApps'
+
+            Should -Invoke Invoke-MgGraphRequest -Exactly 1 -ParameterFilter {
+                $Uri -eq 'beta/deviceAppManagement/mobileApps'
+            }
+        }
+
+        It 'Should fall back to the Global Graph endpoint when GraphEndpoint is unset' {
+            Mock Invoke-MgGraphRequest { @{ ok = $true } }
+            $previousEndpoint = $script:GraphEndpoint
+            try {
+                $script:GraphEndpoint = $null
+                $null = Invoke-HydrationGraphRequest -Method GET -Uri 'https://graph.microsoft.com/beta/deviceAppManagement/mobileApps'
+            } finally {
+                $script:GraphEndpoint = $previousEndpoint
+            }
 
             Should -Invoke Invoke-MgGraphRequest -Exactly 1 -ParameterFilter {
                 $Uri -eq 'beta/deviceAppManagement/mobileApps'

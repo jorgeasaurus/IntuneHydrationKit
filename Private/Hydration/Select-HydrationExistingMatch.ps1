@@ -53,10 +53,11 @@ function Select-HydrationExistingMatch {
         [switch]$RequireTagged
     )
 
-    $acceptLegacy = $script:StrictImportPrefix -ne $true -and -not [string]::IsNullOrWhiteSpace($LegacyName) -and $LegacyName -ne $Name
+    $strictMode = $script:StrictImportPrefix -eq $true
+    $acceptLegacy = -not $strictMode -and -not [string]::IsNullOrWhiteSpace($LegacyName) -and $LegacyName -ne $Name
     $nameMatches = @($Candidates | Where-Object {
             $candidateName = $_.$NameProperty
-            if ($CaseSensitive) {
+            if ($CaseSensitive -or $strictMode) {
                 $candidateName -ceq $Name -or ($acceptLegacy -and $candidateName -ceq $LegacyName)
             } else {
                 $candidateName -eq $Name -or ($acceptLegacy -and $candidateName -eq $LegacyName)

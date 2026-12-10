@@ -18,6 +18,7 @@ function Import-IntuneEnrollmentProfile {
     .EXAMPLE
         Import-IntuneEnrollmentProfile -Platform Windows
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Declares SupportsShouldProcess to accept -WhatIf/-Confirm and delegates ShouldProcess checks to sub-importers and Invoke-HydrationDeleteCandidates.')]
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter()]
@@ -176,9 +177,15 @@ function Import-IntuneEnrollmentProfile {
         }
         # Some templates use displayName, others use name (configurationPolicies)
         $templateBaseName = if ($template.displayName) { $template.displayName } else { $template.name }
-        $importPrefix = if ([string]::IsNullOrEmpty($script:ImportPrefix)) { '[IHD] ' } else { [string]$script:ImportPrefix }
+        $importPrefix = Get-HydrationImportPrefix
         $templateBaseName = [string]$templateBaseName
-        $isPrefixedTemplateName = $templateBaseName.StartsWith($importPrefix, [System.StringComparison]::OrdinalIgnoreCase)
+        $prefixComparison = if ($script:StrictImportPrefix -eq $true) {
+            [System.StringComparison]::Ordinal
+        } else {
+            [System.StringComparison]::OrdinalIgnoreCase
+        }
+        $isPrefixedTemplateName = -not [string]::IsNullOrEmpty($importPrefix) -and
+            $templateBaseName.StartsWith($importPrefix, $prefixComparison)
         $profileName = if ($isPrefixedTemplateName) {
             $templateBaseName
         } else {

@@ -133,12 +133,27 @@ function Send-IntuneWinAzureStorageChunkedUpload {
                     continue
                 }
 
+                $isNonRetryableClientError = $null -ne $failure.StatusCode -and
+                    $failure.StatusCode -ge 400 -and
+                    $failure.StatusCode -lt 500 -and
+                    $failure.StatusCode -notin @(408, 429)
+
+                if ($isNonRetryableClientError) {
+                    throw (& $newUploadError "Azure Storage $Operation failed with HTTP $($failure.StatusCode): $safeMessage" $failure.StatusCode)
+                }
+
                 if ($attempt -ge $MaxRetries) {
                     throw (& $newUploadError "Azure Storage $Operation failed after $MaxRetries attempt(s): $safeMessage" $failure.StatusCode)
                 }
 
-                Write-Debug "Azure Storage $Operation retry after failure '$safeMessage' (attempt $attempt of $MaxRetries)."
-                Start-Sleep -Seconds (5 * $attempt)
+                $retryAfterSeconds = if ($failure.StatusCode -in @(429, 503)) {
+                    Get-HydrationBatchRetryAfterSeconds -ErrorRecord $_
+                } else {
+                    $null
+                }
+                $delaySeconds = if ($null -ne $retryAfterSeconds -and $retryAfterSeconds -gt 0) { $retryAfterSeconds } else { 5 * $attempt }
+                Write-Debug "Azure Storage $Operation retry after failure '$safeMessage' (attempt $attempt of $MaxRetries, delay ${delaySeconds}s)."
+                Start-Sleep -Seconds $delaySeconds
                 $attempt++
             }
         }
@@ -157,9 +172,10 @@ function Send-IntuneWinAzureStorageChunkedUpload {
                 $chunkBytes = $reader.ReadBytes($chunkLength)
                 Write-Debug "Uploading Azure Storage chunk $($index + 1)/$chunkCount for '$FilePath' (ChunkId='$chunkId', Bytes=$chunkLength)."
 
+                $encodedChunkId = [uri]::EscapeDataString($chunkId)
                 $outcome = & $invokeAzurePut 'block upload' {
                     param($baseUri)
-                    Invoke-IntuneWinAzureStorageBlockUpload -Uri "$baseUri&comp=block&blockid=$chunkId" -Body $chunkBytes -TimeoutSec $ChunkUploadTimeoutSec
+                    Invoke-IntuneWinAzureStorageBlockUpload -Uri "$baseUri&comp=block&blockid=$encodedChunkId" -Body $chunkBytes -TimeoutSec $ChunkUploadTimeoutSec
                 }
                 $index = if ($outcome -eq 'Restart') { 0 } else { $index + 1 }
             }
@@ -168,7 +184,7 @@ function Send-IntuneWinAzureStorageChunkedUpload {
             $outcome = & $invokeAzurePut 'block-list commit' {
                 param($baseUri)
                 Invoke-RestMethod -Method PUT -Uri "$baseUri&comp=blocklist" -Body $blockListBody -Headers @{
-                    'Content-Type' = 'text/plain; charset=UTF-8'
+                    'Content-Type' = 'application/xml; charset=UTF-8'
                 } -TimeoutSec $CommitTimeoutSec -ErrorAction Stop | Out-Null
             }
             if ($outcome -ne 'Restart') {

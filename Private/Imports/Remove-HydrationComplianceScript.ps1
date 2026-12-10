@@ -13,12 +13,13 @@ function Remove-HydrationComplianceScript {
         Ids of the scripts that the policies to delete use, from Get-HydrationCompliancePolicyScriptId.
         A script the list did not return is read by its id, and deleted under the same name and
         marker rule.
-    .PARAMETER PSCmdlet
+    .PARAMETER CommandRuntime
         The calling cmdlet. Its ShouldProcess decides the delete, so -WhatIf, a declined -Confirm and
         'No to All' given earlier in the same call all leave the scripts in place.
     .PARAMETER WhatIfEnabled
         Reports WouldDelete results when ShouldProcess declines.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Delegates ShouldProcess to the caller CommandRuntime so -WhatIf, -Confirm, and No-to-All match the invoking cmdlet.')]
     [CmdletBinding()]
     [OutputType([pscustomobject[]])]
     param(
@@ -30,7 +31,7 @@ function Remove-HydrationComplianceScript {
         [string[]]$LinkedScriptId = @(),
 
         [Parameter(Mandatory)]
-        [System.Management.Automation.PSCmdlet]$PSCmdlet,
+        [System.Management.Automation.PSCmdlet]$CommandRuntime,
 
         [Parameter()]
         [bool]$WhatIfEnabled = $false
@@ -96,7 +97,7 @@ function Remove-HydrationComplianceScript {
         return @()
     }
 
-    if (-not $PSCmdlet.ShouldProcess("$($scriptsToDelete.Count) compliance script(s)", 'Delete')) {
+    if (-not $CommandRuntime.ShouldProcess("$($scriptsToDelete.Count) compliance script(s)", 'Delete')) {
         if (-not $WhatIfEnabled) {
             return @()
         }

@@ -12,6 +12,7 @@ BeforeAll {
     . (Join-Path $script:ModuleRoot 'Private/Auth/New-HydrationOAuthAuthorizeUri.ps1')
     . (Join-Path $script:ModuleRoot 'Private/Auth/Invoke-HydrationOAuthTokenRequest.ps1')
     . (Join-Path $script:ModuleRoot 'Private/Auth/Get-HydrationOAuthCallbackResult.ps1')
+    . (Join-Path $script:ModuleRoot 'Private/Auth/ConvertFrom-HydrationJwtPayload.ps1')
     . (Join-Path $script:ModuleRoot 'Private/Auth/Get-HydrationTenantIdFromAccessToken.ps1')
     . (Join-Path $script:ModuleRoot 'Private/Auth/Get-HydrationTokenViaBrowser.ps1')
     . (Join-Path $script:ModuleRoot 'Private/Auth/Connect-HydrationGraphViaBrowser.ps1')

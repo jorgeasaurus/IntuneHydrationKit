@@ -17,14 +17,7 @@ function Get-GraphErrorDetail {
     )
 
     # A wrapper can rethrow the Graph error inside its exception; read status and code from that record.
-    $source = $ErrorRecord
-    foreach ($exception in @($ErrorRecord.Exception, $ErrorRecord.Exception.InnerException)) {
-        if ($exception -and $exception.PSObject.Properties['ErrorRecord'] -and $exception.ErrorRecord -is [System.Management.Automation.ErrorRecord] -and
-            -not [object]::ReferenceEquals($exception.ErrorRecord, $ErrorRecord)) {
-            $source = $exception.ErrorRecord
-            break
-        }
-    }
+    $source = Resolve-GraphErrorRecord -ErrorRecord $ErrorRecord
 
     $rawMessage = if ($source.ErrorDetails -and $source.ErrorDetails.Message) {
         $source.ErrorDetails.Message

@@ -66,19 +66,12 @@ function Test-WindowsDriverUpdateLicense {
     )
 
     try {
-        $subscribedSkus = Invoke-MgGraphRequest -Method GET -Uri "beta/subscribedSkus?`$select=id,skuPartNumber,capabilityStatus,servicePlans" -ErrorAction Stop
+        $enabledPlans = Get-HydrationEnabledServicePlan
 
-        foreach ($sku in $subscribedSkus.value) {
-            # Skip disabled SKUs
-            if ($sku.capabilityStatus -ne 'Enabled') {
-                continue
-            }
-
-            foreach ($plan in $sku.servicePlans) {
-                if ($plan.servicePlanName -in $driverUpdateServicePlans -and $plan.provisioningStatus -eq 'Success') {
-                    Write-Verbose "Found Windows Driver Update compatible license: $($plan.servicePlanName) in SKU $($sku.skuPartNumber)"
-                    return $true
-                }
+        foreach ($plan in $enabledPlans) {
+            if ($plan.ServicePlanName -in $driverUpdateServicePlans) {
+                Write-Verbose "Found Windows Driver Update compatible license: $($plan.ServicePlanName) in SKU $($plan.SkuPartNumber)"
+                return $true
             }
         }
 

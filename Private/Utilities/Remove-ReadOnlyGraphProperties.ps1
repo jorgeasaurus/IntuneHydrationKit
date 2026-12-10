@@ -7,18 +7,31 @@ function Remove-ReadOnlyGraphProperties {
         included when creating or updating resources via Microsoft Graph API.
         Accepts additional properties to remove for resource-specific cleanup.
     .PARAMETER InputObject
-        The PSObject to remove properties from (modified in place)
+        The PSObject to remove properties from (modified in place). Null input is ignored.
     .PARAMETER AdditionalProperties
         Additional property names to remove beyond the core read-only set
+    .PARAMETER ODataAnnotationsOnly
+        When set, removes only OData annotation properties (*@odata.*) other than '@odata.type',
+        leaving read-only Graph properties such as 'id' untouched.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
+        [AllowNull()]
         [PSObject]$InputObject,
 
         [Parameter()]
-        [string[]]$AdditionalProperties = @()
+        [string[]]$AdditionalProperties = @(),
+
+        [Parameter()]
+        [switch]$ODataAnnotationsOnly
     )
+
+    if ($null -eq $InputObject) {
+        return
+    }
+
+    $stripODataOnly = $ODataAnnotationsOnly.IsPresent
 
     # Core read-only properties common to most Graph resources
     $coreReadOnlyProperties = @(
@@ -38,6 +51,10 @@ function Remove-ReadOnlyGraphProperties {
             [Parameter(Mandatory)]
             [string]$Name
         )
+
+        if ($stripODataOnly) {
+            return $Name -like '*@odata.*' -and $Name -ne '@odata.type'
+        }
 
         if ($Name -in $allPropertiesToRemove) {
             return $true

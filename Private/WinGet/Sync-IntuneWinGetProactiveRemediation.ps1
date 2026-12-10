@@ -94,10 +94,10 @@ function Sync-IntuneWinGetProactiveRemediation {
     }
 
     foreach ($definition in $definitions) {
-        if ($definition.PackageIdentifiers.Count -eq 0 -and -not $RemoveExisting) {
-            $existingRemediations = Get-ExistingRemediation -DisplayName $definition.DisplayName
-            $ownedExisting = @($existingRemediations | Where-Object { Test-OwnedWinGetRemediation -ExistingRemediation $_ -Scope $definition.Scope })
+        $existingRemediations = Get-ExistingRemediation -DisplayName $definition.DisplayName
+        $ownedExisting = @($existingRemediations | Where-Object { Test-OwnedWinGetRemediation -ExistingRemediation $_ -Scope $definition.Scope })
 
+        if ($definition.PackageIdentifiers.Count -eq 0 -and -not $RemoveExisting) {
             if (Remove-OwnedWinGetRemediation -Definition $definition -OwnedExisting $ownedExisting) {
                 continue
             }
@@ -106,9 +106,6 @@ function Sync-IntuneWinGetProactiveRemediation {
             $results.Add((New-HydrationResult -Name $definition.DisplayName -Type 'WinGetRemediation' -Action 'Skipped' -Status 'No packages'))
             continue
         }
-
-        $existingRemediations = Get-ExistingRemediation -DisplayName $definition.DisplayName
-        $ownedExisting = @($existingRemediations | Where-Object { Test-OwnedWinGetRemediation -ExistingRemediation $_ -Scope $definition.Scope })
 
         if ($RemoveExisting) {
             $null = Remove-OwnedWinGetRemediation -Definition $definition -OwnedExisting $ownedExisting

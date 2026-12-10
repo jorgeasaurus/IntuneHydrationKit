@@ -818,7 +818,7 @@ Describe 'The custom compliance script against a hostile tenant' {
                 param([string]$Path)
 
                 InModuleScope IntuneHydrationKit -Parameters @{ Caller = $PSCmdlet; Path = $Path } {
-                    Remove-HydrationComplianceScript -TemplateFiles @(Get-ChildItem -Path $Path -Filter '*.json' -File) -PSCmdlet $Caller -WhatIfEnabled $false
+                    Remove-HydrationComplianceScript -TemplateFiles @(Get-ChildItem -Path $Path -Filter '*.json' -File) -CommandRuntime $Caller -WhatIfEnabled $false
                 }
             }
             $start = $script:LeftoverTenant.Requests.Count

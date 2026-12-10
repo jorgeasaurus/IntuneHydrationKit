@@ -8,13 +8,14 @@ function Test-HydrationOperationSettings {
         [bool]$DeleteEnabled,
 
         [Parameter(Mandatory)]
-        [bool]$ForceDelete,
+        [Alias('ForceDelete')]
+        [bool]$Force,
 
         [Parameter(Mandatory)]
         [bool]$WhatIfEnabled,
 
         [Parameter(Mandatory)]
-        [System.Management.Automation.PSCmdlet]$PSCmdlet
+        [System.Management.Automation.PSCmdlet]$CommandRuntime
     )
 
     if ($CreateEnabled -and $DeleteEnabled) {
@@ -24,7 +25,7 @@ function Test-HydrationOperationSettings {
             [System.Management.Automation.ErrorCategory]::InvalidArgument,
             $null
         )
-        $PSCmdlet.ThrowTerminatingError($errorRecord)
+        $CommandRuntime.ThrowTerminatingError($errorRecord)
     }
 
     if (-not $CreateEnabled -and -not $DeleteEnabled) {
@@ -34,11 +35,11 @@ function Test-HydrationOperationSettings {
             [System.Management.Automation.ErrorCategory]::InvalidArgument,
             $null
         )
-        $PSCmdlet.ThrowTerminatingError($errorRecord)
+        $CommandRuntime.ThrowTerminatingError($errorRecord)
     }
 
-    if ($DeleteEnabled -and -not $ForceDelete -and -not $WhatIfEnabled) {
-        if (-not $PSCmdlet.ShouldContinue("Proceed with delete operations?", "Delete mode will remove Intune configurations created by the hydration kit.")) {
+    if ($DeleteEnabled -and -not $Force -and -not $WhatIfEnabled) {
+        if (-not $CommandRuntime.ShouldContinue("Proceed with delete operations?", "Delete mode will remove Intune configurations created by the hydration kit.")) {
             Write-Warning "Delete operation cancelled by user confirmation."
             return $false
         }

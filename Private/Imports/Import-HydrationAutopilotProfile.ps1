@@ -117,10 +117,7 @@ function Import-HydrationAutopilotProfile {
             $newProfile = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/windowsAutopilotDeploymentProfiles" -Body $profileJson -ContentType 'application/json' -ErrorAction Stop
         } catch {
             $firstError = $_
-            $retryStatusCode = $null
-            if ($_.Exception.Response.StatusCode) {
-                $retryStatusCode = [int]$_.Exception.Response.StatusCode
-            }
+            $retryStatusCode = Get-GraphStatusCode -ErrorRecord (Resolve-GraphErrorRecord -ErrorRecord $_)
             $strategyErrMsg = Get-GraphErrorMessage -ErrorRecord $_
             Write-Verbose "Autopilot profile '$ProfileName' failed: $strategyErrMsg"
 
