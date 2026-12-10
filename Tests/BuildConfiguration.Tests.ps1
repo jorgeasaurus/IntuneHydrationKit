@@ -11,6 +11,13 @@ Describe 'Build configuration' {
         $buildScript | Should -Match "'settings\.schema\.json'"
     }
 
+    It 'Should package only the runtime logo from media/ so PSGallery uploads stay under the size limit' {
+        $buildScript = Get-Content -Path (Join-Path $script:RepoRoot 'IntuneHydrationKit.build.ps1') -Raw
+
+        $buildScript | Should -Match "'media/IHTLogoClearLight\.png'"
+        $buildScript | Should -Not -Match "(?m)^\s*'media'\s*$"
+    }
+
     It 'Should run the default build task when Task is omitted' {
         $bootstrapScript = Get-Content -Path (Join-Path $script:RepoRoot 'build.ps1') -Raw
 
