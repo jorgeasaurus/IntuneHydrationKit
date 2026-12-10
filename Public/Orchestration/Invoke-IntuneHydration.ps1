@@ -122,6 +122,7 @@ function Invoke-IntuneHydration {
 
         Run a settings file with its own name prefix, leaving objects without that prefix alone.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Declares SupportsShouldProcess to accept -WhatIf/-Confirm and delegates ShouldProcess checks to child Import-* cmdlets.')]
     [CmdletBinding(SupportsShouldProcess, DefaultParameterSetName = 'InteractiveTui')]
     param(
         # Settings file parameter - exclusive mode

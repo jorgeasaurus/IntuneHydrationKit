@@ -139,4 +139,25 @@ Describe 'Get-HydrationDeleteCandidates' {
         $result[0].Id | Should -Be 'policy-1'
         Should -Invoke Invoke-MgGraphRequest -Times 0
     }
+
+    It 'Should accept InputObject candidates when CandidateFilter is omitted or null' {
+        Mock Invoke-MgGraphRequest {}
+
+        $result = @(Get-HydrationDeleteCandidates `
+                -InputObject @(
+                    @{
+                        id          = 'nested-1'
+                        displayName = '[IHD] Test Policy'
+                        description = 'Imported by Intune Hydration Kit'
+                        DeleteUrl   = '/deviceManagement/nested/nested-1'
+                    }
+                ) `
+                -KnownTemplateNames (Get-TestTemplateNameSet -Name 'Test Policy') `
+                -CandidateFilter $null)
+
+        $result | Should -HaveCount 1
+        $result[0].Id | Should -Be 'nested-1'
+        $result[0].Url | Should -Be '/deviceManagement/nested/nested-1'
+        Should -Invoke Invoke-MgGraphRequest -Times 0
+    }
 }

@@ -39,7 +39,11 @@ function ConvertTo-HydrationBaselinePayload {
         ),
 
         [Parameter()]
-        [scriptblock]$TransformSetting
+        [AllowNull()]
+        [scriptblock]$TransformSetting,
+
+        [Parameter()]
+        [switch]$PreserveRawStructure
     )
 
     $importBody = Copy-DeepObject -InputObject $PolicyContent
@@ -54,6 +58,10 @@ function ConvertTo-HydrationBaselinePayload {
     # Apply import prefix to body properties
     if ($importBody.displayName) { $importBody.displayName = $DisplayName }
     if ($importBody.name) { $importBody.name = $DisplayName }
+
+    if ($PreserveRawStructure) {
+        return $importBody
+    }
 
     if ($Endpoint -eq 'deviceManagement/groupPolicyConfigurations' -and $importBody.PSObject.Properties['definitionValues']) {
         $importBody.definitionValues = @($importBody.definitionValues)

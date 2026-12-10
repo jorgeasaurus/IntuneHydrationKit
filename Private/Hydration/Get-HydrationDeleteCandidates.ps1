@@ -36,6 +36,7 @@ function Get-HydrationDeleteCandidates {
         [System.Collections.Generic.HashSet[string]]$KnownTemplateNames,
 
         [Parameter()]
+        [AllowNull()]
         [scriptblock]$CandidateFilter
     )
 
@@ -55,6 +56,7 @@ function Get-HydrationDeleteCandidates {
             [System.Collections.Generic.HashSet[string]]$TemplateNames,
 
             [Parameter()]
+            [AllowNull()]
             [scriptblock]$Filter
         )
 

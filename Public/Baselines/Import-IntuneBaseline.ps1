@@ -450,6 +450,7 @@ function Import-IntuneBaseline {
                     -PolicyContent $policyContent `
                     -DisplayName $displayName `
                     -Endpoint $endpoint `
+                    -PreserveRawStructure `
                     -AdditionalReadOnlyProperties @(
                         'supportsScopeTags', 'deviceManagementApplicabilityRuleOsEdition',
                         'deviceManagementApplicabilityRuleOsVersion',
