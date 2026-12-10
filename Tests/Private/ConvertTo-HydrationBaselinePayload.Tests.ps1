@@ -111,4 +111,30 @@ Describe 'ConvertTo-HydrationBaselinePayload' {
         $result.scheduledActionsForRule[0].extraRuleField | Should -Be 'keep-rule-field'
         $result.scheduledActionsForRule[0].scheduledActionConfigurations[0].extraConfigField | Should -Be 'keep-config-field'
     }
+
+    It 'Should strip root-level @odata.bind properties while preserving root @odata.type and nested definitionValues @odata.bind' {
+        $policy = [PSCustomObject]@{
+            id                          = 'source-id'
+            '@odata.type'               = '#microsoft.graph.groupPolicyConfiguration'
+            'parentPolicy@odata.bind'   = "https://graph.microsoft.com/beta/deviceManagement/groupPolicyConfigurations('source-parent')"
+            displayName                 = 'CIS Group Policy'
+            description                 = 'Original description'
+            definitionValues            = @(
+                [PSCustomObject]@{
+                    enabled                 = $true
+                    'definition@odata.bind' = "https://graph.microsoft.com/beta/deviceManagement/groupPolicyDefinitions('def-1')"
+                }
+            )
+        }
+
+        $result = ConvertTo-HydrationBaselinePayload `
+            -PolicyContent $policy `
+            -DisplayName '[IHD] CIS Group Policy' `
+            -Endpoint 'deviceManagement/groupPolicyConfigurations'
+
+        $result.'@odata.type' | Should -Be '#microsoft.graph.groupPolicyConfiguration'
+        $result.PSObject.Properties['parentPolicy@odata.bind'] | Should -BeNullOrEmpty
+        $result.definitionValues | Should -HaveCount 1
+        $result.definitionValues[0].'definition@odata.bind' | Should -Be "https://graph.microsoft.com/beta/deviceManagement/groupPolicyDefinitions('def-1')"
+    }
 }

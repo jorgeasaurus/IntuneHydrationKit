@@ -358,6 +358,43 @@ Describe 'Import-IntuneEnrollmentProfile' {
             }
         }
 
+        It 'Should match template prefix case-sensitively in strict prefix mode' {
+            Mock Get-Content {
+                '{"@odata.type":"#microsoft.graph.windows10EnrollmentCompletionPageConfiguration","displayName":"[smokeps] Default ESP Profile","description":"Enrollment status page configuration"}'
+            } -ModuleName IntuneHydrationKit
+
+            Mock Invoke-MgGraphRequest {
+                param($Method)
+                if ($Method -eq 'GET') {
+                    return @{ value = @() }
+                }
+                if ($Method -eq 'POST') {
+                    return @{ id = 'new-esp-strict-id'; displayName = '[SMOKEPS] [smokeps] Default ESP Profile' }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            InModuleScope IntuneHydrationKit {
+                $script:ImportPrefix = '[SMOKEPS] '
+                $script:StrictImportPrefix = $true
+            }
+            try {
+                $result = Import-IntuneEnrollmentProfile -Platform Windows
+            } finally {
+                InModuleScope IntuneHydrationKit {
+                    $script:ImportPrefix = '[IHD] '
+                    $script:StrictImportPrefix = $false
+                }
+            }
+
+            $result | Should -Not -BeNullOrEmpty
+            $result[0].Name | Should -Be '[SMOKEPS] [smokeps] Default ESP Profile'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 1 -ParameterFilter {
+                $Method -eq 'POST' -and
+                $Uri -like '*deviceEnrollmentConfigurations*' -and
+                $Body.displayName -ceq '[SMOKEPS] [smokeps] Default ESP Profile'
+            }
+        }
+
         It 'Should match legacy unprefixed ESP profiles when template names are prefixed' {
             Mock Get-Content {
                 '{"@odata.type":"#microsoft.graph.windows10EnrollmentCompletionPageConfiguration","displayName":"[IHD] Default ESP Profile","description":"Enrollment status page configuration"}'

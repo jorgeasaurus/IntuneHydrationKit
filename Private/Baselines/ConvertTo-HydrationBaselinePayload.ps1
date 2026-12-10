@@ -63,6 +63,16 @@ function ConvertTo-HydrationBaselinePayload {
         return $importBody
     }
 
+    # Remove root-level @odata metadata/bind and action properties except @odata.type
+    # (nested @odata.bind properties such as definitionValues are preserved)
+    $rootMetadataProps = @($importBody.PSObject.Properties | Where-Object {
+            ($_.Name -match '@odata\.' -and $_.Name -ne '@odata.type') -or
+            ($_.Name -match '^#microsoft\.graph\.')
+        })
+    foreach ($prop in $rootMetadataProps) {
+        $importBody.PSObject.Properties.Remove($prop.Name)
+    }
+
     if ($Endpoint -eq 'deviceManagement/groupPolicyConfigurations' -and $importBody.PSObject.Properties['definitionValues']) {
         $importBody.definitionValues = @($importBody.definitionValues)
         foreach ($definitionValue in $importBody.definitionValues) {
