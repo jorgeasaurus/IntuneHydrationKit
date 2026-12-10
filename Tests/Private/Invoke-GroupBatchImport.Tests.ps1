@@ -4,6 +4,7 @@ BeforeAll {
     # Import the function under test and its dependencies
     $functionPath = Join-Path $PSScriptRoot '..\..\Private\Groups\Invoke-GroupBatchImport.ps1'
     $newHydrationResultPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\New-HydrationResult.ps1'
+    $newHydrationNameTablePath = Join-Path $PSScriptRoot '..\..\Private\Hydration\New-HydrationNameTable.ps1'
     $newHydrationDescriptionPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\New-HydrationDescription.ps1'
     $convertToHydrationGroupBodyPath = Join-Path $PSScriptRoot '..\..\Private\Groups\ConvertTo-HydrationGroupBody.ps1'
     $getHydrationGroupBatchResponsesPath = Join-Path $PSScriptRoot '..\..\Private\Groups\Get-HydrationGroupBatchResponses.ps1'
@@ -17,6 +18,7 @@ BeforeAll {
     $getHydrationMarkerSetPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\Get-HydrationMarkerSet.ps1'
     $getGraphErrorMessagePath = Join-Path $PSScriptRoot '..\..\Private\Graph\Get-GraphErrorMessage.ps1'
     $getGraphStatusCodePath = Join-Path $PSScriptRoot '..\..\Private\Graph\Get-GraphStatusCode.ps1'
+    $resolveGraphErrorRecordPath = Join-Path $PSScriptRoot '..\..\Private\Graph\Resolve-GraphErrorRecord.ps1'
     $getHydrationBatchRetryAfterSecondsPath = Join-Path $PSScriptRoot '..\..\Private\Graph\Get-HydrationBatchRetryAfterSeconds.ps1'
     $invokeGraphBatchOperationPath = Join-Path $PSScriptRoot '..\..\Private\Graph\Invoke-GraphBatchOperation.ps1'
     $resolveHydrationBatchResponsePath = Join-Path $PSScriptRoot '..\..\Private\Graph\Resolve-HydrationBatchResponse.ps1'
@@ -31,6 +33,7 @@ BeforeAll {
     $writeHydrationLogPath = Join-Path $PSScriptRoot '..\..\Public\Logging\Write-HydrationLog.ps1'
     . $functionPath
     . $newHydrationResultPath
+    . $newHydrationNameTablePath
     . $convertToHydrationGroupBodyPath
     . $getHydrationGroupBatchResponsesPath
     . $getHydrationGroupLookupUriPath
@@ -43,6 +46,7 @@ BeforeAll {
     . $getHydrationMarkerSetPath
     . $newHydrationDescriptionPath
     . $getGraphStatusCodePath
+    . $resolveGraphErrorRecordPath
     . $getGraphErrorMessagePath
     . $getHydrationBatchRetryAfterSecondsPath
     . $invokeGraphBatchOperationPath

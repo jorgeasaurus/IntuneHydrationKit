@@ -49,35 +49,33 @@ function Import-IntuneConditionalAccessPolicy {
         return @()
     }
 
-    # Check for Premium P2 license once at the start
-    $premiumP2ServicePlans = Get-PremiumP2ServicePlans
-
-    $hasPremiumP2 = $false
-    try {
-        $subscribedSkus = Invoke-MgGraphRequest -Method GET -Uri "beta/subscribedSkus?`$select=id,capabilityStatus,servicePlans" -ErrorAction Stop
-        foreach ($sku in $subscribedSkus.value) {
-            if ($sku.capabilityStatus -ne 'Enabled') { continue }
-            foreach ($plan in $sku.servicePlans) {
-                if ($plan.servicePlanName -in $premiumP2ServicePlans -and $plan.provisioningStatus -eq 'Success') {
+    # Check for Premium P2 license only when creating policies (not needed for delete)
+    $hasPremiumP2 = $true
+    if (-not $RemoveExisting) {
+        $premiumP2ServicePlans = Get-PremiumP2ServicePlans
+        $hasPremiumP2 = $false
+        try {
+            $enabledPlans = Get-HydrationEnabledServicePlan
+            foreach ($plan in $enabledPlans) {
+                if ($plan.ServicePlanName -in $premiumP2ServicePlans) {
                     $hasPremiumP2 = $true
                     break
                 }
             }
-            if ($hasPremiumP2) { break }
+        } catch {
+            Write-Verbose "Failed to check Premium P2 license: $_"
+            $hasPremiumP2 = $true  # Allow attempt if check fails
         }
-    } catch {
-        Write-Verbose "Failed to check Premium P2 license: $_"
-        $hasPremiumP2 = $true  # Allow attempt if check fails
-    }
 
-    if (-not $hasPremiumP2) {
-        Write-Warning "No Azure AD Premium P2 license detected. Risk-based Conditional Access policies will be skipped."
+        if (-not $hasPremiumP2) {
+            Write-Warning "No Azure AD Premium P2 license detected. Risk-based Conditional Access policies will be skipped."
+        }
     }
 
     $results = @()
 
     function Get-ExistingConditionalAccessPolicies {
-        $policies = @{}
+        $policies = New-HydrationNameTable
 
         try {
             Get-GraphPagedResults -Uri "beta/identity/conditionalAccess/policies?`$select=id,displayName,state" -ProcessItems {
@@ -260,10 +258,10 @@ function Import-IntuneConditionalAccessPolicy {
             # Remove OData annotation properties (including prefixed ones like
             # 'authenticationStrength@odata.context') that Graph rejects on create.
             # Keeps '@odata.type' which is required for polymorphic types.
-            $null = Remove-ODataAnnotationProperty -InputObject $policyBody.conditions
-            $null = Remove-ODataAnnotationProperty -InputObject $policyBody.grantControls
+            Remove-ReadOnlyGraphProperties -InputObject $policyBody.conditions -ODataAnnotationsOnly
+            Remove-ReadOnlyGraphProperties -InputObject $policyBody.grantControls -ODataAnnotationsOnly
             if ($policyBody.ContainsKey('sessionControls')) {
-                $null = Remove-ODataAnnotationProperty -InputObject $policyBody.sessionControls
+                Remove-ReadOnlyGraphProperties -InputObject $policyBody.sessionControls -ODataAnnotationsOnly
             }
             $jsonBody = $policyBody | ConvertTo-Json -Depth 20 -Compress
 

@@ -1,4 +1,4 @@
-function Test-IntunePrerequisites {
+﻿function Test-IntunePrerequisites {
     <#
     .SYNOPSIS
         Validates Intune tenant prerequisites
@@ -60,8 +60,8 @@ function Test-IntunePrerequisites {
 
         Write-Information (Format-HydrationDisplayMessage -Message "Connected to: $($orgDetails.displayName)" -Style 'Info' -Emoji '🏢') -InformationAction Continue
 
-        # Check for Intune service plan
-        $subscribedSkus = Invoke-MgGraphRequest -Method GET -Uri "beta/subscribedSkus?`$select=id,skuPartNumber,capabilityStatus,servicePlans" -ErrorAction Stop
+        # Check for Intune and Premium P2 service plans
+        $enabledPlans = Get-HydrationEnabledServicePlan
         $intuneServicePlans = @(
             'INTUNE_A',           # Intune Plan 1
             'INTUNE_EDU',         # Intune for Education
@@ -76,21 +76,14 @@ function Test-IntunePrerequisites {
         $hasIntune = $false
         $hasPremiumP2 = $false
 
-        foreach ($sku in $subscribedSkus.value) {
-            # Skip disabled SKUs
-            if ($sku.capabilityStatus -ne 'Enabled') {
-                continue
+        foreach ($plan in $enabledPlans) {
+            if ($plan.ServicePlanName -in $intuneServicePlans) {
+                $hasIntune = $true
+                Write-Verbose "Found Intune license: $($plan.ServicePlanName)"
             }
-
-            foreach ($plan in $sku.servicePlans) {
-                if ($plan.servicePlanName -in $intuneServicePlans -and $plan.provisioningStatus -eq 'Success') {
-                    $hasIntune = $true
-                    Write-Verbose "Found Intune license: $($plan.servicePlanName)"
-                }
-                if ($plan.servicePlanName -in $premiumP2ServicePlans -and $plan.provisioningStatus -eq 'Success') {
-                    $hasPremiumP2 = $true
-                    Write-Verbose "Found Premium P2 compatible license: $($plan.servicePlanName) in SKU $($sku.skuPartNumber)"
-                }
+            if ($plan.ServicePlanName -in $premiumP2ServicePlans) {
+                $hasPremiumP2 = $true
+                Write-Verbose "Found Premium P2 compatible license: $($plan.ServicePlanName) in SKU $($plan.SkuPartNumber)"
             }
         }
 

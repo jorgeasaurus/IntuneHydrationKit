@@ -13,21 +13,19 @@ $script:TemplatesPath = Join-Path -Path $script:ModuleRoot -ChildPath 'Templates
 $script:HydrationState = @{
     Connected          = $false
     TenantId           = $null
+    Environment        = $null
     AccessToken        = $false
     AccessTokenAppOnly = $false
     AccessTokenScopes  = @()
 }
 
-# Module-level state for logging
-$script:LogPath = $null
+# Module-level state for logging and generated artifacts
 $script:VerboseLogging = $false
 $script:CurrentLogFile = $null
-$script:HydrationSessionId = $null
 $script:GeneratedScriptsPath = $null
 $script:GeneratedScriptsNoticeWritten = $false
 
-# Module-level state for Graph environment
-$script:GraphEnvironment = $null
+# Module-level state for Graph endpoint
 $script:GraphEndpoint = $null
 
 # Graph API batch operation settings

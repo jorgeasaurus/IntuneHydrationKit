@@ -1,4 +1,4 @@
-function Write-HydrationExecutionSummary {
+﻿function Write-HydrationExecutionSummary {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
@@ -90,27 +90,19 @@ function Write-HydrationExecutionSummary {
 
     $resultsByType = $Results | Group-Object -Property Type
     foreach ($typeGroup in $resultsByType) {
-        $typeResults = $typeGroup.Group
-        $created = ($typeResults | Where-Object { $_.Action -eq 'Created' }).Count
-        $updated = ($typeResults | Where-Object { $_.Action -eq 'Updated' }).Count
-        $deleted = ($typeResults | Where-Object { $_.Action -eq 'Deleted' }).Count
-        $skipped = ($typeResults | Where-Object { $_.Action -eq 'Skipped' }).Count
-        $wouldCreate = ($typeResults | Where-Object { $_.Action -eq 'WouldCreate' }).Count
-        $wouldUpdate = ($typeResults | Where-Object { $_.Action -eq 'WouldUpdate' }).Count
-        $wouldDelete = ($typeResults | Where-Object { $_.Action -eq 'WouldDelete' }).Count
-        $failed = ($typeResults | Where-Object { $_.Action -eq 'Failed' }).Count
+        $typeSummary = Get-ResultSummary -Results $typeGroup.Group
 
         $reportContent += @"
 
 ### $($typeGroup.Name)
-- Created: $created
-- Updated: $updated
-- Deleted: $deleted
-- Skipped: $skipped
-- Would Create: $wouldCreate
-- Would Update: $wouldUpdate
-- Would Delete: $wouldDelete
-- Failed: $failed
+- Created: $($typeSummary.Created)
+- Updated: $($typeSummary.Updated)
+- Deleted: $($typeSummary.Deleted)
+- Skipped: $($typeSummary.Skipped)
+- Would Create: $($typeSummary.WouldCreate)
+- Would Update: $($typeSummary.WouldUpdate)
+- Would Delete: $($typeSummary.WouldDelete)
+- Failed: $($typeSummary.Failed)
 
 "@
     }
@@ -153,17 +145,23 @@ function Write-HydrationExecutionSummary {
 
 "@
 
-    $outFileParams = @{
-        FilePath = $reportPath
-        Encoding = 'UTF8'
-        WhatIf   = $false
+    $requestedFormats = @($Settings.reporting.formats | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    $writeMarkdown = $requestedFormats.Count -eq 0 -or ('markdown' -in $requestedFormats)
+    if ($writeMarkdown) {
+        $outFileParams = @{
+            FilePath = $reportPath
+            Encoding = 'UTF8'
+            WhatIf   = $false
+        }
+        $reportContent | Out-File @outFileParams
+        $logParams = @{
+            Message = "Summary report written to: $reportPath"
+            Level   = 'Info'
+        }
+        Write-HydrationLog @logParams
+    } else {
+        $reportPath = $null
     }
-    $reportContent | Out-File @outFileParams
-    $logParams = @{
-        Message = "Summary report written to: $reportPath"
-        Level   = 'Info'
-    }
-    Write-HydrationLog @logParams
 
     if ('json' -in $Settings.reporting.formats) {
         $joinPathParams = @{
@@ -217,8 +215,11 @@ function Write-HydrationExecutionSummary {
         (Format-HydrationDisplayMessage -Message 'Hydration Summary' -Style 'Section' -Emoji '📊')
         (Format-HydrationDisplayMessage -Message $summaryStatusLine -Style $(if ($WhatIfEnabled) { 'Info' } else { 'Success' }) -Emoji $(if ($WhatIfEnabled) { '🧪' } else { '✅' }))
         (Format-HydrationDisplayMessage -Message "Elapsed: $elapsedTimeDisplay" -Style 'Info' -Emoji '⏱️')
-        (Format-HydrationDisplayMessage -Message "Reports: $reportPath" -Style 'Info' -Emoji '📝')
     )
+
+    if ($reportPath) {
+        $summaryLines += Format-HydrationDisplayMessage -Message "Reports: $reportPath" -Style 'Info' -Emoji '📝'
+    }
 
     if ($jsonReportPath) {
         $summaryLines += Format-HydrationDisplayMessage -Message "JSON:    $jsonReportPath" -Style 'Info' -Emoji '🧾'

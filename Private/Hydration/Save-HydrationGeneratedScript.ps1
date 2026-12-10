@@ -22,12 +22,7 @@ function Save-HydrationGeneratedScript {
     }
 
     if (-not $script:GeneratedScriptsPath) {
-        $sessionId = if ([string]::IsNullOrWhiteSpace($script:HydrationSessionId)) {
-            Get-Date -Format 'yyyyMMdd-HHmmss'
-        } else {
-            $script:HydrationSessionId
-        }
-
+        $sessionId = Get-Date -Format 'yyyyMMdd-HHmmss'
         $tempBase = [System.IO.Path]::GetTempPath()
         $script:GeneratedScriptsPath = Join-Path -Path $tempBase -ChildPath "IntuneHydrationKit/GeneratedScripts/$sessionId"
     }
@@ -48,7 +43,8 @@ function Save-HydrationGeneratedScript {
         $generatedScriptsRoot + [System.IO.Path]::DirectorySeparatorChar
     }
 
-    if (-not $destinationPath.StartsWith($rootWithSeparator, [System.StringComparison]::Ordinal)) {
+    $pathComparison = if ($IsWindows) { [System.StringComparison]::OrdinalIgnoreCase } else { [System.StringComparison]::Ordinal }
+    if (-not $destinationPath.StartsWith($rootWithSeparator, $pathComparison)) {
         throw 'RelativePath must stay within the generated scripts directory.'
     }
 

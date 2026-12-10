@@ -36,8 +36,9 @@ function Initialize-HydrationLogging {
         New-Item -Path $LogPath -ItemType Directory -Force -WhatIf:$false | Out-Null
     }
 
-    $script:LogPath = $LogPath
     $script:VerboseLogging = $EnableVerbose
+    $script:GeneratedScriptsPath = $null
+    $script:GeneratedScriptsNoticeWritten = $false
 
     $timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
     $script:CurrentLogFile = Join-Path -Path $LogPath -ChildPath "hydration-$timestamp.log"

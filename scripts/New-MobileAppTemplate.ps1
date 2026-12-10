@@ -243,8 +243,21 @@ function Get-StoreAppDetails {
                     }
 
                     Write-Verbose "Downloading icon from: $iconUrl"
-                    $webClient = New-Object System.Net.WebClient
-                    $iconBytes = $webClient.DownloadData($iconUrl)
+                    $iconResponse = Invoke-WebRequest -Uri $iconUrl -ErrorAction Stop
+                    $iconBytes = if ($iconResponse.Content -is [byte[]]) {
+                        $iconResponse.Content
+                    } elseif ($iconResponse.RawContentStream) {
+                        $iconResponse.RawContentStream.Position = 0
+                        $memoryStream = [System.IO.MemoryStream]::new()
+                        try {
+                            $iconResponse.RawContentStream.CopyTo($memoryStream)
+                            $memoryStream.ToArray()
+                        } finally {
+                            $memoryStream.Dispose()
+                        }
+                    } else {
+                        [System.Text.Encoding]::UTF8.GetBytes([string]$iconResponse.Content)
+                    }
                     $iconBase64 = [Convert]::ToBase64String($iconBytes)
 
                     # Store images are typically PNG
@@ -266,18 +279,6 @@ function Get-StoreAppDetails {
     }
 }
 
-# Keep old function name as alias for backward compatibility
-function Get-StoreAppIcon {
-    [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)]
-        [string]$PackageIdentifier
-    )
-
-    $details = Get-StoreAppDetails -PackageIdentifier $PackageIdentifier
-    return $details.Icon
-}
-
 #endregion
 
 #region Main Logic
@@ -285,7 +286,7 @@ function Get-StoreAppIcon {
 # Determine output path
 if (-not $OutputPath) {
     $scriptRoot = Split-Path -Parent $PSScriptRoot
-    $OutputPath = Join-Path -Path $scriptRoot -ChildPath "Templates\MobileApps"
+    $OutputPath = Join-Path -Path $scriptRoot -ChildPath 'Templates' -AdditionalChildPath 'MobileApps'
 }
 
 if (-not (Test-Path -Path $OutputPath)) {

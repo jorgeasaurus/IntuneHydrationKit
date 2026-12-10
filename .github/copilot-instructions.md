@@ -181,7 +181,7 @@ Publish to PSGallery + GitHub release on version tag push (`v*.*.*`). Tag versio
 - Deletion is template-scoped via optional `KnownNames` HashSet: only deletes groups with hydration marker AND unprefixed name match
 
 ### Logging (`Write-HydrationLog` / `Initialize-HydrationLogging`)
-- `Initialize-HydrationLogging` sets `$script:LogPath` and `$script:CurrentLogFile`
+- `Initialize-HydrationLogging` sets `$script:CurrentLogFile` and resets per-run generated-script state
 - Log files and reports default to an OS temp path under `IntuneHydrationKit/`; `reporting.outputPath` or `-ReportOutputPath` can override report output
 - Use `Write-HydrationLog` with levels `Info`, `Warning`, `Error`, `Debug` for consistent output formatting
 

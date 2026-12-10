@@ -145,7 +145,7 @@ function Invoke-GroupBatchImport {
 
     Write-Verbose "Checking existence of $($prefixedDefinitions.Count) groups in batches..."
 
-    $existingGroups = @{}  # displayName -> group object
+    $existingGroups = New-HydrationNameTable  # displayName -> group object
     $groupsToCreate = @()
 
     # Build batch requests for existence checks

@@ -188,4 +188,38 @@ Describe 'Remove-ReadOnlyGraphProperties' {
             $child.displayName | Should -Be 'Child'
         }
     }
+
+    Context 'ODataAnnotationsOnly mode' {
+        It 'Should remove plain and prefixed @odata annotations while keeping id and @odata.type' {
+            $json = '{"id":"keep-id","@odata.context":"https://graph.microsoft.com/x","grantControls":{"operator":"OR","authenticationStrength@odata.context":"https://graph.microsoft.com/y"},"conditions":{"users":{"targets":[{"@odata.type":"#microsoft.graph.conditionalAccessAllExternalTenants","membershipKind":"all"}]}}}'
+            $obj = $json | ConvertFrom-Json
+
+            Remove-ReadOnlyGraphProperties -InputObject $obj -ODataAnnotationsOnly
+
+            $obj.id | Should -Be 'keep-id'
+            $obj.PSObject.Properties.Name | Should -Not -Contain '@odata.context'
+            $obj.grantControls.PSObject.Properties.Name | Should -Not -Contain 'authenticationStrength@odata.context'
+            $obj.grantControls.operator | Should -Be 'OR'
+            $obj.conditions.users.targets[0].'@odata.type' | Should -Be '#microsoft.graph.conditionalAccessAllExternalTenants'
+        }
+
+        It 'Should handle null input without error' {
+            { Remove-ReadOnlyGraphProperties -InputObject $null -ODataAnnotationsOnly } | Should -Not -Throw
+        }
+
+        It 'Should strip all annotations except @odata.type from bundled CA templates' {
+            $templateDir = Join-Path $PSScriptRoot '..\..\Templates\ConditionalAccess'
+            $templates = Get-ChildItem -Path $templateDir -Filter '*.json' -File
+
+            $templates | Should -Not -BeNullOrEmpty
+
+            foreach ($template in $templates) {
+                $policy = Get-Content -Path $template.FullName -Raw | ConvertFrom-Json
+                Remove-ReadOnlyGraphProperties -InputObject $policy -ODataAnnotationsOnly
+                $serialized = $policy | ConvertTo-Json -Depth 20 -Compress
+                $withoutType = $serialized -replace '"@odata\.type"', ''
+                $withoutType | Should -Not -Match '@odata\.'
+            }
+        }
+    }
 }

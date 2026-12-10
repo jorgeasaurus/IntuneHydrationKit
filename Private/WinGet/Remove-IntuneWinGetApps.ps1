@@ -10,13 +10,14 @@ function Remove-IntuneWinGetApps {
         PSCustomObject with Items (array of app records) and Lookup (hashtable by name).
     .PARAMETER KnownTemplateNames
         HashSet of displayNames that are in scope for this operation.
-    .PARAMETER PSCmdlet
+    .PARAMETER CommandRuntime
         The calling cmdlet's $PSCmdlet so ShouldProcess decisions match the caller.
-    .PARAMETER WhatIfPreference
+    .PARAMETER WhatIfEnabled
         The caller's $WhatIfPreference value.
     .OUTPUTS
         PSCustomObject[] - Hydration results for each deleted or would-delete app.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Delegates ShouldProcess to the caller CommandRuntime so -WhatIf and -Confirm decisions match the invoking cmdlet.')]
     [CmdletBinding()]
     [OutputType([PSCustomObject[]])]
     param(
@@ -27,10 +28,10 @@ function Remove-IntuneWinGetApps {
         [System.Collections.Generic.HashSet[string]]$KnownTemplateNames,
 
         [Parameter(Mandatory)]
-        [System.Management.Automation.PSCmdlet]$PSCmdlet,
+        [System.Management.Automation.PSCmdlet]$CommandRuntime,
 
         [Parameter()]
-        [bool]$WhatIfPreference = $false
+        [bool]$WhatIfEnabled = $false
     )
 
     $appsToDelete = [System.Collections.Generic.List[hashtable]]::new()
@@ -64,8 +65,8 @@ function Remove-IntuneWinGetApps {
 
     $results = @()
 
-    if (-not $PSCmdlet.ShouldProcess("$($appsToDelete.Count) WinGet Win32 app(s)", 'Delete')) {
-        if ($WhatIfPreference) {
+    if (-not $CommandRuntime.ShouldProcess("$($appsToDelete.Count) WinGet Win32 app(s)", 'Delete')) {
+        if ($WhatIfEnabled) {
             foreach ($app in $appsToDelete) {
                 $results += Add-HydrationDryRunResult -Action 'WouldDelete' -Name $app.Name -Type 'WinGetWin32App'
             }
