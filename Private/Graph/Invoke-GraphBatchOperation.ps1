@@ -95,6 +95,65 @@ function Invoke-GraphBatchOperation {
         return $Status -ge 500 -and $Status -lt 600
     }
 
+    function Test-IsDeleteNotFoundResponse {
+        param(
+            [Parameter(Mandatory)]
+            [object]$Response
+        )
+
+        if ($Response.status -eq 404) {
+            return $true
+        }
+
+        if ($Response.status -eq 400) {
+            $graphError = if ($Response.body) { $Response.body.error } else { $null }
+            $errorCode = if ($graphError) { $graphError.code } else { $null }
+            if ($errorCode -eq 'ResourceNotFound') {
+                return $true
+            }
+        }
+
+        return $false
+    }
+
+    function Add-IndeterminateDeleteItem {
+        param(
+            [Parameter(Mandatory)]
+            [AllowEmptyCollection()]
+            [System.Collections.Generic.List[object]]$TrackedItems,
+
+            [Parameter(Mandatory)]
+            [object]$Item
+        )
+
+        foreach ($trackedItem in $TrackedItems) {
+            if ([object]::ReferenceEquals($trackedItem, $Item)) {
+                return
+            }
+        }
+
+        $TrackedItems.Add($Item)
+    }
+
+    function Test-HasIndeterminateDeleteAttempt {
+        param(
+            [Parameter(Mandatory)]
+            [AllowEmptyCollection()]
+            [System.Collections.Generic.List[object]]$TrackedItems,
+
+            [Parameter(Mandatory)]
+            [object]$Item
+        )
+
+        foreach ($trackedItem in $TrackedItems) {
+            if ([object]::ReferenceEquals($trackedItem, $Item)) {
+                return $true
+            }
+        }
+
+        return $false
+    }
+
     function Get-BatchErrorMessage {
         # Graph can answer with a generic error.message and put the reason, such as
         # '1267: Cannot create or update Conditional Access policies that target agents...', in
@@ -224,6 +283,7 @@ function Invoke-GraphBatchOperation {
         $currentBatch = $Items[$batchStart..$batchEnd]
 
         $pendingItems = @($currentBatch)
+        $indeterminateDeleteItems = [System.Collections.Generic.List[object]]::new()
         $retryCount = 0
 
         while ($pendingItems.Count -gt 0 -and $retryCount -le $effectiveMaxRetries) {
@@ -272,6 +332,12 @@ function Invoke-GraphBatchOperation {
                     Write-Verbose "Batch DELETE response received with $($batchResponse.responses.Count) responses"
                 } catch {
                     if ($retryCount -lt $effectiveMaxRetries) {
+                        $statusCode = Get-GraphStatusCode -ErrorRecord $_
+                        if ($statusCode -ne 429) {
+                            foreach ($item in $pendingItems) {
+                                Add-IndeterminateDeleteItem -TrackedItems $indeterminateDeleteItems -Item $item
+                            }
+                        }
                         Write-Verbose "Batch delete failed, will retry: $_"
                         $itemsToRetry = $pendingItems
                     } else {
@@ -404,10 +470,18 @@ function Invoke-GraphBatchOperation {
                     if ($resp.status -in @(200, 202, 204)) {
                         Write-HydrationLog -Message "  Deleted: $($item.Name)" -Level Info
                         $results += New-HydrationResult @resultParams -Action 'Deleted' -Status 'Success'
-                    } elseif ($resp.status -eq 404) {
-                        Write-HydrationLog -Message "  Skipped: $($item.Name) (already deleted)" -Level Info
-                        $results += New-HydrationResult @resultParams -Action 'Skipped' -Status 'Already deleted'
+                    } elseif (Test-IsDeleteNotFoundResponse -Response $resp) {
+                        if (Test-HasIndeterminateDeleteAttempt -TrackedItems $indeterminateDeleteItems -Item $item) {
+                            Write-HydrationLog -Message "  Deleted: $($item.Name) (confirmed on retry)" -Level Info
+                            $results += New-HydrationResult @resultParams -Action 'Deleted' -Status 'Deleted (confirmed on retry)'
+                        } else {
+                            Write-HydrationLog -Message "  Skipped: $($item.Name) (already deleted)" -Level Info
+                            $results += New-HydrationResult @resultParams -Action 'Skipped' -Status 'Already deleted'
+                        }
                     } elseif ((Test-HydrationBatchStatusRetryable -Status $resp.status -Operation $Operation) -and $retryCount -lt $effectiveMaxRetries) {
+                        if ($resp.status -ge 500 -and $resp.status -lt 600) {
+                            Add-IndeterminateDeleteItem -TrackedItems $indeterminateDeleteItems -Item $item
+                        }
                         Write-Verbose "Retryable error ($($resp.status)) for '$($item.Name)' - will retry"
                         $retryAfterSeconds = Get-HydrationBatchRetryAfterSeconds -Headers $resp.headers -Body $resp.body
                         if ($retryAfterSeconds) { $item.RetryAfter = $retryAfterSeconds }
@@ -448,6 +522,7 @@ function Invoke-GraphBatchOperation {
             foreach ($missingRequest in $responseState.Missing) {
                 $missingItem = $missingRequest.Item
                 if ($Operation -eq 'DELETE' -and $retryCount -lt $effectiveMaxRetries) {
+                    Add-IndeterminateDeleteItem -TrackedItems $indeterminateDeleteItems -Item $missingItem
                     Write-Verbose "Missing response for '$($missingItem.Name)' - will retry"
                     $itemsToRetry += $missingItem
                 } else {
