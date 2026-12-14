@@ -1,4 +1,4 @@
-#Requires -Modules Pester
+﻿#Requires -Modules Pester
 
 BeforeAll {
     . $PSScriptRoot/../../Private/Graph/Invoke-GraphBatchOperation.ps1
@@ -787,6 +787,152 @@ Describe 'Invoke-GraphBatchOperation' {
 
             $result[0].Action | Should -Be 'Failed'
             $result[0].Status | Should -BeLike 'Delete failed: 5001*'
+        }
+    }
+
+    Context 'DELETE 400 ResourceNotFound and retry not-found handling' {
+        It 'Should map initial DELETE 400 ResourceNotFound to Skipped without retrying' {
+            Mock Invoke-MgGraphRequest {
+                return @{
+                    responses = @(
+                        @{ id = '1'; status = 400; body = @{ error = @{ code = 'ResourceNotFound'; message = 'Resource not found' } } }
+                    )
+                }
+            }
+
+            $result = @(Invoke-GraphBatchOperation -Items @(@{ Name = 'CIS Policy'; Id = 'policy-1' }) -Operation 'DELETE' -BaseUrl '/deviceManagement/configurationPolicies' -ResultType 'CISBaselinePolicy' -RetryDelaySeconds 0)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Skipped'
+            $result[0].Status | Should -Be 'Already deleted'
+            $result[0].HttpStatus | Should -Be 400
+            $result[0].ErrorCode | Should -BeExactly 'ResourceNotFound'
+            Should -Invoke Invoke-MgGraphRequest -Times 1 -Exactly -Scope It
+            Should -Invoke Start-Sleep -Times 0 -Scope It
+        }
+
+        It 'Should map DELETE 504 followed by <RetryStatus> <RetryCode> to Deleted' -ForEach @(
+            @{ RetryStatus = 400; RetryCode = 'ResourceNotFound'; RetryMessage = 'Resource not found' }
+            @{ RetryStatus = 404; RetryCode = 'NotFound'; RetryMessage = 'Not found' }
+        ) {
+            $script:attempt = 0
+            Mock Invoke-MgGraphRequest {
+                $script:attempt++
+                if ($script:attempt -eq 1) {
+                    return @{
+                        responses = @(
+                            @{ id = '1'; status = 504; body = @{ error = @{ code = 'UnknownError'; message = 'Gateway timeout' } } }
+                        )
+                    }
+                }
+
+                return @{
+                    responses = @(
+                        @{ id = '1'; status = $RetryStatus; body = @{ error = @{ code = $RetryCode; message = $RetryMessage } } }
+                    )
+                }
+            }
+
+            $result = @(Invoke-GraphBatchOperation -Items @(@{ Name = 'CIS Policy'; Id = 'policy-1' }) -Operation 'DELETE' -BaseUrl '/deviceManagement/configurationPolicies' -ResultType 'CISBaselinePolicy' -MaxRetries 3 -RetryDelaySeconds 0)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Deleted'
+            $result[0].Status | Should -Be 'Deleted (confirmed on retry)'
+            $result[0].HttpStatus | Should -Be $RetryStatus
+            $result[0].ErrorCode | Should -BeExactly $RetryCode
+            $script:attempt | Should -Be 2
+            Should -Invoke Start-Sleep -Times 1 -Exactly -Scope It
+        }
+
+        It 'Should map DELETE missing response followed by 400 ResourceNotFound to Deleted' {
+            $script:attempt = 0
+            Mock Invoke-MgGraphRequest {
+                $script:attempt++
+                if ($script:attempt -eq 1) {
+                    return @{ responses = @() }
+                }
+
+                return @{
+                    responses = @(
+                        @{ id = '1'; status = 400; body = @{ error = @{ code = 'ResourceNotFound'; message = 'Resource not found' } } }
+                    )
+                }
+            }
+
+            $result = @(Invoke-GraphBatchOperation -Items @(@{ Name = 'CIS Policy'; Id = 'policy-1' }) -Operation 'DELETE' -BaseUrl '/deviceManagement/configurationPolicies' -ResultType 'CISBaselinePolicy' -MaxRetries 3 -RetryDelaySeconds 0)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Deleted'
+            $result[0].Status | Should -Be 'Deleted (confirmed on retry)'
+            $script:attempt | Should -Be 2
+        }
+
+        It 'Should map DELETE whole-batch non-429 exception followed by 400 ResourceNotFound to Deleted' {
+            $script:attempt = 0
+            Mock Invoke-MgGraphRequest {
+                $script:attempt++
+                if ($script:attempt -eq 1) {
+                    $exception = [System.Exception]::new('Gateway Timeout')
+                    $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 504
+                    throw $exception
+                }
+
+                return @{
+                    responses = @(
+                        @{ id = '1'; status = 400; body = @{ error = @{ code = 'ResourceNotFound'; message = 'Resource not found' } } }
+                    )
+                }
+            }
+
+            $result = @(Invoke-GraphBatchOperation -Items @(@{ Name = 'CIS Policy'; Id = 'policy-1' }) -Operation 'DELETE' -BaseUrl '/deviceManagement/configurationPolicies' -ResultType 'CISBaselinePolicy' -MaxRetries 3 -RetryDelaySeconds 0)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Deleted'
+            $result[0].Status | Should -Be 'Deleted (confirmed on retry)'
+            $script:attempt | Should -Be 2
+        }
+
+        It 'Should map DELETE 429 followed by 400 ResourceNotFound to Skipped' {
+            $script:attempt = 0
+            Mock Invoke-MgGraphRequest {
+                $script:attempt++
+                if ($script:attempt -eq 1) {
+                    return @{
+                        responses = @(
+                            @{ id = '1'; status = 429; body = @{ error = @{ code = 'TooManyRequests'; message = 'Throttled' } } }
+                        )
+                    }
+                }
+
+                return @{
+                    responses = @(
+                        @{ id = '1'; status = 400; body = @{ error = @{ code = 'ResourceNotFound'; message = 'Resource not found' } } }
+                    )
+                }
+            }
+
+            $result = @(Invoke-GraphBatchOperation -Items @(@{ Name = 'CIS Policy'; Id = 'policy-1' }) -Operation 'DELETE' -BaseUrl '/deviceManagement/configurationPolicies' -ResultType 'CISBaselinePolicy' -MaxRetries 3 -RetryDelaySeconds 0)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Skipped'
+            $result[0].Status | Should -Be 'Already deleted'
+            $script:attempt | Should -Be 2
+        }
+
+        It 'Should keep DELETE 400 with another error code as Failed' {
+            Mock Invoke-MgGraphRequest {
+                return @{
+                    responses = @(
+                        @{ id = '1'; status = 400; body = @{ error = @{ code = 'BadRequest'; message = 'Invalid request' } } }
+                    )
+                }
+            }
+
+            $result = @(Invoke-GraphBatchOperation -Items @(@{ Name = 'CIS Policy'; Id = 'policy-1' }) -Operation 'DELETE' -BaseUrl '/deviceManagement/configurationPolicies' -ResultType 'CISBaselinePolicy' -RetryDelaySeconds 0)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Failed'
+            $result[0].Status | Should -Be 'Delete failed: Invalid request'
         }
     }
 }
