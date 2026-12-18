@@ -71,7 +71,7 @@ function Add-HydrationGroupServicePrincipalOwner {
             if ($ownerStatus -eq 400 -and $rawMessage -match 'already exist') {
                 return $null
             }
-            if ($ownerStatus -ne 404 -and $ownerStatus -ne 429 -and -not ($ownerStatus -ge 500 -and $ownerStatus -lt 600)) {
+            if (-not (Test-GraphResourceNotFound -ErrorRecord $_) -and $ownerStatus -ne 429 -and -not ($ownerStatus -ge 500 -and $ownerStatus -lt 600)) {
                 break
             }
         }

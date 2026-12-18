@@ -27,9 +27,7 @@ function Wait-IntuneWin32AppRemoval {
             Write-Debug "Deleted Win32 app '$AppId' is still readable."
             continue
         } catch {
-            $detail = Get-GraphErrorDetail -ErrorRecord $_
-            $notFound = $detail.HttpStatus -eq 404 -or ($detail.HttpStatus -eq 400 -and "$($detail.ErrorCode) $($_.ErrorDetails.Message)" -like '*ResourceNotFound*')
-            if (-not $notFound) {
+            if (-not (Test-GraphResourceNotFound -ErrorRecord $_)) {
                 throw
             }
         }

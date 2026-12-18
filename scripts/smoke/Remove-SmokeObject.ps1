@@ -11,8 +11,7 @@
     - every id of the -CreatedIdsPath files that is still smoke-named. The id is looked up in all those
       listings, and when none has it, with a GET on the fixed collection named by objectType. The file's url
       is never used.
-      A recorded id that answers 404 is gone. So is one that answers 400 on configurationPolicies or
-      compliancePolicies: Graph answers 400, not 404, for a deleted id there.
+      A recorded id that answers 404 or 400 ResourceNotFound is gone.
 
     A collection that needs a licence and answers 400, 403 or 404 is listed in unreadable. Any other failure
     to list a collection is a failed record: its smoke objects were not found. The other collections are
@@ -129,9 +128,6 @@ foreach ($path in $listing.Keys) {
     }
 }
 
-# Graph answers 400, not 404, to a GET by id of a deleted object in these two collections.
-$badRequestWhenGone = 'deviceManagement/configurationPolicies', 'deviceManagement/compliancePolicies'
-
 foreach ($file in @($CreatedIdsPath | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) })) {
     foreach ($entry in @(Read-SmokeJson -Path $file)) {
         $id = "$($entry['id'])"
@@ -147,9 +143,7 @@ foreach ($file in @($CreatedIdsPath | Where-Object { $_ -and (Test-Path -Literal
                 $listing[$objectType][$id] = "$(Get-SmokeProperty -InputObject $object -Name $collectionByPath[$objectType].Name)"
                 $foundIn = @($objectType)
             } catch {
-                $status = Get-SmokeHttpStatus -ErrorRecord $_
-                $gone = $status -eq 404 -or ($status -eq 400 -and $objectType -in $badRequestWhenGone)
-                if (-not $gone) {
+                if (-not (Test-GraphResourceNotFound -ErrorRecord $_)) {
                     $report.failed.Add((New-SmokeRecord -Collection $objectType -Id $id -Name $entry['rawName'] -Reason $_.Exception.Message))
                 }
             }
@@ -171,7 +165,7 @@ foreach ($collection in $collections) {
         try {
             $current = Invoke-SmokeGraphRequest -Method GET -Uri $uri -AccessToken $AccessToken
         } catch {
-            if ((Get-SmokeHttpStatus -ErrorRecord $_) -ne 404) {
+            if (-not (Test-GraphResourceNotFound -ErrorRecord $_)) {
                 $report.failed.Add((New-SmokeRecord -Collection $collection.Path -Id $candidate.id -Name $candidate.name -Reason $_.Exception.Message))
             }
             continue
@@ -197,7 +191,7 @@ foreach ($collection in $collections) {
             $null = Invoke-SmokeGraphRequest -Method DELETE -Uri $uri -AccessToken $AccessToken
             $report.deleted.Add($record)
         } catch {
-            if ((Get-SmokeHttpStatus -ErrorRecord $_) -ne 404) {
+            if (-not (Test-GraphResourceNotFound -ErrorRecord $_)) {
                 $record['reason'] = $_.Exception.Message
                 $report.failed.Add($record)
             }
