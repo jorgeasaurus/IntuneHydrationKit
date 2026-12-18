@@ -13,6 +13,17 @@ Set-StrictMode -Version Latest
 
 Import-Module (Join-Path -Path $PSScriptRoot -ChildPath 'SmokeCommon.psm1')
 
+$script:GraphHelperDir = Join-Path -Path $PSScriptRoot -ChildPath '../../Private/Graph'
+foreach ($helperName in @(
+        'Get-GraphStatusCode.ps1'
+        'Resolve-GraphErrorRecord.ps1'
+        'Get-GraphErrorMessage.ps1'
+        'Get-GraphErrorDetail.ps1'
+        'Test-GraphResourceNotFound.ps1'
+    )) {
+    . (Join-Path -Path $script:GraphHelperDir -ChildPath $helperName)
+}
+
 # Every collection either tool can write to, in the order the sweeper deletes: dependents first, groups last.
 # Name is the property that holds the object name; Modified the last-change timestamp, if the type has one.
 $script:SmokeCollections = @(
@@ -267,6 +278,7 @@ Export-ModuleMember -Function @(
     'Test-SmokeOwnedName'
     'Get-SmokeHttpStatus'
     'Test-SmokeCollectionUnavailable'
+    'Test-GraphResourceNotFound'
     'Invoke-SmokeGraphRequest'
     'Get-SmokeGraphList'
     'Get-SmokeProperty'

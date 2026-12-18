@@ -21,7 +21,8 @@ function Resolve-GraphErrorRecord {
     }
 
     $fallbackRecord = $null
-    foreach ($exception in @($ErrorRecord.Exception, $ErrorRecord.Exception.InnerException)) {
+    $innerException = if ($ErrorRecord.Exception) { $ErrorRecord.Exception.InnerException } else { $null }
+    foreach ($exception in @($ErrorRecord.Exception, $innerException)) {
         if ($exception -and
             $exception.PSObject.Properties['ErrorRecord'] -and
             $exception.ErrorRecord -is [System.Management.Automation.ErrorRecord] -and

@@ -18,6 +18,7 @@ BeforeAll {
     . $PSScriptRoot/../../Private/Graph/Get-HydrationBatchRetryAfterSeconds.ps1
     . $PSScriptRoot/../../Private/Graph/Invoke-GraphBatchOperation.ps1
     . $PSScriptRoot/../../Private/Graph/Resolve-HydrationBatchResponse.ps1
+    . $PSScriptRoot/../../Private/Graph/Test-GraphResourceNotFound.ps1
     . $PSScriptRoot/../../Private/Graph/Test-HydrationBatchStatusRetryable.ps1
     . $PSScriptRoot/../../Private/Hydration/Test-HydrationKitObject.ps1
     . $PSScriptRoot/../../Private/Hydration/Test-HydrationTemplateNameMatch.ps1

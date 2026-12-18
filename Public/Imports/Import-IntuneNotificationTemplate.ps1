@@ -76,6 +76,11 @@ function Import-IntuneNotificationTemplate {
                     $results += New-HydrationResult -Name $templateName -Type 'NotificationTemplate' -Action 'Deleted' -Status 'Success'
                 } catch {
                     $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+                    if (Test-GraphResourceNotFound -ErrorRecord $_) {
+                        Write-HydrationLog -Message "  Skipped: $templateName (already deleted)" -Level Info
+                        $results += New-HydrationResult -Name $templateName -Type 'NotificationTemplate' -Action 'Skipped' -Status 'Already deleted' -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+                        continue
+                    }
                     $errMessage = $errorDetail.Message
                     Write-HydrationLog -Message "  Failed: $templateName - $errMessage" -Level Warning
                     $results += New-HydrationResult -Name $templateName -Type 'NotificationTemplate' -Action 'Failed' -Status "Delete failed: $errMessage" -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode

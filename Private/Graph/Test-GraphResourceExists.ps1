@@ -4,7 +4,8 @@ function Test-GraphResourceExists {
         Tests whether a Graph resource still exists.
     .DESCRIPTION
         Issues a GET against the resource URI. Returns $true on success and
-        $false on 404 (handles eventual consistency after deletes). Any other
+        $false when Graph reports the resource is missing (HTTP 404 or HTTP 400
+        ResourceNotFound; handles eventual consistency after deletes). Any other
         error is rethrown.
     .PARAMETER Uri
         Graph resource URI to check.
@@ -22,7 +23,7 @@ function Test-GraphResourceExists {
         $null = Invoke-MgGraphRequest -Method GET -Uri $Uri -ErrorAction Stop
         return $true
     } catch {
-        if ((Get-GraphStatusCode -ErrorRecord $_) -eq 404) {
+        if (Test-GraphResourceNotFound -ErrorRecord $_) {
             return $false
         }
         throw

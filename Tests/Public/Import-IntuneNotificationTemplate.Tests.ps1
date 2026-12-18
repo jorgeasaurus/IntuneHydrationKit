@@ -167,7 +167,10 @@ Describe 'Import-IntuneNotificationTemplate' {
             $skipped.Count | Should -Be 1
         }
 
-        It 'Should create template when prefetch returns stale data (targeted GET returns 404)' {
+        It 'Should create template when prefetch returns stale data (targeted GET returns <Label>)' -ForEach @(
+            @{ Label = '404'; Status = [System.Net.HttpStatusCode]::NotFound; Code = 'NotFound' }
+            @{ Label = '400 ResourceNotFound'; Status = [System.Net.HttpStatusCode]::BadRequest; Code = 'ResourceNotFound' }
+        ) {
             Mock Get-GraphPagedResults {
                 param($ProcessItems)
                 if ($ProcessItems) {
@@ -177,15 +180,19 @@ Describe 'Import-IntuneNotificationTemplate' {
                 }
             } -ModuleName IntuneHydrationKit
 
+            $getError = & {
+                $ex = [System.Exception]::new("Response status code does not indicate success: $([int]$Status).")
+                $ex | Add-Member -NotePropertyName 'Response' -NotePropertyValue ([pscustomobject]@{ StatusCode = $Status }) -Force
+                $rec = [System.Management.Automation.ErrorRecord]::new($ex, 'GraphError', 'NotSpecified', $null)
+                $rec.ErrorDetails = [System.Management.Automation.ErrorDetails]::new((@{ error = @{ code = $Code; message = 'Not found' } } | ConvertTo-Json -Compress))
+                return $rec
+            }
+
             Mock Invoke-MgGraphRequest {
                 param($Method, $Uri)
                 # Targeted GET fails → template was deleted (stale listing)
                 if ($Method -eq 'GET' -and $Uri -like '*notificationMessageTemplates/stale-id*') {
-                    throw [System.Net.Http.HttpRequestException]::new(
-                        "Response status code does not indicate success: 404 (Not Found).",
-                        $null,
-                        [System.Net.HttpStatusCode]::NotFound
-                    )
+                    throw $getError
                 }
                 if ($Method -eq 'POST' -and $Uri -like '*notificationMessageTemplates') {
                     return @{ id = 'new-id'; displayName = '[IHD] Compliance Reminder' }
@@ -193,7 +200,7 @@ Describe 'Import-IntuneNotificationTemplate' {
                 if ($Method -eq 'POST' -and $Uri -like '*localizedNotificationMessages*') {
                     return @{ id = 'locale-id' }
                 }
-            } -ModuleName IntuneHydrationKit
+            }.GetNewClosure() -ModuleName IntuneHydrationKit
 
             $result = Import-IntuneNotificationTemplate -TemplatePath (Join-Path 'TestDrive:' 'NotifTemplates')
 
@@ -317,6 +324,68 @@ Describe 'Import-IntuneNotificationTemplate' {
 
             $wouldDelete = @($result | Where-Object { $_.Action -eq 'WouldDelete' })
             $wouldDelete.Count | Should -Be 1
+        }
+
+        It 'Should report Skipped Already deleted when DELETE returns <Label>' -ForEach @(
+            @{ Label = '404 NotFound'; Status = [System.Net.HttpStatusCode]::NotFound; Code = 'NotFound' }
+            @{ Label = '400 ResourceNotFound'; Status = [System.Net.HttpStatusCode]::BadRequest; Code = 'ResourceNotFound' }
+        ) {
+            Mock Get-GraphPagedResults {
+                param($ProcessItems)
+                if ($ProcessItems) {
+                    & $ProcessItems @(@{ id = 'tmpl-1'; displayName = '[IHD] Delete Template' })
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $deleteError = & {
+                $ex = [System.Exception]::new("Response status code does not indicate success: $([int]$Status).")
+                $ex | Add-Member -NotePropertyName 'Response' -NotePropertyValue ([pscustomobject]@{ StatusCode = $Status }) -Force
+                $rec = [System.Management.Automation.ErrorRecord]::new($ex, 'GraphError', 'NotSpecified', $null)
+                $rec.ErrorDetails = [System.Management.Automation.ErrorDetails]::new((@{ error = @{ code = $Code; message = 'Not found' } } | ConvertTo-Json -Compress))
+                return $rec
+            }
+
+            Mock Invoke-MgGraphRequest {
+                param($Method)
+                if ($Method -eq 'DELETE') { throw $deleteError }
+            }.GetNewClosure() -ModuleName IntuneHydrationKit
+
+            $result = Import-IntuneNotificationTemplate -TemplatePath (Join-Path 'TestDrive:' 'NotifDelete') -RemoveExisting -Confirm:$false
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Skipped'
+            $result[0].Status | Should -Be 'Already deleted'
+            $result[0].HttpStatus | Should -Be ([int]$Status)
+            $result[0].ErrorCode | Should -BeExactly $Code
+        }
+
+        It 'Should report Failed when DELETE returns non-ResourceNotFound 400 BadRequest' {
+            Mock Get-GraphPagedResults {
+                param($ProcessItems)
+                if ($ProcessItems) {
+                    & $ProcessItems @(@{ id = 'tmpl-1'; displayName = '[IHD] Delete Template' })
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $deleteError = & {
+                $ex = [System.Exception]::new('Response status code does not indicate success: 400.')
+                $ex | Add-Member -NotePropertyName 'Response' -NotePropertyValue ([pscustomobject]@{ StatusCode = [System.Net.HttpStatusCode]::BadRequest }) -Force
+                $rec = [System.Management.Automation.ErrorRecord]::new($ex, 'GraphError', 'NotSpecified', $null)
+                $rec.ErrorDetails = [System.Management.Automation.ErrorDetails]::new((@{ error = @{ code = 'BadRequest'; message = 'Invalid request' } } | ConvertTo-Json -Compress))
+                return $rec
+            }
+
+            Mock Invoke-MgGraphRequest {
+                param($Method)
+                if ($Method -eq 'DELETE') { throw $deleteError }
+            }.GetNewClosure() -ModuleName IntuneHydrationKit
+
+            $result = Import-IntuneNotificationTemplate -TemplatePath (Join-Path 'TestDrive:' 'NotifDelete') -RemoveExisting -Confirm:$false
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Failed'
+            $result[0].HttpStatus | Should -Be 400
+            $result[0].ErrorCode | Should -BeExactly 'BadRequest'
         }
     }
 
