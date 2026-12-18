@@ -17,11 +17,13 @@ BeforeAll {
     $addHydrationGroupServicePrincipalOwnerPath = Join-Path $PSScriptRoot '..\..\Private\Groups\Add-HydrationGroupServicePrincipalOwner.ps1'
     $getHydrationMarkerSetPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\Get-HydrationMarkerSet.ps1'
     $getGraphErrorMessagePath = Join-Path $PSScriptRoot '..\..\Private\Graph\Get-GraphErrorMessage.ps1'
+    $getGraphErrorDetailPath = Join-Path $PSScriptRoot '..\..\Private\Graph\Get-GraphErrorDetail.ps1'
     $getGraphStatusCodePath = Join-Path $PSScriptRoot '..\..\Private\Graph\Get-GraphStatusCode.ps1'
     $resolveGraphErrorRecordPath = Join-Path $PSScriptRoot '..\..\Private\Graph\Resolve-GraphErrorRecord.ps1'
     $getHydrationBatchRetryAfterSecondsPath = Join-Path $PSScriptRoot '..\..\Private\Graph\Get-HydrationBatchRetryAfterSeconds.ps1'
     $invokeGraphBatchOperationPath = Join-Path $PSScriptRoot '..\..\Private\Graph\Invoke-GraphBatchOperation.ps1'
     $resolveHydrationBatchResponsePath = Join-Path $PSScriptRoot '..\..\Private\Graph\Resolve-HydrationBatchResponse.ps1'
+    $testGraphResourceNotFoundPath = Join-Path $PSScriptRoot '..\..\Private\Graph\Test-GraphResourceNotFound.ps1'
     $testHydrationBatchStatusRetryablePath = Join-Path $PSScriptRoot '..\..\Private\Graph\Test-HydrationBatchStatusRetryable.ps1'
     $testHydrationKitObjectPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\Test-HydrationKitObject.ps1'
     $testHydrationTemplateNameMatchPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\Test-HydrationTemplateNameMatch.ps1'
@@ -48,9 +50,11 @@ BeforeAll {
     . $getGraphStatusCodePath
     . $resolveGraphErrorRecordPath
     . $getGraphErrorMessagePath
+    . $getGraphErrorDetailPath
     . $getHydrationBatchRetryAfterSecondsPath
     . $invokeGraphBatchOperationPath
     . $resolveHydrationBatchResponsePath
+    . $testGraphResourceNotFoundPath
     . $testHydrationBatchStatusRetryablePath
     . $testHydrationKitObjectPath
     . $testHydrationTemplateNameMatchPath

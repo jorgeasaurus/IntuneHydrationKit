@@ -28,6 +28,7 @@ BeforeAll {
             switch ($answer) {
                 'gone' { throw (New-GraphError -Status 404 -Code 'NotFound') }
                 'resourceNotFound' { throw (New-GraphError -Status 400 -Code 'ResourceNotFound') }
+                'badRequest' { throw (New-GraphError -Status 400 -Code 'BadRequest') }
                 'forbidden' { throw (New-GraphError -Status 403 -Code 'Forbidden') }
                 default { return [pscustomobject]@{ id = 'app-1' } }
             }
@@ -86,6 +87,13 @@ Describe 'Wait-IntuneWin32AppRemoval' {
         Initialize-FakeTenant -GetAnswers 'forbidden'
 
         { Invoke-Wait } | Should -Throw '*403*'
+        $script:fake.Lists | Should -Be 0
+    }
+
+    It 'Should rethrow a non-ResourceNotFound 400 GET error' {
+        Initialize-FakeTenant -GetAnswers 'badRequest'
+
+        { Invoke-Wait } | Should -Throw '*400*'
         $script:fake.Lists | Should -Be 0
     }
 }

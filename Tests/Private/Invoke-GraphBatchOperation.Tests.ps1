@@ -5,6 +5,7 @@ BeforeAll {
     . $PSScriptRoot/../../Private/Graph/Get-GraphStatusCode.ps1
     . $PSScriptRoot/../../Private/Graph/Get-HydrationBatchRetryAfterSeconds.ps1
     . $PSScriptRoot/../../Private/Graph/Resolve-HydrationBatchResponse.ps1
+    . $PSScriptRoot/../../Private/Graph/Test-GraphResourceNotFound.ps1
     . $PSScriptRoot/../../Private/Graph/Test-HydrationBatchStatusRetryable.ps1
     . $PSScriptRoot/../../Private/Hydration/New-HydrationResult.ps1
     . $PSScriptRoot/../../Private/Hydration/New-HydrationDescription.ps1

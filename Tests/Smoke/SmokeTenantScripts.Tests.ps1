@@ -431,20 +431,24 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
         $run.ExitCode | Should -Be 0
     }
 
-    It 'Treats a recorded id that answers <Status> on <Collection> as <Outcome>' -ForEach @(
-        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 400; Outcome = 'gone' }
-        @{ Collection = 'deviceManagement/compliancePolicies'; Status = 400; Outcome = 'gone' }
-        @{ Collection = 'deviceManagement/assignmentFilters'; Status = 400; Outcome = 'failed' }
-        @{ Collection = 'deviceManagement/windowsAutopilotDeploymentProfiles'; Status = 400; Outcome = 'failed' }
-        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 404; Outcome = 'gone' }
-        @{ Collection = 'deviceManagement/assignmentFilters'; Status = 404; Outcome = 'gone' }
-        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 403; Outcome = 'failed' }
+    It 'Treats a recorded id that answers <Status> <Code> on <Collection> as <Outcome>' -ForEach @(
+        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 400; Code = 'ResourceNotFound'; Outcome = 'gone' }
+        @{ Collection = 'deviceManagement/compliancePolicies'; Status = 400; Code = 'ResourceNotFound'; Outcome = 'gone' }
+        @{ Collection = 'deviceManagement/assignmentFilters'; Status = 400; Code = 'ResourceNotFound'; Outcome = 'gone' }
+        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 400; Code = 'BadRequest'; Outcome = 'failed' }
+        @{ Collection = 'deviceManagement/compliancePolicies'; Status = 400; Code = 'BadRequest'; Outcome = 'failed' }
+        @{ Collection = 'deviceManagement/assignmentFilters'; Status = 400; Code = 'BadRequest'; Outcome = 'failed' }
+        @{ Collection = 'deviceManagement/windowsAutopilotDeploymentProfiles'; Status = 400; Code = 'BadRequest'; Outcome = 'failed' }
+        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 404; Code = 'NotFound'; Outcome = 'gone' }
+        @{ Collection = 'deviceManagement/assignmentFilters'; Status = 404; Code = 'NotFound'; Outcome = 'gone' }
+        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 403; Code = 'Forbidden'; Outcome = 'failed' }
+        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 500; Code = 'InternalServerError'; Outcome = 'failed' }
     ) {
         $tenant = New-TestTenant
         $goneRule = {
             param($Tenant, $Method, $Path)
             if ($Method -eq 'GET' -and $Path -eq "$Collection/deleted-0001") {
-                return @{ Status = $Status; Body = @{ error = @{ code = 'BadRequest'; message = 'An error has occurred' } } }
+                return @{ Status = $Status; Body = @{ error = @{ code = $Code; message = 'An error has occurred' } } }
             }
         }.GetNewClosure()
         $tenant.Rules.Add($goneRule)
@@ -456,7 +460,8 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
         $run = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smokeps]'; AccessToken = $script:Token; OutFile = $reportPath; CreatedIdsPath = $createdIds }
         $report = Read-SmokeJson -Path $reportPath
 
-        @($tenant.Requests | Where-Object { $_.Method -eq 'GET' -and $_.Path -eq "$Collection/deleted-0001" }) | Should -HaveCount 1
+        $expectedGetCount = if ($Status -ge 500) { 4 } else { 1 }
+        @($tenant.Requests | Where-Object { $_.Method -eq 'GET' -and $_.Path -eq "$Collection/deleted-0001" }) | Should -HaveCount $expectedGetCount
         Get-DeletedPath -Tenant $tenant | Should -HaveCount 0
         if ($Outcome -eq 'gone') {
             @($report.failed) | Should -HaveCount 0
@@ -466,6 +471,43 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
             @($report.failed) | Should -HaveCount 1
             $report.failed[0].collection | Should -Be $Collection
             $report.failed[0].id | Should -Be 'deleted-0001'
+            $run.ExitCode | Should -Be 1
+        }
+    }
+
+    It 'Treats <Step> answering <Status> <Code> during sweep as <Outcome>' -ForEach @(
+        @{ Step = 'GET'; Status = 404; Code = 'NotFound'; Outcome = 'gone' }
+        @{ Step = 'GET'; Status = 400; Code = 'ResourceNotFound'; Outcome = 'gone' }
+        @{ Step = 'GET'; Status = 400; Code = 'BadRequest'; Outcome = 'failed' }
+        @{ Step = 'GET'; Status = 403; Code = 'Forbidden'; Outcome = 'failed' }
+        @{ Step = 'DELETE'; Status = 404; Code = 'NotFound'; Outcome = 'gone' }
+        @{ Step = 'DELETE'; Status = 400; Code = 'ResourceNotFound'; Outcome = 'gone' }
+        @{ Step = 'DELETE'; Status = 400; Code = 'BadRequest'; Outcome = 'failed' }
+        @{ Step = 'DELETE'; Status = 500; Code = 'InternalServerError'; Outcome = 'failed' }
+    ) {
+        $tenant = New-TestTenant
+        $policyId = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/configurationPolicies' -Name '[smokeps] Raced Policy'
+        $rule = {
+            param($Tenant, $Method, $Path)
+            $null = $Tenant
+            if ($Method -eq $Step -and $Path -eq "deviceManagement/configurationPolicies/$policyId") {
+                return @{ Status = $Status; Body = @{ error = @{ code = $Code; message = 'Simulated error' } } }
+            }
+        }.GetNewClosure()
+        $tenant.Rules.Add($rule)
+        $reportPath = Join-Path $TestDrive "sweep-$Step-$Status-$Code.json"
+
+        $run = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smokeps]'; AccessToken = $script:Token; OutFile = $reportPath }
+        $report = Read-SmokeJson -Path $reportPath
+
+        if ($Outcome -eq 'gone') {
+            @($report.failed) | Should -HaveCount 0
+            $report.findings | Should -Be 0
+            $run.ExitCode | Should -Be 0
+        } else {
+            @($report.failed) | Should -HaveCount 1
+            $report.failed[0].collection | Should -Be 'deviceManagement/configurationPolicies'
+            $report.failed[0].id | Should -Be $policyId
             $run.ExitCode | Should -Be 1
         }
     }

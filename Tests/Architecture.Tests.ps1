@@ -189,6 +189,199 @@ Describe 'Architecture Contracts' {
 
             $violations | Should -BeNullOrEmpty
         }
+
+        It 'Should not implement inline Graph 404 or ResourceNotFound checks outside Test-GraphResourceNotFound.ps1' {
+            $notFoundHelperPath = (Join-Path $script:RepoRoot 'Private/Graph/Test-GraphResourceNotFound.ps1')
+            $resolvedHelperPath = if (Test-Path -LiteralPath $notFoundHelperPath) { (Resolve-Path -LiteralPath $notFoundHelperPath).Path } else { $null }
+
+            $excludedScriptPaths = @(
+                (Resolve-Path (Join-Path $script:RepoRoot 'scripts/smoke/SmokeFakeTenant.ps1')).Path
+                (Resolve-Path (Join-Path $script:RepoRoot 'scripts/smoke/SmokeOffline.Pester.ps1')).Path
+            )
+
+            # Narrowly scoped non-object-gone checks:
+            # - Get-GraphErrorMessage.ps1 maps 'ResourceNotFound' in a switch to display text.
+            # - Get-IntuneProactiveRemediationAvailability.ps1 probes collection availability (tenant license/feature gate).
+            # - Invoke-GroupBatchImport.ps1 treats 400/403/404 as definitive POST-with-owner refusal before fallback create.
+            # - SmokeTenant.psm1 (Test-SmokeCollectionUnavailable) treats 400/403/404 as licensed collection read gate.
+            $allowed404FunctionsByPath = @{
+                (Resolve-Path (Join-Path $script:RepoRoot 'Private/WinGet/Get-IntuneProactiveRemediationAvailability.ps1')).Path = @('Get-IntuneProactiveRemediationAvailability')
+                (Resolve-Path (Join-Path $script:RepoRoot 'Private/Groups/Invoke-GroupBatchImport.ps1')).Path                     = @('Invoke-GroupBatchImport')
+                (Resolve-Path (Join-Path $script:RepoRoot 'scripts/smoke/SmokeTenant.psm1')).Path                                 = @('Test-SmokeCollectionUnavailable')
+            }
+            $allowResourceNotFoundSwitchPaths = @(
+                (Resolve-Path (Join-Path $script:RepoRoot 'Private/Graph/Get-GraphErrorMessage.ps1')).Path
+            )
+
+            $comparisonOperators = @(
+                [System.Management.Automation.Language.TokenKind]::Ieq
+                [System.Management.Automation.Language.TokenKind]::Ceq
+                [System.Management.Automation.Language.TokenKind]::Ine
+                [System.Management.Automation.Language.TokenKind]::Cne
+                [System.Management.Automation.Language.TokenKind]::Imatch
+                [System.Management.Automation.Language.TokenKind]::Cmatch
+                [System.Management.Automation.Language.TokenKind]::Inotmatch
+                [System.Management.Automation.Language.TokenKind]::Cnotmatch
+                [System.Management.Automation.Language.TokenKind]::Ilike
+                [System.Management.Automation.Language.TokenKind]::Clike
+                [System.Management.Automation.Language.TokenKind]::Inotlike
+                [System.Management.Automation.Language.TokenKind]::Cnotlike
+                [System.Management.Automation.Language.TokenKind]::In
+                [System.Management.Automation.Language.TokenKind]::Cin
+                [System.Management.Automation.Language.TokenKind]::NotIn
+                [System.Management.Automation.Language.TokenKind]::CnotIn
+                [System.Management.Automation.Language.TokenKind]::Icontains
+                [System.Management.Automation.Language.TokenKind]::Ccontains
+                [System.Management.Automation.Language.TokenKind]::Inotcontains
+                [System.Management.Automation.Language.TokenKind]::Cnotcontains
+            )
+
+            function Get-EnclosingFunctionName {
+                param([System.Management.Automation.Language.Ast]$Node)
+
+                $cursor = $Node.Parent
+                while ($null -ne $cursor) {
+                    if ($cursor -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                        return $cursor.Name
+                    }
+                    $cursor = $cursor.Parent
+                }
+                return $null
+            }
+
+            function Test-OperandContains404 {
+                param([System.Management.Automation.Language.Ast]$Operand)
+
+                $const404 = $Operand.FindAll({
+                        param($n)
+                        $n -is [System.Management.Automation.Language.ConstantExpressionAst] -and
+                        $n.Value -is [int] -and
+                        $n.Value -eq 404
+                    }, $true)
+                if ($const404.Count -gt 0) {
+                    return $true
+                }
+
+                $enumNotFound = $Operand.FindAll({
+                        param($n)
+                        $n -is [System.Management.Automation.Language.MemberExpressionAst] -and
+                        $n.Static -and
+                        $n.Extent.Text -match 'HttpStatusCode\]::NotFound$'
+                    }, $true)
+                return $enumNotFound.Count -gt 0
+            }
+
+            function Test-OperandContainsNotFoundPattern {
+                param([System.Management.Automation.Language.Ast]$Operand)
+
+                $stringNodes = $Operand.FindAll({
+                        param($n)
+                        $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
+                        $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst]
+                    }, $true)
+
+                foreach ($strNode in $stringNodes) {
+                    $value = if ($strNode -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+                        $strNode.Value
+                    } else {
+                        $strNode.Extent.Text
+                    }
+                    if ($value -match '(?i)(ResourceNotFound|Request_ResourceNotFound|\b404\b|\bNotFound\b)') {
+                        return $true
+                    }
+                }
+                return $false
+            }
+
+            $scriptFiles = @(
+                Get-ChildItem -Path (Join-Path $script:RepoRoot 'scripts') -Recurse -File |
+                    Where-Object { $_.Extension -in '.ps1', '.psm1' -and $_.FullName -notin $excludedScriptPaths }
+            )
+            $filesToScan = @($script:AllModuleFiles + $scriptFiles)
+            $violations = [System.Collections.Generic.List[string]]::new()
+
+            foreach ($file in $filesToScan) {
+                if ($resolvedHelperPath -and $file.FullName -eq $resolvedHelperPath) {
+                    continue
+                }
+
+                $allowed404Functions = if ($allowed404FunctionsByPath.ContainsKey($file.FullName)) {
+                    $allowed404FunctionsByPath[$file.FullName]
+                } else {
+                    @()
+                }
+                $allowSwitchLabel = $file.FullName -in $allowResourceNotFoundSwitchPaths
+
+                $ast = Get-ParsedFileAst -Path $file.FullName
+                $binaryNodes = $ast.FindAll({
+                        param($n)
+                        $n -is [System.Management.Automation.Language.BinaryExpressionAst] -and
+                        $n.Operator -in $comparisonOperators
+                    }, $true)
+
+                foreach ($node in $binaryNodes) {
+                    $has404 = (Test-OperandContains404 -Operand $node.Left) -or (Test-OperandContains404 -Operand $node.Right)
+                    $hasNotFoundPattern = (Test-OperandContainsNotFoundPattern -Operand $node.Left) -or (Test-OperandContainsNotFoundPattern -Operand $node.Right)
+
+                    if ($hasNotFoundPattern) {
+                        $violations.Add("$($file.Name):$($node.Extent.StartLineNumber): $($node.Extent.Text)")
+                        continue
+                    }
+
+                    if ($has404) {
+                        $enclosingFn = Get-EnclosingFunctionName -Node $node
+                        if ($enclosingFn -and $enclosingFn -in $allowed404Functions) {
+                            continue
+                        }
+                        $violations.Add("$($file.Name):$($node.Extent.StartLineNumber): $($node.Extent.Text)")
+                    }
+                }
+
+                $switchNodes = $ast.FindAll({
+                        param($n)
+                        $n -is [System.Management.Automation.Language.SwitchStatementAst]
+                    }, $true)
+
+                foreach ($switchNode in $switchNodes) {
+                    foreach ($clause in $switchNode.Clauses) {
+                        $cond = $clause.Item1
+                        $has404 = Test-OperandContains404 -Operand $cond
+                        $hasNotFoundPattern = Test-OperandContainsNotFoundPattern -Operand $cond
+
+                        if ($has404) {
+                            $enclosingFn = Get-EnclosingFunctionName -Node $cond
+                            if (-not ($enclosingFn -and $enclosingFn -in $allowed404Functions)) {
+                                $violations.Add("$($file.Name):$($cond.Extent.StartLineNumber): switch clause $($cond.Extent.Text)")
+                            }
+                        } elseif ($hasNotFoundPattern -and -not $allowSwitchLabel) {
+                            $violations.Add("$($file.Name):$($cond.Extent.StartLineNumber): switch clause $($cond.Extent.Text)")
+                        }
+                    }
+                }
+
+                $stringCheckMethods = @('Equals', 'Contains', 'IndexOf', 'StartsWith', 'EndsWith', 'IsMatch')
+                $invokeNodes = $ast.FindAll({
+                        param($n)
+                        $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                        $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                        $n.Member.Value -in $stringCheckMethods
+                    }, $true)
+
+                foreach ($invokeNode in $invokeNodes) {
+                    if ($null -eq $invokeNode.Arguments) {
+                        continue
+                    }
+                    foreach ($arg in $invokeNode.Arguments) {
+                        if (Test-OperandContainsNotFoundPattern -Operand $arg) {
+                            $violations.Add("$($file.Name):$($invokeNode.Extent.StartLineNumber): $($invokeNode.Extent.Text)")
+                            break
+                        }
+                    }
+                }
+            }
+
+            $violations | Should -BeNullOrEmpty
+        }
     }
 
     Context 'Static Analysis and Manifest Contracts' {
