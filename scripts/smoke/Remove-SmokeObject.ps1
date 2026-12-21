@@ -165,7 +165,10 @@ foreach ($collection in $collections) {
         try {
             $current = Invoke-SmokeGraphRequest -Method GET -Uri $uri -AccessToken $AccessToken
         } catch {
-            if (-not (Test-GraphResourceNotFound -ErrorRecord $_)) {
+            if (Test-GraphResourceNotFound -ErrorRecord $_) {
+                $status = Get-SmokeHttpStatus -ErrorRecord $_
+                Write-Host "Sweep: skipping stale list entry $($collection.Path)/$($candidate.id) '$($candidate.name)' (HTTP $status)."
+            } else {
                 $report.failed.Add((New-SmokeRecord -Collection $collection.Path -Id $candidate.id -Name $candidate.name -Reason $_.Exception.Message))
             }
             continue
