@@ -13,11 +13,26 @@ function Get-GraphStatusCode {
         [System.Management.Automation.ErrorRecord]$ErrorRecord
     )
 
-    $statusCandidates = @(
-        $ErrorRecord.Exception.ResponseStatusCode,
-        $ErrorRecord.Exception.StatusCode,
-        $ErrorRecord.Exception.Response.StatusCode
-    )
+    $exception = $ErrorRecord.Exception
+    if ($null -eq $exception) {
+        return $null
+    }
+
+    $statusCandidates = [System.Collections.Generic.List[object]]::new()
+    foreach ($propertyName in @('ResponseStatusCode', 'StatusCode')) {
+        $prop = $exception.PSObject.Properties[$propertyName]
+        if ($prop) {
+            $statusCandidates.Add($prop.Value)
+        }
+    }
+
+    $responseProp = $exception.PSObject.Properties['Response']
+    if ($responseProp -and $null -ne $responseProp.Value) {
+        $responseStatusProp = $responseProp.Value.PSObject.Properties['StatusCode']
+        if ($responseStatusProp) {
+            $statusCandidates.Add($responseStatusProp.Value)
+        }
+    }
 
     foreach ($candidate in $statusCandidates) {
         if ($null -eq $candidate) {

@@ -15,15 +15,23 @@
     collection that needs no licence) is not a state the run can prove anything about: the script reads the
     other collections, then throws and writes no file.
 
+    When -ConfirmTag is provided, each listed object whose name matches one of the smoke tags is confirmed
+    with a point GET by id. An entry whose point GET reports gone (404 or 400 ResourceNotFound via
+    Test-GraphResourceNotFound) is omitted as a stale list entry and logged. Any other point GET failure
+    causes the inventory to fail without writing OutFile.
+
     The file holds the names of tenant objects. Keep it out of artifacts; upload only the diff.
 .PARAMETER AccessToken
     Graph token (SecureString).
 .PARAMETER OutFile
     Path of the inventory file.
+.PARAMETER ConfirmTag
+    Optional smoke tags or prefixes, for example '[smokeps]', '[smokeweb]'. Listed objects matching one of
+    these tags are confirmed with a point GET so stale deleted list entries are omitted.
 .PARAMETER GraphBaseUri
     Graph host, https://graph.microsoft.com by default.
 .EXAMPLE
-    ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-before.json"
+    ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-before.json"
 #>
 [CmdletBinding()]
 param(
@@ -34,6 +42,9 @@ param(
     [string]$OutFile,
 
     [Parameter()]
+    [string[]]$ConfirmTag,
+
+    [Parameter()]
     [string]$GraphBaseUri = 'https://graph.microsoft.com'
 )
 
@@ -42,6 +53,10 @@ $ErrorActionPreference = 'Stop'
 
 Import-Module (Join-Path -Path $PSScriptRoot -ChildPath 'SmokeCommon.psm1')
 Import-Module (Join-Path -Path $PSScriptRoot -ChildPath 'SmokeTenant.psm1')
+
+$confirmTags = @(if ($PSBoundParameters.ContainsKey('ConfirmTag')) {
+        $ConfirmTag | ForEach-Object { Get-SmokeTag -Prefix $_ }
+    })
 
 $collections = [ordered]@{}
 $failures = [System.Collections.Generic.List[string]]::new()
@@ -61,6 +76,19 @@ foreach ($collection in (Get-SmokeCollection)) {
                     $value = Get-SmokeProperty -InputObject $object -Name $property
                     $record[$property] = if ($null -eq $value) { $null } else { "$value" }
                 }
+                if ($confirmTags.Count -gt 0 -and (Test-SmokeOwnedName -Name $record.name -Tag $confirmTags)) {
+                    try {
+                        $null = Invoke-SmokeGraphRequest -Method GET -Uri "$GraphBaseUri/beta/$($collection.Path)/$($record.id)" -AccessToken $AccessToken
+                    } catch {
+                        $status = Get-SmokeHttpStatus -ErrorRecord $_
+                        if (Test-GraphResourceNotFound -ErrorRecord $_) {
+                            Write-Host "Inventory: omitting stale list entry $($collection.Path)/$($record.id) '$($record.name)' (HTTP $status)."
+                            continue
+                        }
+                        $failures.Add("$($collection.Path)/$($record.id): $(if ($status) { "HTTP $status. " })$($_.Exception.Message)")
+                        continue
+                    }
+                }
                 $record
             })
     } catch {
@@ -76,7 +104,7 @@ foreach ($collection in (Get-SmokeCollection)) {
     $collections[$collection.Path] = $entry
 }
 if ($failures.Count -gt 0) {
-    throw "The inventory is incomplete, so it was not written. Cannot read $($failures.Count) collections:`n$($failures -join "`n")"
+    throw "The inventory is incomplete, so it was not written:`n$($failures -join "`n")"
 }
 
 $skus = @(try {

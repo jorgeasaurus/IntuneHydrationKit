@@ -31,8 +31,10 @@ function Get-GraphErrorDetail {
     if ($bodyStart -ge 0 -and $bodyEnd -gt $bodyStart) {
         try {
             $body = $rawMessage.Substring($bodyStart, $bodyEnd - $bodyStart + 1) | ConvertFrom-Json -ErrorAction Stop
-            if ($body.error.code -is [string]) {
-                $errorCode = $body.error.code
+            $errorProp = if ($body) { $body.PSObject.Properties['error'] } else { $null }
+            $codeProp = if ($errorProp -and $errorProp.Value) { $errorProp.Value.PSObject.Properties['code'] } else { $null }
+            if ($codeProp -and $codeProp.Value -is [string]) {
+                $errorCode = $codeProp.Value
             }
         } catch {
             Write-Verbose "Graph error details are not JSON: $($_.Exception.Message)"

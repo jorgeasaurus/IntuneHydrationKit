@@ -95,27 +95,6 @@ function Invoke-GraphBatchOperation {
         return $Status -ge 500 -and $Status -lt 600
     }
 
-    function Test-IsDeleteNotFoundResponse {
-        param(
-            [Parameter(Mandatory)]
-            [object]$Response
-        )
-
-        if ($Response.status -eq 404) {
-            return $true
-        }
-
-        if ($Response.status -eq 400) {
-            $graphError = if ($Response.body) { $Response.body.error } else { $null }
-            $errorCode = if ($graphError) { $graphError.code } else { $null }
-            if ($errorCode -eq 'ResourceNotFound') {
-                return $true
-            }
-        }
-
-        return $false
-    }
-
     function Add-IndeterminateDeleteItem {
         param(
             [Parameter(Mandatory)]
@@ -470,7 +449,7 @@ function Invoke-GraphBatchOperation {
                     if ($resp.status -in @(200, 202, 204)) {
                         Write-HydrationLog -Message "  Deleted: $($item.Name)" -Level Info
                         $results += New-HydrationResult @resultParams -Action 'Deleted' -Status 'Success'
-                    } elseif (Test-IsDeleteNotFoundResponse -Response $resp) {
+                    } elseif (Test-GraphResourceNotFound -Response $resp) {
                         if (Test-HasIndeterminateDeleteAttempt -TrackedItems $indeterminateDeleteItems -Item $item) {
                             Write-HydrationLog -Message "  Deleted: $($item.Name) (confirmed on retry)" -Level Info
                             $results += New-HydrationResult @resultParams -Action 'Deleted' -Status 'Deleted (confirmed on retry)'

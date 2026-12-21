@@ -79,7 +79,7 @@ function Get-GraphErrorMessage {
     }
 
     # Fallback to truncated raw message
-    if ($rawMessage.Length -gt 100) {
+    if ($rawMessage -and $rawMessage.Length -gt 100) {
         return $rawMessage.Substring(0, 100) + '...'
     }
 

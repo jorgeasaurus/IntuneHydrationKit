@@ -210,6 +210,95 @@ Describe 'Get-SmokeInventory' {
 
         { & (Join-Path $script:ScriptDir 'Get-SmokeInventory.ps1') -AccessToken $script:Token -OutFile (Join-Path $TestDrive 'foreign.json') 6>$null } | Should -Throw '*another host*'
     }
+
+    It 'Omits stale smoke-named list entries whose point GET reports gone when -ConfirmTag is set' {
+        $tenant = New-TestTenant
+        $scriptId = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/deviceComplianceScripts' -Name '[smokeps] Windows Custom Compliance Script'
+        $policyId = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/configurationPolicies' -Name '[smokeweb] Stale Policy'
+        $tenant.Rules.Add({
+                param($Tenant, $Method, $Path)
+                if ($Method -eq 'GET' -and $Path -eq "deviceManagement/deviceComplianceScripts/$scriptId") {
+                    return @{ Status = 404; Body = @{ error = @{ code = 'NotFound'; message = 'Resource not found' } } }
+                }
+                if ($Method -eq 'GET' -and $Path -eq "deviceManagement/configurationPolicies/$policyId") {
+                    return @{ Status = 400; Body = @{ error = @{ code = 'ResourceNotFound'; message = 'An error has occurred' } } }
+                }
+            }.GetNewClosure())
+        $outFile = Join-Path $TestDrive 'confirm-stale.json'
+
+        $run = Invoke-TestScript -Name 'Get-SmokeInventory.ps1' -Parameters @{
+            AccessToken = $script:Token; OutFile = $outFile; ConfirmTag = @('[smokeps]', '[smokeweb]')
+        }
+        $inventory = Read-SmokeJson -Path $outFile
+
+        $run.ExitCode | Should -Be 0
+        @($inventory.collections['deviceManagement/deviceComplianceScripts'].objects) | Should -HaveCount 0
+        @($inventory.collections['deviceManagement/configurationPolicies'].objects) | Should -HaveCount 0
+        @($tenant.Requests | Where-Object { $_.Method -eq 'GET' -and $_.Path -eq "deviceManagement/deviceComplianceScripts/$scriptId" }) | Should -HaveCount 1
+        @($tenant.Requests | Where-Object { $_.Method -eq 'GET' -and $_.Path -eq "deviceManagement/configurationPolicies/$policyId" }) | Should -HaveCount 1
+        $run.Output | Should -Match ([regex]::Escape("deviceManagement/deviceComplianceScripts/$scriptId") + '.*' + [regex]::Escape('[smokeps] Windows Custom Compliance Script') + '.*HTTP 404')
+        $run.Output | Should -Match ([regex]::Escape("deviceManagement/configurationPolicies/$policyId") + '.*' + [regex]::Escape('[smokeweb] Stale Policy') + '.*HTTP 400')
+    }
+
+    It 'Keeps confirmed smoke-named objects and skips point GETs for non-smoke objects' {
+        $tenant = New-TestTenant
+        $liveScriptId = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/deviceComplianceScripts' -Name '[smokeps] Live Compliance Script'
+        $liveAppId = Add-TestObject -Tenant $tenant -Collection 'deviceAppManagement/mobileApps' -Name '7-Zip - [smokeweb]' -Extra @{ committedContentVersion = '2'; size = 1024 }
+        $kitPolicyId = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/configurationPolicies' -Name '[IHD] Kit Policy'
+        $caseVariantId = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/configurationPolicies' -Name '[SMOKEPS] Case Variant'
+        $outFile = Join-Path $TestDrive 'confirm-live.json'
+
+        $run = Invoke-TestScript -Name 'Get-SmokeInventory.ps1' -Parameters @{
+            AccessToken = $script:Token; OutFile = $outFile; ConfirmTag = @('[smokeps] ', '[smokeweb]')
+        }
+        $inventory = Read-SmokeJson -Path $outFile
+
+        $run.ExitCode | Should -Be 0
+        @($inventory.collections['deviceManagement/deviceComplianceScripts'].objects.id) | Should -Be @($liveScriptId)
+        @($inventory.collections['deviceAppManagement/mobileApps'].objects.id) | Should -Be @($liveAppId)
+        @($inventory.collections['deviceManagement/configurationPolicies'].objects.id | Sort-Object) | Should -Be @($kitPolicyId, $caseVariantId | Sort-Object)
+        $pointGets = @($tenant.Requests | Where-Object { $_.Method -eq 'GET' -and $_.Path -notin ($script:CollectionOrder + 'subscribedSkus') } | ForEach-Object Path | Sort-Object)
+        $pointGets | Should -Be @("deviceAppManagement/mobileApps/$liveAppId", "deviceManagement/deviceComplianceScripts/$liveScriptId")
+    }
+
+    It 'Makes no point GETs for smoke-named objects when -ConfirmTag is omitted' {
+        $tenant = New-TestTenant
+        $smokeId = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/deviceComplianceScripts' -Name '[smokeps] Unconfirmed Script'
+        $outFile = Join-Path $TestDrive 'confirm-omitted.json'
+
+        $run = Invoke-TestScript -Name 'Get-SmokeInventory.ps1' -Parameters @{ AccessToken = $script:Token; OutFile = $outFile }
+
+        $run.ExitCode | Should -Be 0
+        @($tenant.Requests | Where-Object { $_.Method -eq 'GET' -and $_.Path -eq "deviceManagement/deviceComplianceScripts/$smokeId" }) | Should -HaveCount 0
+        @((Read-SmokeJson -Path $outFile).collections['deviceManagement/deviceComplianceScripts'].objects.id) | Should -Be @($smokeId)
+    }
+
+    It 'Fails without writing the inventory when confirming a smoke-named object returns <Status> <Code>' -ForEach @(
+        @{ Collection = 'deviceManagement/deviceComplianceScripts'; Status = 503; Code = 'ServiceUnavailable' }
+        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 401; Code = 'InvalidAuthenticationToken' }
+        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 400; Code = 'BadRequest' }
+        @{ Collection = 'deviceManagement/deviceHealthScripts'; Status = 403; Code = 'Forbidden' }
+    ) {
+        $tenant = New-TestTenant
+        $id = Add-TestObject -Tenant $tenant -Collection $Collection -Name '[smokeps] Probe Object'
+        $tenant.Rules.Add({
+                param($Tenant, $Method, $Path)
+                if ($Method -eq 'GET' -and $Path -eq "$Collection/$id") {
+                    return @{ Status = $Status; Body = @{ error = @{ code = $Code; message = 'Failure' } } }
+                }
+            }.GetNewClosure())
+        $outFile = Join-Path $TestDrive "confirm-failed-$Status-$Code.json"
+
+        { & (Join-Path $script:ScriptDir 'Get-SmokeInventory.ps1') -AccessToken $script:Token -OutFile $outFile -ConfirmTag '[smokeps]', '[smokeweb]' 3>$null 6>$null } | Should -Throw "*$Collection/$id*HTTP $Status*"
+
+        $outFile | Should -Not -Exist
+    }
+
+    It 'Refuses a non-smoke tag in -ConfirmTag' {
+        $null = New-TestTenant
+
+        { & (Join-Path $script:ScriptDir 'Get-SmokeInventory.ps1') -AccessToken $script:Token -OutFile (Join-Path $TestDrive 'confirm-ihd.json') -ConfirmTag '[IHD]' 6>$null } | Should -Throw '*not a smoke prefix*'
+    }
 }
 
 Describe 'Remove-SmokeObject against a hostile tenant' {
@@ -431,20 +520,24 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
         $run.ExitCode | Should -Be 0
     }
 
-    It 'Treats a recorded id that answers <Status> on <Collection> as <Outcome>' -ForEach @(
-        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 400; Outcome = 'gone' }
-        @{ Collection = 'deviceManagement/compliancePolicies'; Status = 400; Outcome = 'gone' }
-        @{ Collection = 'deviceManagement/assignmentFilters'; Status = 400; Outcome = 'failed' }
-        @{ Collection = 'deviceManagement/windowsAutopilotDeploymentProfiles'; Status = 400; Outcome = 'failed' }
-        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 404; Outcome = 'gone' }
-        @{ Collection = 'deviceManagement/assignmentFilters'; Status = 404; Outcome = 'gone' }
-        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 403; Outcome = 'failed' }
+    It 'Treats a recorded id that answers <Status> <Code> on <Collection> as <Outcome>' -ForEach @(
+        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 400; Code = 'ResourceNotFound'; Outcome = 'gone' }
+        @{ Collection = 'deviceManagement/compliancePolicies'; Status = 400; Code = 'ResourceNotFound'; Outcome = 'gone' }
+        @{ Collection = 'deviceManagement/assignmentFilters'; Status = 400; Code = 'ResourceNotFound'; Outcome = 'gone' }
+        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 400; Code = 'BadRequest'; Outcome = 'failed' }
+        @{ Collection = 'deviceManagement/compliancePolicies'; Status = 400; Code = 'BadRequest'; Outcome = 'failed' }
+        @{ Collection = 'deviceManagement/assignmentFilters'; Status = 400; Code = 'BadRequest'; Outcome = 'failed' }
+        @{ Collection = 'deviceManagement/windowsAutopilotDeploymentProfiles'; Status = 400; Code = 'BadRequest'; Outcome = 'failed' }
+        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 404; Code = 'NotFound'; Outcome = 'gone' }
+        @{ Collection = 'deviceManagement/assignmentFilters'; Status = 404; Code = 'NotFound'; Outcome = 'gone' }
+        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 403; Code = 'Forbidden'; Outcome = 'failed' }
+        @{ Collection = 'deviceManagement/configurationPolicies'; Status = 500; Code = 'InternalServerError'; Outcome = 'failed' }
     ) {
         $tenant = New-TestTenant
         $goneRule = {
             param($Tenant, $Method, $Path)
             if ($Method -eq 'GET' -and $Path -eq "$Collection/deleted-0001") {
-                return @{ Status = $Status; Body = @{ error = @{ code = 'BadRequest'; message = 'An error has occurred' } } }
+                return @{ Status = $Status; Body = @{ error = @{ code = $Code; message = 'An error has occurred' } } }
             }
         }.GetNewClosure()
         $tenant.Rules.Add($goneRule)
@@ -456,7 +549,8 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
         $run = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smokeps]'; AccessToken = $script:Token; OutFile = $reportPath; CreatedIdsPath = $createdIds }
         $report = Read-SmokeJson -Path $reportPath
 
-        @($tenant.Requests | Where-Object { $_.Method -eq 'GET' -and $_.Path -eq "$Collection/deleted-0001" }) | Should -HaveCount 1
+        $expectedGetCount = if ($Status -ge 500) { 4 } else { 1 }
+        @($tenant.Requests | Where-Object { $_.Method -eq 'GET' -and $_.Path -eq "$Collection/deleted-0001" }) | Should -HaveCount $expectedGetCount
         Get-DeletedPath -Tenant $tenant | Should -HaveCount 0
         if ($Outcome -eq 'gone') {
             @($report.failed) | Should -HaveCount 0
@@ -468,6 +562,67 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
             $report.failed[0].id | Should -Be 'deleted-0001'
             $run.ExitCode | Should -Be 1
         }
+    }
+
+    It 'Treats <Step> answering <Status> <Code> during sweep as <Outcome>' -ForEach @(
+        @{ Step = 'GET'; Status = 404; Code = 'NotFound'; Outcome = 'gone' }
+        @{ Step = 'GET'; Status = 400; Code = 'ResourceNotFound'; Outcome = 'gone' }
+        @{ Step = 'GET'; Status = 400; Code = 'BadRequest'; Outcome = 'failed' }
+        @{ Step = 'GET'; Status = 403; Code = 'Forbidden'; Outcome = 'failed' }
+        @{ Step = 'DELETE'; Status = 404; Code = 'NotFound'; Outcome = 'gone' }
+        @{ Step = 'DELETE'; Status = 400; Code = 'ResourceNotFound'; Outcome = 'gone' }
+        @{ Step = 'DELETE'; Status = 400; Code = 'BadRequest'; Outcome = 'failed' }
+        @{ Step = 'DELETE'; Status = 500; Code = 'InternalServerError'; Outcome = 'failed' }
+    ) {
+        $tenant = New-TestTenant
+        $policyId = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/configurationPolicies' -Name '[smokeps] Raced Policy'
+        $rule = {
+            param($Tenant, $Method, $Path)
+            $null = $Tenant
+            if ($Method -eq $Step -and $Path -eq "deviceManagement/configurationPolicies/$policyId") {
+                return @{ Status = $Status; Body = @{ error = @{ code = $Code; message = 'Simulated error' } } }
+            }
+        }.GetNewClosure()
+        $tenant.Rules.Add($rule)
+        $reportPath = Join-Path $TestDrive "sweep-$Step-$Status-$Code.json"
+
+        $run = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smokeps]'; AccessToken = $script:Token; OutFile = $reportPath }
+        $report = Read-SmokeJson -Path $reportPath
+
+        if ($Outcome -eq 'gone') {
+            @($report.failed) | Should -HaveCount 0
+            $report.findings | Should -Be 0
+            $run.ExitCode | Should -Be 0
+        } else {
+            @($report.failed) | Should -HaveCount 1
+            $report.failed[0].collection | Should -Be 'deviceManagement/configurationPolicies'
+            $report.failed[0].id | Should -Be $policyId
+            $run.ExitCode | Should -Be 1
+        }
+    }
+
+    It 'Logs stale list entries and treats <Status> <Code> on <Collection> pre-delete GET as gone' -ForEach @(
+        @{ Collection = 'deviceManagement/configurationPolicies'; Name = '[smokeps] Stale Policy'; Status = 400; Code = 'ResourceNotFound' }
+        @{ Collection = 'deviceManagement/deviceComplianceScripts'; Name = '[smokeps] Stale Compliance Script'; Status = 404; Code = 'NotFound' }
+    ) {
+        $tenant = New-TestTenant
+        $id = Add-TestObject -Tenant $tenant -Collection $Collection -Name $Name
+        $tenant.Rules.Add({
+                param($Tenant, $Method, $Path)
+                if ($Method -eq 'GET' -and $Path -eq "$Collection/$id") {
+                    return @{ Status = $Status; Body = @{ error = @{ code = $Code; message = 'Resource is gone' } } }
+                }
+            }.GetNewClosure())
+        $reportPath = Join-Path $TestDrive "sweep-stale-$Status.json"
+
+        $run = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smokeps]'; AccessToken = $script:Token; OutFile = $reportPath }
+        $report = Read-SmokeJson -Path $reportPath
+
+        $run.ExitCode | Should -Be 0
+        @($report.failed) | Should -HaveCount 0
+        @($report.deleted) | Should -HaveCount 0
+        Get-DeletedPath -Tenant $tenant | Should -HaveCount 0
+        $run.Output | Should -Match ([regex]::Escape("$Collection/$id") + '.*' + [regex]::Escape($Name) + '.*HTTP ' + $Status)
     }
 
     It 'Exits 0 on a clean sweep' {

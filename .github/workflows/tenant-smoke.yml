@@ -194,7 +194,7 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-before.json"
+          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-before.json"
       - name: Sweep leftovers of earlier runs
         shell: pwsh
         run: |
@@ -205,7 +205,7 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
+          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-after.json"
           ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]' -OutFile "$env:SMOKE_OUT/inventory-diff.preflight.json"
       - name: Secret scan
         id: scan
@@ -260,7 +260,7 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-before.json"
+          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-before.json"
       - name: Create
         shell: pwsh -NonInteractive -Command ". '{0}'"
         run: |
@@ -298,7 +298,7 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
+          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-after.json"
           ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.module-$env:SLICE.json"
       - name: Secret scan
         id: scan
@@ -357,7 +357,7 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-before.json"
+          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-before.json"
       - name: Create
         shell: pwsh
         run: |
@@ -392,7 +392,7 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
+          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-after.json"
           ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.webapp-$env:SLICE.json"
       - name: Secret scan
         id: scan
@@ -446,7 +446,7 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-before.json"
+          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-before.json"
       - name: Create
         shell: pwsh -NonInteractive -Command ". '{0}'"
         run: |
@@ -484,7 +484,7 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
+          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-after.json"
           ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.module-$env:SLICE.json"
       - name: Secret scan
         id: scan
@@ -543,7 +543,7 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-before.json"
+          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-before.json"
       - name: Create
         shell: pwsh
         run: |
@@ -578,7 +578,7 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
+          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-after.json"
           ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.webapp-$env:SLICE.json"
       - name: Secret scan
         id: scan
@@ -632,7 +632,7 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-before.json"
+          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-before.json"
       - name: Create
         shell: pwsh -NonInteractive -Command ". '{0}'"
         run: |
@@ -670,7 +670,7 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
+          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-after.json"
           ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.module-$env:SLICE.json"
       - name: Secret scan
         id: scan
@@ -729,7 +729,7 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-before.json"
+          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-before.json"
       - name: Create
         shell: pwsh
         run: |
@@ -764,7 +764,7 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
+          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-after.json"
           ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]' -AllowLeftover:($env:KEEP_OBJECTS -eq 'true') -OutFile "$env:SMOKE_OUT/inventory-diff.webapp-$env:SLICE.json"
       - name: Secret scan
         id: scan
@@ -809,7 +809,7 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-before.json"
+          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-before.json"
       - name: Sweep both tags
         if: always()
         shell: pwsh
@@ -822,7 +822,7 @@ jobs:
         shell: pwsh
         run: |
           $token = ./scripts/smoke/Get-SmokeGuardedToken.ps1
-          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -OutFile "$env:RUNNER_TEMP/inventory-after.json"
+          ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-after.json"
           ./scripts/smoke/Compare-SmokeInventory.ps1 -Before "$env:RUNNER_TEMP/inventory-before.json" -After "$env:RUNNER_TEMP/inventory-after.json" -Tag '[smokeps]', '[smokeweb]' -OutFile "$env:SMOKE_OUT/inventory-diff.final.json"
       - name: Secret scan
         id: scan

@@ -115,6 +115,11 @@ function Remove-HydrationComplianceScript {
             New-HydrationResult -Name $name -Id $complianceScript.id -Type 'ComplianceScript' -Action 'Deleted' -Status 'Success'
         } catch {
             $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+            if (Test-GraphResourceNotFound -ErrorRecord $_) {
+                Write-HydrationLog -Message "  Skipped: $name (already deleted)" -Level Info
+                New-HydrationResult -Name $name -Id $complianceScript.id -Type 'ComplianceScript' -Action 'Skipped' -Status 'Already deleted' -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+                continue
+            }
             if ($errorDetail.HttpStatus -eq 400) {
                 Write-HydrationLog -Message "  Skipped: $name - in use by a compliance policy ($($errorDetail.Message))" -Level Warning
                 New-HydrationResult -Name $name -Id $complianceScript.id -Type 'ComplianceScript' -Action 'Skipped' -Status 'Not deleted: in use by a compliance policy' -HttpStatus 400 -ErrorCode $errorDetail.ErrorCode

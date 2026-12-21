@@ -101,6 +101,70 @@ Describe 'Import-IntuneCompliancePolicy' {
             $result[0].Action | Should -Be 'Skipped'
         }
 
+        It 'Should create policy when prefetched existing policy returns <Label> on verify' -ForEach @(
+            @{ Label = '404 NotFound'; Status = [System.Net.HttpStatusCode]::NotFound; Code = 'NotFound' }
+            @{ Label = '400 ResourceNotFound'; Status = [System.Net.HttpStatusCode]::BadRequest; Code = 'ResourceNotFound' }
+        ) {
+            $verifyError = & {
+                $ex = [System.Exception]::new("Response status code does not indicate success: $([int]$Status).")
+                $ex | Add-Member -NotePropertyName 'Response' -NotePropertyValue ([pscustomobject]@{ StatusCode = $Status }) -Force
+                $rec = [System.Management.Automation.ErrorRecord]::new($ex, 'GraphError', 'NotSpecified', $null)
+                $rec.ErrorDetails = [System.Management.Automation.ErrorDetails]::new((@{ error = @{ code = $Code; message = 'Not found' } } | ConvertTo-Json -Compress))
+                return $rec
+            }
+
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceManagement/deviceCompliancePolicies/existing-id') {
+                    throw $verifyError
+                }
+                if ($Method -eq 'GET') {
+                    return @{ value = @(@{ id = 'existing-id'; displayName = '[IHD] Windows 10 Compliance Policy'; description = 'Imported by Intune Hydration Kit' }) }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*$batch*') {
+                    return @{
+                        responses = @(
+                            @{ id = '1'; status = 201; body = @{ id = 'new-policy-id'; displayName = '[IHD] Windows 10 Compliance Policy' } }
+                        )
+                    }
+                }
+            }.GetNewClosure() -ModuleName IntuneHydrationKit
+
+            $result = Import-IntuneCompliancePolicy -Platform Windows
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Created'
+        }
+
+        It 'Should fail preparation when verify returns non-ResourceNotFound <Label>' -ForEach @(
+            @{ Label = '400 BadRequest'; Status = [System.Net.HttpStatusCode]::BadRequest; Code = 'BadRequest' }
+            @{ Label = '403 Forbidden'; Status = [System.Net.HttpStatusCode]::Forbidden; Code = 'Forbidden' }
+        ) {
+            $verifyError = & {
+                $ex = [System.Exception]::new("Response status code does not indicate success: $([int]$Status).")
+                $ex | Add-Member -NotePropertyName 'Response' -NotePropertyValue ([pscustomobject]@{ StatusCode = $Status }) -Force
+                $rec = [System.Management.Automation.ErrorRecord]::new($ex, 'GraphError', 'NotSpecified', $null)
+                $rec.ErrorDetails = [System.Management.Automation.ErrorDetails]::new((@{ error = @{ code = $Code; message = 'Error' } } | ConvertTo-Json -Compress))
+                return $rec
+            }
+
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceManagement/deviceCompliancePolicies/existing-id') {
+                    throw $verifyError
+                }
+                if ($Method -eq 'GET') {
+                    return @{ value = @(@{ id = 'existing-id'; displayName = '[IHD] Windows 10 Compliance Policy'; description = 'Imported by Intune Hydration Kit' }) }
+                }
+            }.GetNewClosure() -ModuleName IntuneHydrationKit
+
+            $result = Import-IntuneCompliancePolicy -Platform Windows
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Failed'
+            $result[0].Status | Should -BeLike 'Prepare error:*'
+        }
+
         It 'Should create policy when existing object with same name is not tagged by kit' {
             Mock Test-HydrationKitObject { return $false } -ModuleName IntuneHydrationKit
 

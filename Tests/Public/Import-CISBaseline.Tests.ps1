@@ -498,7 +498,10 @@ Describe 'Import-CISBaseline' {
             $skipped.Count | Should -BeGreaterOrEqual 1
         }
 
-        It 'Should create policy when cached existing item returns 404 on verify' {
+        It 'Should create policy when cached existing item returns <Label> on verify' -ForEach @(
+            @{ Label = '404 NotFound'; Status = [System.Net.HttpStatusCode]::NotFound; Code = 'NotFound' }
+            @{ Label = '400 ResourceNotFound'; Status = [System.Net.HttpStatusCode]::BadRequest; Code = 'ResourceNotFound' }
+        ) {
             Mock Get-GraphPagedResults {
                 param($ProcessItems)
                 if ($ProcessItems) {
@@ -507,9 +510,17 @@ Describe 'Import-CISBaseline' {
                 return @()
             } -ModuleName IntuneHydrationKit
 
+            $verifyError = & {
+                $ex = [System.Exception]::new("Response status code does not indicate success: $([int]$Status).")
+                $ex | Add-Member -NotePropertyName 'Response' -NotePropertyValue ([pscustomobject]@{ StatusCode = $Status }) -Force
+                $rec = [System.Management.Automation.ErrorRecord]::new($ex, 'GraphError', 'NotSpecified', $null)
+                $rec.ErrorDetails = [System.Management.Automation.ErrorDetails]::new((@{ error = @{ code = $Code; message = 'Not found' } } | ConvertTo-Json -Compress))
+                return $rec
+            }
+
             Mock Invoke-MgGraphRequest {
-                throw [System.Exception]::new('404 NotFound')
-            } -ModuleName IntuneHydrationKit -ParameterFilter {
+                throw $verifyError
+            }.GetNewClosure() -ModuleName IntuneHydrationKit -ParameterFilter {
                 $Method -eq 'GET' -and $Uri -eq 'beta/deviceManagement/configurationPolicies/existing-id'
             }
 
@@ -522,6 +533,41 @@ Describe 'Import-CISBaseline' {
             $created = @($result | Where-Object { $_.Action -eq 'Created' })
             $created.Count | Should -Be 1
             Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 1
+        }
+
+        It 'Should fail policy preparation when verify returns non-ResourceNotFound <Label>' -ForEach @(
+            @{ Label = '400 BadRequest'; Status = [System.Net.HttpStatusCode]::BadRequest; Code = 'BadRequest' }
+            @{ Label = '500 InternalServerError'; Status = [System.Net.HttpStatusCode]::InternalServerError; Code = 'InternalServerError' }
+        ) {
+            Mock Get-GraphPagedResults {
+                param($ProcessItems)
+                if ($ProcessItems) {
+                    & $ProcessItems @(@{ name = '[IHD] Existing Policy'; id = 'existing-id' })
+                }
+                return @()
+            } -ModuleName IntuneHydrationKit
+
+            $verifyError = & {
+                $ex = [System.Exception]::new("Response status code does not indicate success: $([int]$Status).")
+                $ex | Add-Member -NotePropertyName 'Response' -NotePropertyValue ([pscustomobject]@{ StatusCode = $Status }) -Force
+                $rec = [System.Management.Automation.ErrorRecord]::new($ex, 'GraphError', 'NotSpecified', $null)
+                $rec.ErrorDetails = [System.Management.Automation.ErrorDetails]::new((@{ error = @{ code = $Code; message = 'Error' } } | ConvertTo-Json -Compress))
+                return $rec
+            }
+
+            Mock Invoke-MgGraphRequest {
+                throw $verifyError
+            }.GetNewClosure() -ModuleName IntuneHydrationKit -ParameterFilter {
+                $Method -eq 'GET' -and $Uri -eq 'beta/deviceManagement/configurationPolicies/existing-id'
+            }
+
+            Mock Invoke-GraphBatchOperation { return @() } -ModuleName IntuneHydrationKit
+
+            $result = Import-CISBaseline -BaselinePath (Join-Path 'TestDrive:' 'CISSkip') -TenantId '00000000-0000-0000-0000-000000000001'
+
+            $failed = @($result | Where-Object { $_.Action -eq 'Failed' })
+            $failed.Count | Should -Be 1
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
         }
 
         It 'Should use the endpoint-specific name property when cache fallback checks compliance policies' {

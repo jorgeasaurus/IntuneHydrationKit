@@ -350,19 +350,11 @@ function Import-CISBaseline {
             }
 
             if ($existingPolicy -and $ImportMode -eq 'SkipIfExists') {
-                $alreadyExists = $true
                 $verifyUri = "beta/$typeEndpoint/$($existingPolicy.Id)"
-
-                try {
-                    $null = Invoke-MgGraphRequest -Method GET -Uri $verifyUri -ErrorAction Stop
-                } catch {
-                    if ($_.Exception.Message -match '404|NotFound') {
-                        Write-Verbose "Policy '$displayName' returned 404 on verify - stale data, will create"
-                        $alreadyExists = $false
-                        if ($matchedName) { $null = $endpointPolicyCache[$typeEndpoint].Remove($matchedName) }
-                    } else {
-                        throw
-                    }
+                $alreadyExists = Test-GraphResourceExists -Uri $verifyUri
+                if (-not $alreadyExists) {
+                    Write-Verbose "Policy '$displayName' returned not found on verify - stale data, will create"
+                    if ($matchedName) { $null = $endpointPolicyCache[$typeEndpoint].Remove($matchedName) }
                 }
 
                 if ($alreadyExists) {

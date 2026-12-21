@@ -220,13 +220,9 @@ function Import-IntuneCompliancePolicy {
                     "beta/$($matchedPolicy.Endpoint)"
                 }
                 $verifyUri = "$verifyEndpoint/$($matchedPolicy.Id)"
-                try {
-                    $null = Invoke-MgGraphRequest -Method GET -Uri $verifyUri -ErrorAction Stop
-                } catch {
-                    if ($_.Exception.Message -match '404|NotFound') {
-                        Write-Verbose "Policy '$matchedName' returned 404 on verify - stale data, will create"
-                        $alreadyExists = $false
-                    }
+                if (-not (Test-GraphResourceExists -Uri $verifyUri)) {
+                    Write-Verbose "Policy '$matchedName' returned not found on verify - stale data, will create"
+                    $alreadyExists = $false
                 }
             }
 
