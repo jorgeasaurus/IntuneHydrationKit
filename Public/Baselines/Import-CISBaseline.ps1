@@ -328,6 +328,7 @@ function Import-CISBaseline {
 
             $existingPolicy = $null
             $matchedName = $null
+            $lookupFailed = $false
             if ($failedCacheEndpoints.Contains($typeEndpoint)) {
                 # Cache unavailable for this endpoint - fall back to per-policy individual existence check.
                 # Single quotes in the name are escaped by doubling them, which is the correct OData string escape.
@@ -341,7 +342,8 @@ function Import-CISBaseline {
                             break
                         }
                     } catch {
-                        Write-Verbose "Individual policy lookup failed for '$lookupName' in $typeEndpoint - assuming not present: $_"
+                        Write-Verbose "Individual policy lookup failed for '$lookupName' in $typeEndpoint`: $_"
+                        $lookupFailed = $true
                     }
                 }
             } else {
@@ -362,6 +364,11 @@ function Import-CISBaseline {
                     $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "CISBaseline/$category" -Action 'Skipped' -Status 'Already exists'
                     continue
                 }
+            }
+
+            if ($lookupFailed -and -not $existingPolicy) {
+                $results += New-HydrationLookupFailedResult -Name $displayName -Path $jsonFile.FullName -Type "CISBaseline/$category"
+                continue
             }
 
             # Prepare import body using canonical baseline payload builder

@@ -38,6 +38,7 @@ function Import-IntuneNotificationTemplate {
 
     # Prefetch existing templates for duplicate detection
     $existingTemplates = New-HydrationNameTable
+    $existingListFailed = $false
     try {
         Get-GraphPagedResults -Uri "beta/deviceManagement/notificationMessageTemplates?`$select=id,displayName" -ProcessItems {
             param($items)
@@ -50,6 +51,8 @@ function Import-IntuneNotificationTemplate {
             }
         }
     } catch {
+        Write-Warning "Could not retrieve existing notification templates: $_"
+        $existingListFailed = $true
         $existingTemplates = New-HydrationNameTable
     }
 
@@ -127,6 +130,11 @@ function Import-IntuneNotificationTemplate {
                     continue
                 }
                 Write-Verbose "Legacy template '$($template.displayName)' (ID: $existId) no longer exists - proceeding to create"
+            }
+
+            if ($existingListFailed) {
+                $results += New-HydrationLookupFailedResult -Name $displayName -Path $templateFile.FullName -Type 'NotificationTemplate'
+                continue
             }
 
             # Split template into main body and localized messages

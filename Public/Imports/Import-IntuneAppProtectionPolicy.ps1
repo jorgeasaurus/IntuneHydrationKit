@@ -55,6 +55,7 @@ function Import-IntuneAppProtectionPolicy {
     # Prefetch existing policies from selected platform endpoints
     # Note: App protection policies don't support $select for description, so we fetch all properties
     $existingPolicies = New-HydrationNameTable
+    $failedListEndpoints = @()
     foreach ($endpoint in @($endpointInfo | ForEach-Object { $_.Endpoint } | Select-Object -Unique)) {
         try {
             $listUri = $endpoint
@@ -84,6 +85,7 @@ function Import-IntuneAppProtectionPolicy {
             } while ($listUri)
         } catch {
             Write-Warning "Could not retrieve existing policies from $endpoint`: $_"
+            $failedListEndpoints += $endpoint
         }
     }
 
@@ -178,6 +180,11 @@ function Import-IntuneAppProtectionPolicy {
             if ($matchedExistingName) {
                 Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
                 $results += New-HydrationResult -Name $displayName -Id $existingPolicies[$matchedExistingName].Id -Path $templateFile.FullName -Type 'AppProtection' -Action 'Skipped' -Status 'Already exists'
+                continue
+            }
+
+            if ($endpoint -in $failedListEndpoints) {
+                $results += New-HydrationLookupFailedResult -Name $displayName -Path $templateFile.FullName -Type 'AppProtection'
                 continue
             }
 
