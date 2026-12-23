@@ -218,6 +218,23 @@ Describe 'Get-OpenIntuneBaseline' {
             [System.IO.File]::Exists($extractedPolicy) | Should -BeTrue
         }
 
+        It 'Should clean up a partially placed child when populating an existing empty directory fails' {
+            $destPath = Join-Path -Path $TestDrive -ChildPath 'existing-empty-rollback'
+            [System.IO.Directory]::CreateDirectory($destPath) | Out-Null
+
+            Mock Move-HydrationDirectory {
+                # Create a partial child directory before failing to mimic a mid-copy failure
+                [System.IO.Directory]::CreateDirectory($DestinationPath) | Out-Null
+                [System.IO.File]::WriteAllText((Join-Path -Path $DestinationPath -ChildPath 'partial.json'), '{}')
+                throw [System.IO.IOException]::new('Simulated failure while placing child')
+            } -ModuleName IntuneHydrationKit
+
+            { Get-OpenIntuneBaseline -DestinationPath $destPath } |
+                Should -Throw -ExpectedMessage '*Simulated failure while placing child*'
+
+            @(Get-ChildItem -LiteralPath $destPath -Force) | Should -BeNullOrEmpty
+        }
+
         It 'Should overwrite an existing non-empty directory when -Force is specified' {
             $destPath = Join-Path -Path $TestDrive -ChildPath 'overwrite-nonempty'
             [System.IO.Directory]::CreateDirectory($destPath) | Out-Null
@@ -400,6 +417,30 @@ Describe 'Get-OpenIntuneBaseline' {
                         Remove-Item -LiteralPath $linkPath -Force
                     }
                 }
+            }
+        }
+        It 'Should reject a relative chained symlink pointing to a filesystem root even with -Force' {
+            if ($IsWindows) {
+                Set-ItResult -Skipped -Because 'Relative chained symlinks require Developer Mode or elevation on Windows'
+                return
+            }
+
+            $rootPath = [System.IO.Path]::GetPathRoot($TestDrive)
+            $subDir = Join-Path -Path $TestDrive -ChildPath 'chain-sub'
+            [System.IO.Directory]::CreateDirectory($subDir) | Out-Null
+            $absLink = Join-Path -Path $TestDrive -ChildPath 'chain-abs-root'
+            $relLink = Join-Path -Path $subDir -ChildPath 'chain-rel-root'
+            New-Item -ItemType SymbolicLink -Path $absLink -Target $rootPath | Out-Null
+            New-Item -ItemType SymbolicLink -Path $relLink -Target '../chain-abs-root' | Out-Null
+
+            try {
+                { Get-OpenIntuneBaseline -DestinationPath $relLink -Force } |
+                    Should -Throw -ExpectedMessage '*filesystem root*'
+
+                Should -Invoke Invoke-WebRequest -ModuleName IntuneHydrationKit -Exactly 0
+            } finally {
+                Remove-Item -LiteralPath $relLink -Force -ErrorAction SilentlyContinue
+                Remove-Item -LiteralPath $absLink -Force -ErrorAction SilentlyContinue
             }
         }
     }

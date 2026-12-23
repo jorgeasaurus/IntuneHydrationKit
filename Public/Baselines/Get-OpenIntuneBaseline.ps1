@@ -89,17 +89,38 @@
                     break
                 }
 
-                $target = $null
-                if ($fsi.PSObject.Methods.Name -contains 'ResolveLinkTarget') {
-                    try {
-                        $target = $fsi.ResolveLinkTarget($true)
-                    } catch {
-                        $target = $null
+                $targetFull = $null
+                if ($fsi.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+                    if ($fsi.PSObject.Methods.Name -contains 'ResolveLinkTarget') {
+                        try {
+                            $resolvedTarget = $fsi.ResolveLinkTarget($true)
+                            if ($null -ne $resolvedTarget) {
+                                $targetFull = [System.IO.Path]::GetFullPath((& $stripExtendedPrefix -PathValue $resolvedTarget.FullName))
+                            }
+                        } catch {
+                            $targetFull = $null
+                        }
+                    }
+
+                    if (-not $targetFull) {
+                        try {
+                            $item = Get-Item -LiteralPath $candidate -Force -ErrorAction Stop
+                            $rawTarget = if ($item.Target) { @($item.Target)[0] } else { $null }
+                            if ($rawTarget) {
+                                $cleanTarget = & $stripExtendedPrefix -PathValue $rawTarget
+                                $targetFull = if ([System.IO.Path]::IsPathRooted($cleanTarget)) {
+                                    [System.IO.Path]::GetFullPath($cleanTarget)
+                                } else {
+                                    [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($current, $cleanTarget))
+                                }
+                            }
+                        } catch {
+                            $targetFull = $null
+                        }
                     }
                 }
 
-                if ($null -ne $target) {
-                    $targetFull = [System.IO.Path]::GetFullPath((& $stripExtendedPrefix -PathValue $target.FullName))
+                if ($targetFull) {
                     for ($j = $i + 1; $j -lt $segments.Count; $j++) {
                         $targetFull = [System.IO.Path]::Combine($targetFull, $segments[$j])
                     }
@@ -306,6 +327,7 @@
                     try {
                         foreach ($entry in [System.IO.Directory]::EnumerateFileSystemEntries($sourceRoot)) {
                             $targetChildPath = [System.IO.Path]::Combine($resolvedDestinationPath, [System.IO.Path]::GetFileName($entry))
+                            $placedChildren.Add($targetChildPath)
                             if ([System.IO.Directory]::Exists($entry)) {
                                 Move-HydrationDirectory -SourcePath $entry -DestinationPath $targetChildPath
                             } else {
@@ -315,7 +337,6 @@
                                     [System.IO.File]::Copy($entry, $targetChildPath, $true)
                                 }
                             }
-                            $placedChildren.Add($targetChildPath)
                         }
                     } catch {
                         foreach ($placedChild in $placedChildren) {
