@@ -24,7 +24,7 @@ function Get-HydrationTemplates {
         [string]$ResourceType = "template"
     )
 
-    $templates = Get-ChildItem -Path $Path -Filter "*.json" -File -Recurse:$Recurse
+    $templates = Get-ChildItem -LiteralPath $Path -Filter "*.json" -File -Recurse:$Recurse
 
     Write-Verbose "Found $($templates.Count) $ResourceType template(s) in $Path"
 

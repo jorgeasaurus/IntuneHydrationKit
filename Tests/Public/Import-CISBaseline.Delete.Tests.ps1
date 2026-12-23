@@ -63,6 +63,19 @@ Describe 'Import-CISBaseline delete mode' {
         { Import-CISBaseline -RemoveExisting -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } | Should -Throw '*A resolvable CIS baseline template path is required when using -RemoveExisting*'
     }
 
+    It 'Should throw instead of falling back to bundled templates when an explicit BaselinePath does not exist in delete mode' {
+        Mock Invoke-MgGraphRequest {} -ModuleName IntuneHydrationKit
+        Mock Invoke-GraphBatchOperation {} -ModuleName IntuneHydrationKit
+
+        $missingPath = Join-Path 'TestDrive:' 'DoesNotExist-CIS-Delete'
+
+        { Import-CISBaseline -BaselinePath $missingPath -RemoveExisting -TenantId '00000000-0000-0000-0000-000000000001' -Confirm:$false -ErrorAction Stop } |
+            Should -Throw -ErrorId 'BaselinePathNotFound,Import-CISBaseline'
+
+        Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0
+        Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+    }
+
     It 'Should throw when delete mode cannot load template names' {
         Mock Invoke-GraphBatchOperation { } -ModuleName IntuneHydrationKit
 

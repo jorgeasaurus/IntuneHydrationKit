@@ -81,6 +81,53 @@ Describe 'Import-CISBaseline' {
 
             { Import-CISBaseline -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } | Should -Throw '*not found*'
         }
+
+        It 'Should throw instead of falling back to bundled templates when an explicit BaselinePath does not exist' {
+            Mock Invoke-MgGraphRequest {} -ModuleName IntuneHydrationKit
+            Mock Invoke-GraphBatchOperation {} -ModuleName IntuneHydrationKit
+
+            $missingPath = Join-Path 'TestDrive:' 'DoesNotExist-CIS'
+
+            { Import-CISBaseline -BaselinePath $missingPath -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } |
+                Should -Throw -ErrorId 'BaselinePathNotFound,Import-CISBaseline'
+
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+        }
+
+        It 'Should import and delete end-to-end when an explicit BaselinePath contains literal brackets' {
+            $bracketDir = Join-Path $TestDrive '[IHD] CustomCIS'
+            $catDir = Join-Path $bracketDir '8.0 - Windows 11 Benchmarks'
+            $null = [System.IO.Directory]::CreateDirectory($catDir)
+            $policyJson = @{
+                '@odata.type' = '#microsoft.graph.deviceManagementConfigurationPolicy'
+                name          = 'Bracketed CIS Policy'
+                description   = ''
+                platforms     = 'windows10'
+                technologies  = 'mdm'
+                settings      = @()
+            } | ConvertTo-Json
+            [System.IO.File]::WriteAllText((Join-Path $catDir 'BracketedCIS.json'), $policyJson)
+
+            Mock Get-GraphPagedResults {
+                param($Uri, $ProcessItems)
+                $items = @(
+                    @{ id = 'cis-bracket'; name = '[IHD] Bracketed CIS Policy'; description = 'Imported by Intune Hydration Kit' }
+                )
+                if ($ProcessItems) {
+                    if ($Uri -like '*configurationPolicies*') { & $ProcessItems @() }
+                    return
+                }
+                if ($Uri -like '*configurationPolicies*') { return $items }
+                return @()
+            } -ModuleName IntuneHydrationKit
+
+            $createResult = @(Import-CISBaseline -BaselinePath $bracketDir -TenantId '00000000-0000-0000-0000-000000000001' -WhatIf)
+            @($createResult | Where-Object { $_.Action -eq 'WouldCreate' }).Name | Should -Contain '[IHD] Bracketed CIS Policy'
+
+            $deleteResult = @(Import-CISBaseline -BaselinePath $bracketDir -RemoveExisting -TenantId '00000000-0000-0000-0000-000000000001' -WhatIf)
+            @($deleteResult | Where-Object { $_.Action -eq 'WouldDelete' }).Name | Should -Contain '[IHD] Bracketed CIS Policy'
+        }
     }
 
     Context 'Flat Folder Traversal' {

@@ -81,6 +81,61 @@ Describe 'Import-IntuneBaseline' {
 
             { Import-IntuneBaseline -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } | Should -Throw '*not found*'
         }
+
+        It 'Should throw instead of falling back to bundled templates when an explicit BaselinePath does not exist in create or delete mode' {
+            Mock Invoke-MgGraphRequest {} -ModuleName IntuneHydrationKit
+            Mock Invoke-GraphBatchOperation {} -ModuleName IntuneHydrationKit
+
+            $missingPath = Join-Path 'TestDrive:' 'DoesNotExist-OIB'
+
+            { Import-IntuneBaseline -BaselinePath $missingPath -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } |
+                Should -Throw -ErrorId 'BaselinePathNotFound,Import-IntuneBaseline'
+            { Import-IntuneBaseline -BaselinePath $missingPath -RemoveExisting -TenantId '00000000-0000-0000-0000-000000000001' -Confirm:$false -ErrorAction Stop } |
+                Should -Throw -ErrorId 'BaselinePathNotFound,Import-IntuneBaseline'
+
+            $filePath = Join-Path 'TestDrive:' 'not-a-directory.json'
+            '{}' | Set-Content -Path $filePath
+            { Import-IntuneBaseline -BaselinePath $filePath -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } |
+                Should -Throw -ErrorId 'BaselinePathNotFound,Import-IntuneBaseline'
+
+            $wildcardPath = Join-Path 'TestDrive:' '*'
+            { Import-IntuneBaseline -BaselinePath $wildcardPath -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } |
+                Should -Throw -ErrorId 'BaselinePathNotFound,Import-IntuneBaseline'
+
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+        }
+
+        It 'Should import and delete end-to-end when an explicit BaselinePath contains literal brackets' {
+            $bracketDir = Join-Path $TestDrive '[IHD] CustomBaseline'
+            $policyDir = Join-Path $bracketDir 'WINDOWS' 'IntuneManagement'
+            $null = [System.IO.Directory]::CreateDirectory($policyDir)
+            $policyJson = @{
+                '@odata.type' = '#microsoft.graph.windows10GeneralConfiguration'
+                displayName   = 'Bracketed Baseline Policy'
+                description   = ''
+            } | ConvertTo-Json
+            [System.IO.File]::WriteAllText((Join-Path $policyDir 'Bracketed.json'), $policyJson)
+
+            Mock Get-GraphPagedResults {
+                param($Uri, $ProcessItems)
+                $items = @(
+                    @{ id = 'p-bracket'; displayName = '[IHD] Bracketed Baseline Policy'; description = 'Imported by Intune Hydration Kit' }
+                )
+                if ($ProcessItems) {
+                    if ($Uri -like '*deviceConfigurations*') { & $ProcessItems @() }
+                    return
+                }
+                if ($Uri -like '*deviceConfigurations*') { return $items }
+                return @()
+            } -ModuleName IntuneHydrationKit
+
+            $createResult = @(Import-IntuneBaseline -BaselinePath $bracketDir -TenantId '00000000-0000-0000-0000-000000000001' -WhatIf)
+            @($createResult | Where-Object { $_.Action -eq 'WouldCreate' }).Name | Should -Contain '[IHD] Bracketed Baseline Policy'
+
+            $deleteResult = @(Import-IntuneBaseline -BaselinePath $bracketDir -RemoveExisting -TenantId '00000000-0000-0000-0000-000000000001' -WhatIf)
+            @($deleteResult | Where-Object { $_.Action -eq 'WouldDelete' }).Name | Should -Contain '[IHD] Bracketed Baseline Policy'
+        }
     }
 
     Context 'Platform Filtering' {

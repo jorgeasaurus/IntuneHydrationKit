@@ -80,7 +80,7 @@ function Import-CISBaseline {
 
     # Remove existing CIS baseline policies if requested
     if ($RemoveExisting) {
-        if ([string]::IsNullOrWhiteSpace($BaselinePath) -or -not (Test-Path -Path $BaselinePath)) {
+        if ([string]::IsNullOrWhiteSpace($BaselinePath) -or -not (Test-Path -LiteralPath $BaselinePath)) {
             $errorRecord = [System.Management.Automation.ErrorRecord]::new(
                 [System.Exception]::new("A resolvable CIS baseline template path is required when using -RemoveExisting. Unable to load templates from: $BaselinePath"),
                 'BaselinePathRequiredForDelete',
@@ -137,14 +137,14 @@ function Import-CISBaseline {
     }
 
     # Collect all JSON files from category folders (flat structure: category/policy.json)
-    $categoryFolders = Get-ChildItem -Path $BaselinePath -Directory | Where-Object {
+    $categoryFolders = Get-ChildItem -LiteralPath $BaselinePath -Directory | Where-Object {
         $_.Name -notmatch '^\.'
     }
 
     # Collect all policies with their metadata
     $allPolicies = @()
     foreach ($categoryFolder in $categoryFolders) {
-        $jsonFiles = Get-ChildItem -Path $categoryFolder.FullName -Filter "*.json" -File -Recurse
+        $jsonFiles = Get-ChildItem -LiteralPath $categoryFolder.FullName -Filter "*.json" -File -Recurse
         foreach ($jsonFile in $jsonFiles) {
             $allPolicies += @{
                 File     = $jsonFile
@@ -272,7 +272,7 @@ function Import-CISBaseline {
         $policyName = [System.IO.Path]::GetFileNameWithoutExtension($jsonFile.Name)
 
         try {
-            $jsonContent = Get-Content -Path $jsonFile.FullName -Raw -Encoding utf8
+            $jsonContent = Get-Content -LiteralPath $jsonFile.FullName -Raw -Encoding utf8
             $jsonContent = $jsonContent.TrimStart([char]0xFEFF)
             $policyContent = $jsonContent | ConvertFrom-Json
             $odataType = $policyContent.'@odata.type'
