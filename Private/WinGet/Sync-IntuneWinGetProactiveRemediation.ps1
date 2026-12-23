@@ -119,7 +119,7 @@ function Sync-IntuneWinGetProactiveRemediation {
             continue
         }
 
-        $fingerprint = Get-WinGetRemediationFingerprint -PackageIdentifiers $definition.PackageIdentifiers
+        $fingerprint = Get-WinGetRemediationFingerprint -PackageIdentifiers $definition.PackageIdentifiers -Scope $definition.Scope
         if ($ownedExistingRemediation -and [string]$ownedExistingRemediation.description -like "*WinGetPackageFingerprint: $fingerprint*") {
             Write-HydrationLog -Message "  Skipped: $($definition.DisplayName)" -Level Info
             $results.Add((New-HydrationResult -Name $definition.DisplayName -Id $ownedExistingRemediation.id -Type 'WinGetRemediation' -Action 'Skipped' -Status 'Already current'))

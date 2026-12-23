@@ -247,6 +247,35 @@ Describe 'Sync-IntuneWinGetProactiveRemediation' {
         $script:patchedRemediationBody.ContainsKey('@odata.type') | Should -Be $false
     }
 
+    It 'Should replace the scripts of a remediation from an earlier version and then leave it alone' {
+        # Fingerprint that earlier versions wrote for Contoso.Machine: a hash of the package list only.
+        $sha256 = [System.Security.Cryptography.SHA256]::Create()
+        $oldHash = [System.BitConverter]::ToString($sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes('Contoso.Machine'))).Replace('-', '').Substring(0, 16)
+        $script:TenantDescription = "Imported by Intune Hydration Kit`nImported from WinGet`nWinGetRemediationScope: system`nWinGetPackageFingerprint: $oldHash"
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri, $Body)
+
+            if ($Method -eq 'GET' -and $Uri -like '*System*') {
+                return @{ value = @(@{ id = 'existing-system'; displayName = 'WinGet App Updates (System)'; description = $script:TenantDescription }) }
+            }
+            if ($Method -eq 'PATCH') {
+                $script:TenantDescription = $Body.description
+                $script:PatchedScripts = @($Body.detectionScriptContent, $Body.remediationScriptContent) |
+                    ForEach-Object { [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($_)) }
+            }
+            return @{ value = @() }
+        } -ModuleName IntuneHydrationKit
+
+        $sync = { param([object[]]$Templates) Sync-IntuneWinGetProactiveRemediation -Templates $Templates }
+        $first = & $script:TestModule $sync @($script:testTemplates[0])
+        $second = & $script:TestModule $sync @($script:testTemplates[0])
+
+        $first[0].Action | Should -Be 'Updated'
+        $script:PatchedScripts | Should -HaveCount 2
+        $script:PatchedScripts | ForEach-Object { $_ | Should -BeLike '*$machineWingetExe*' }
+        $second[0].Status | Should -Be 'Already current'
+    }
+
     It 'Should delete an owned remediation when the current template set has no packages for its scope' {
         Mock Invoke-HydrationGraphRequest {
             param($Method, $Uri, $Body)
