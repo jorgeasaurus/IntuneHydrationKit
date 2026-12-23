@@ -96,17 +96,18 @@ Describe 'Import-CISBaseline' {
         }
 
         It 'Should import and delete end-to-end when an explicit BaselinePath contains literal brackets' {
-            $bracketDir = Join-Path 'TestDrive:' '[IHD] CustomCIS'
+            $bracketDir = Join-Path $TestDrive '[IHD] CustomCIS'
             $catDir = Join-Path $bracketDir '8.0 - Windows 11 Benchmarks'
-            New-Item -Path $catDir -ItemType Directory -Force | Out-Null
-            @{
+            $null = [System.IO.Directory]::CreateDirectory($catDir)
+            $policyJson = @{
                 '@odata.type' = '#microsoft.graph.deviceManagementConfigurationPolicy'
                 name          = 'Bracketed CIS Policy'
                 description   = ''
                 platforms     = 'windows10'
                 technologies  = 'mdm'
                 settings      = @()
-            } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $catDir 'BracketedCIS.json') -Encoding utf8
+            } | ConvertTo-Json
+            [System.IO.File]::WriteAllText((Join-Path $catDir 'BracketedCIS.json'), $policyJson)
 
             Mock Get-GraphPagedResults {
                 param($Uri, $ProcessItems)

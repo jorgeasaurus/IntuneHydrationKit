@@ -107,14 +107,15 @@ Describe 'Import-IntuneBaseline' {
         }
 
         It 'Should import and delete end-to-end when an explicit BaselinePath contains literal brackets' {
-            $bracketDir = Join-Path 'TestDrive:' '[IHD] CustomBaseline'
-            $policyDir = Join-Path $bracketDir 'WINDOWS/IntuneManagement'
-            New-Item -Path $policyDir -ItemType Directory -Force | Out-Null
-            @{
+            $bracketDir = Join-Path $TestDrive '[IHD] CustomBaseline'
+            $policyDir = Join-Path $bracketDir 'WINDOWS' 'IntuneManagement'
+            $null = [System.IO.Directory]::CreateDirectory($policyDir)
+            $policyJson = @{
                 '@odata.type' = '#microsoft.graph.windows10GeneralConfiguration'
                 displayName   = 'Bracketed Baseline Policy'
                 description   = ''
-            } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $policyDir 'Bracketed.json') -Encoding utf8
+            } | ConvertTo-Json
+            [System.IO.File]::WriteAllText((Join-Path $policyDir 'Bracketed.json'), $policyJson)
 
             Mock Get-GraphPagedResults {
                 param($Uri, $ProcessItems)
