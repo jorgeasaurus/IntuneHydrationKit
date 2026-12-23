@@ -309,8 +309,18 @@ Describe 'Invoke-IntuneHydration with an access token' {
         $script:LogMessages -join "`n" | Should -Not -BeLike "*$script:TestSignature*"
     }
 
-    It 'requires -AccessToken for accessToken mode and never reads a token from the settings file' {
+    It 'rejects a token in the settings file without repeating it' {
         $settingsPath = New-TestSettingsFile -Authentication @{ mode = 'accessToken'; accessToken = $script:AppOnlyToken }
+
+        $thrown = try { Invoke-IntuneHydration -SettingsPath $settingsPath 6>$null } catch { $_ }
+
+        $thrown.Exception.Message | Should -BeLike '*Unknown setting(s): root.authentication.accessToken.*'
+        $thrown.Exception.Message | Should -Not -BeLike "*$script:AppOnlyToken*"
+        Should -Invoke Connect-MgGraph -ModuleName IntuneHydrationKit -Times 0 -Exactly
+    }
+
+    It 'requires -AccessToken for accessToken mode' {
+        $settingsPath = New-TestSettingsFile -Authentication @{ mode = 'accessToken' }
 
         { Invoke-IntuneHydration -SettingsPath $settingsPath 6>$null } | Should -Throw -ErrorId 'AccessTokenRequired,*'
 

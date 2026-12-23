@@ -130,6 +130,22 @@ function Resolve-HydrationSettingsSchema {
             [string]$ObjectPath
         )
 
+        # Key lookups are case-sensitive, so a misspelled or mis-cased key would silently take the schema
+        # default: "dryrun": true would run live. The message names keys only, never their values.
+        if ($ObjectSchema.ContainsKey('additionalProperties') -and $ObjectSchema.additionalProperties -eq $false) {
+            $knownKeys = @($ObjectSchema.properties.Keys)
+            $unknownKeys = @(
+                foreach ($key in @($SettingsObject.Keys | Sort-Object)) {
+                    if ($key -cin $knownKeys) { continue }
+                    $suggestion = $knownKeys | Where-Object { $_ -eq $key } | Select-Object -First 1
+                    if ($suggestion) { "$ObjectPath.$key (did you mean '$suggestion'?)" } else { "$ObjectPath.$key" }
+                }
+            )
+            if ($unknownKeys.Count -gt 0) {
+                New-SettingsValidationError -Message "Unknown setting(s): $($unknownKeys -join ', '). Keys are case-sensitive." -ErrorId 'UnknownSetting' -Category ([System.Management.Automation.ErrorCategory]::InvalidData) -TargetObject $ObjectPath
+            }
+        }
+
         foreach ($requiredProperty in @($ObjectSchema.required | Where-Object { $null -ne $_ })) {
             if (-not $SettingsObject.Contains($requiredProperty)) {
                 New-SettingsValidationError -Message "Missing required field: $ObjectPath.$requiredProperty" -ErrorId 'MissingRequiredSetting' -Category ([System.Management.Automation.ErrorCategory]::InvalidData) -TargetObject "$ObjectPath.$requiredProperty"

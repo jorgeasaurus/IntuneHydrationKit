@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Unknown settings keys are rejected**: `Import-HydrationSettings` now throws on a key that is not in `settings.schema.json`, and suggests the right spelling when only the case differs. Before, `"DryRun": true` or a misspelled import key was ignored and the schema default applied, so a planned dry run ran live. `$schema` and the retired top-level `openIntuneBaseline` section are still accepted.
+
 ### Fixed
 
 - **Unified Graph not-found checks**: Added `Test-GraphResourceNotFound` as the single shared check for missing or already-deleted Microsoft Graph resources (HTTP `404`, and HTTP `400` with `error.code = 'ResourceNotFound'`, without masking other `400` validation errors or `403`/`5xx` errors). Unified batch DELETE (`Invoke-GraphBatchOperation`), `Test-GraphResourceExists`, `Wait-IntuneWin32AppRemoval`, `Add-HydrationGroupServicePrincipalOwner`, `Remove-HydrationComplianceScript`, `Import-CISBaseline`, `Import-IntuneCompliancePolicy`, `Import-IntuneNotificationTemplate`, and the smoke sweeper (`scripts/smoke/Remove-SmokeObject.ps1` via `SmokeTenant.psm1`) to use it, and added an AST architecture guard in `Tests/Architecture.Tests.ps1` preventing new inline `404`/`ResourceNotFound` checks outside the helper.
