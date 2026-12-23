@@ -16,8 +16,14 @@ function Resolve-HydrationDeleteDecision {
         [AllowNull()]
         [System.Collections.Generic.HashSet[string]]$KnownTemplateNames,
 
+        # For types without a marker field. The name is the only proof of ownership, so it must
+        # carry the import prefix: a bare template name may belong to an admin's own object.
         [Parameter()]
         [switch]$NameOnly,
+
+        [Parameter()]
+        [AllowEmptyString()]
+        [string]$NamePrefix,
 
         [Parameter()]
         [switch]$MobileAppName,
@@ -59,6 +65,13 @@ function Resolve-HydrationDeleteDecision {
     }
 
     if ($NameOnly) {
+        if (-not $PSBoundParameters.ContainsKey('NamePrefix')) {
+            $NamePrefix = Get-HydrationImportPrefix
+        }
+        if ([string]::IsNullOrEmpty($NamePrefix) -or -not $Name.StartsWith($NamePrefix, [System.StringComparison]::Ordinal)) {
+            return New-Decision $false $false 'ImportPrefixMissing' 'name does not carry the import prefix' $true
+        }
+
         return New-Decision $true $false 'Delete' 'matched hydration delete scope' $true
     }
 

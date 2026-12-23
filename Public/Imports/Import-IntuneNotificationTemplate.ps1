@@ -54,8 +54,8 @@ function Import-IntuneNotificationTemplate {
     }
 
     # Remove existing notification templates if requested
-    # SAFETY: Only delete templates whose names match our template files
-    # Note: Notification templates don't support description field, so we match by name
+    # SAFETY: Only delete templates named with the import prefix plus a name from our template files.
+    # The import writes no hydration marker, so a bare template name may be an admin's own object.
     if ($RemoveExisting) {
         # Build list of template names from our JSON files for name-based matching
         $templateNames = Get-TemplateDisplayNames -TemplateFiles $templateFiles

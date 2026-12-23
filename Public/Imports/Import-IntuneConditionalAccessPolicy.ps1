@@ -108,7 +108,8 @@ function Import-IntuneConditionalAccessPolicy {
 
     # Remove existing CA policies if requested
     # SAFETY: Conditional Access policies do not have a description field, so we identify
-    # policies by matching template names. Additionally, we ONLY delete policies that are
+    # policies by the import prefix plus a template name. A policy with a bare template name may be
+    # an admin's own, so it is never deleted. Additionally, we ONLY delete policies that are
     # in disabled state to prevent accidental deletion of enabled policies.
     if ($RemoveExisting) {
         $loggedEnabledSkips = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -125,7 +126,7 @@ function Import-IntuneConditionalAccessPolicy {
             $skipResults = @()
 
             foreach ($policyName in $CurrentPolicies.Keys) {
-                $deleteDecision = Resolve-HydrationDeleteDecision -Name $policyName -KnownTemplateNames $templateNameSet -NameOnly
+                $deleteDecision = Resolve-HydrationDeleteDecision -Name $policyName -KnownTemplateNames $templateNameSet -NameOnly -NamePrefix $Prefix
                 if (-not $deleteDecision.IsMatch) {
                     Write-Verbose "Skipping '$policyName' - $($deleteDecision.Message)"
                     continue

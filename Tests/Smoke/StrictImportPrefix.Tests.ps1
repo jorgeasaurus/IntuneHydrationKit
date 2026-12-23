@@ -325,6 +325,8 @@ Describe 'Import prefix against a hostile tenant: <TypeName>' -ForEach @(
     Context 'Control: the default prefix [IHD]' {
         BeforeAll {
             $script:Run = Invoke-HostileScenario -Type $script:ObjectTypes[$TypeName] -Prefix '[IHD] '
+            # Types without a marker field: a bare name may be an admin's own object, so delete leaves it.
+            $script:NameOnlyType = [bool]@($script:ObjectTypes[$TypeName].Sets | Where-Object { $_.NameOnly })
         }
 
         It 'Should skip every template as already existing because of the [IHD] and bare objects' {
@@ -336,21 +338,28 @@ Describe 'Import prefix against a hostile tenant: <TypeName>' -ForEach @(
             @($script:Run.Create.Requests | Where-Object Method -NE 'GET') | Should -HaveCount 0
         }
 
-        It 'Should plan to delete the [IHD] and bare objects' {
+        It 'Should plan to delete the [IHD] objects and only the bare objects that carry the marker' {
             $planned = @($script:Run.DeletePlan.Results | Where-Object Action -EQ 'WouldDelete' | ForEach-Object Name)
 
             foreach ($name in $script:Run.TemplateNames) {
-                $planned | Should -Contain $name -Because 'today a bare-named object is a delete candidate'
+                if ($script:NameOnlyType) {
+                    $planned | Should -Not -Contain $name -Because 'nothing proves the kit created it'
+                } else {
+                    $planned | Should -Contain $name -Because 'a bare-named object with the marker is a delete candidate'
+                }
             }
             @($planned | Where-Object { $_ -like '`[IHD`] *' }).Count | Should -BeGreaterThan 0
             @($script:Run.DeletePlan.Requests | Where-Object Method -NE 'GET') | Should -HaveCount 0
         }
 
-        It 'Should delete the [IHD] objects and the bare objects it counts as its own' {
+        It 'Should delete the [IHD] objects and only the bare objects that carry the marker' {
             $deleted = Get-DeletedId -Requests $script:Run.Delete.Requests
 
-            foreach ($id in @($script:Run.Tenant.Variants.Prefixed) + @($script:Run.Tenant.Variants.Bare)) {
+            foreach ($id in $script:Run.Tenant.Variants.Prefixed) {
                 $deleted | Should -Contain $id
+            }
+            foreach ($id in $script:Run.Tenant.Variants.Bare) {
+                if ($script:NameOnlyType) { $deleted | Should -Not -Contain $id } else { $deleted | Should -Contain $id }
             }
         }
 
