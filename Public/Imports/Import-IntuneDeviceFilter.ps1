@@ -54,6 +54,7 @@ function Import-IntuneDeviceFilter {
     # Prefetch existing filters with pagination (OData filter on displayName not supported for this endpoint)
     # Store full filter objects so we can check descriptions later
     $existingFilters = New-HydrationNameTable
+    $existingListFailed = $false
     try {
         $listUri = "beta/deviceManagement/assignmentFilters?`$select=id,displayName,description"
         do {
@@ -80,7 +81,7 @@ function Import-IntuneDeviceFilter {
         } while ($listUri)
     } catch {
         Write-Warning "Could not retrieve existing filters: $_"
-        $existingFilters = New-HydrationNameTable
+        $existingListFailed = $true
     }
 
     # Remove existing filters if requested
@@ -177,6 +178,11 @@ function Import-IntuneDeviceFilter {
                 if ($existingEntry) {
                     Write-HydrationLog -Message "  Skipped: $existingName" -Level Info
                     $results += New-HydrationResult -Name $existingName -TemplatePath $templateFile.FullName -Id $existingEntry.Id -Platform $filter.platform -Type 'DeviceFilter' -Action 'Skipped' -Status 'Already exists'
+                    continue
+                }
+
+                if ($existingListFailed) {
+                    $results += New-HydrationLookupFailedResult -Name $prefixedName -Path $templateFile.FullName -Type 'DeviceFilter'
                     continue
                 }
 

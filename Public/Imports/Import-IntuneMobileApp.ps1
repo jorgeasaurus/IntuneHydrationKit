@@ -86,6 +86,7 @@ function Import-IntuneMobileApp {
 
     # Prefetch existing mobile apps (paged)
     $existingApps = New-HydrationNameTable
+    $existingListFailed = $false
     $listUri = "beta/deviceAppManagement/mobileApps?`$select=id,displayName,notes"
     try {
         do {
@@ -114,6 +115,7 @@ function Import-IntuneMobileApp {
         } while ($listUri)
     } catch {
         Write-Warning "Failed to list existing mobile apps: $($_.Exception.Message)"
+        $existingListFailed = $true
     }
 
     $results = @()
@@ -178,6 +180,11 @@ function Import-IntuneMobileApp {
             if ($matchedName) {
                 Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
                 $results += New-HydrationResult -Name $displayName -Id $existingApps[$matchedName].Id -Path $templateFile.FullName -Type 'MobileApp' -Action 'Skipped' -Status 'Already exists'
+                continue
+            }
+
+            if ($existingListFailed) {
+                $results += New-HydrationLookupFailedResult -Name $displayName -Path $templateFile.FullName -Type 'MobileApp'
                 continue
             }
 

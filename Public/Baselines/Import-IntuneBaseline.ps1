@@ -200,6 +200,7 @@ function Import-IntuneBaseline {
 
     # Pre-fetch existing policies from selected template endpoints to avoid repeated API calls
     $endpointPolicyCache = @{}
+    $failedCacheEndpoints = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $uniqueEndpointSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($policyFolder in $activePolicyFolders) {
         $folderName = $policyFolder.PolicyType
@@ -256,8 +257,8 @@ function Import-IntuneBaseline {
                 }
             }
         } catch {
-            # Endpoint might not support listing, continue without cache for this endpoint
-            Write-Verbose "Could not cache policies from $cacheEndpoint - will check individually"
+            Write-Warning "Could not list existing policies from $cacheEndpoint`: $_"
+            [void]$failedCacheEndpoints.Add($cacheEndpoint)
         }
     }
 
@@ -356,6 +357,11 @@ function Import-IntuneBaseline {
                         continue
                     }
 
+                    if ($failedCacheEndpoints.Contains($typeEndpoint)) {
+                        $results += New-HydrationLookupFailedResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName"
+                        continue
+                    }
+
                     # Prepare import body using canonical baseline payload builder
                     $importBody = ConvertTo-HydrationBaselinePayload -PolicyContent $policyContent -DisplayName $displayName -Endpoint $typeEndpoint
 
@@ -390,6 +396,7 @@ function Import-IntuneBaseline {
 
         # Pre-fetch existing policies for this endpoint to avoid repeated API calls (page through all results)
         $existingPolicies = New-HydrationNameTable
+        $existingListFailed = $false
         try {
             Get-GraphPagedResults -Uri "beta/$endpoint" -ProcessItems {
                 param($items)
@@ -401,8 +408,8 @@ function Import-IntuneBaseline {
                 }
             }
         } catch {
-            # Endpoint might not support listing, continue without cache
-            Write-Verbose "Could not cache policies from $endpoint - will check individually"
+            Write-Warning "Could not list existing policies from $endpoint`: $_"
+            $existingListFailed = $true
         }
 
         foreach ($jsonFile in $jsonFiles) {
@@ -442,6 +449,11 @@ function Import-IntuneBaseline {
                 if ($existingPolicy -and $ImportMode -eq 'SkipIfExists') {
                     Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
                     $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status 'Already exists'
+                    continue
+                }
+
+                if ($existingListFailed) {
+                    $results += New-HydrationLookupFailedResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName"
                     continue
                 }
 

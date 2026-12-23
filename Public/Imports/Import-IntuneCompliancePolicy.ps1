@@ -46,6 +46,7 @@ function Import-IntuneCompliancePolicy {
     # Prefetch existing compliance policies (paged) from both classic and linux endpoints
     # Store full policy objects so we can check descriptions later
     $existingPolicies = New-HydrationNameTable
+    $failedListEndpoints = @()
     # Each endpoint has different property names - use endpoint-specific $select
     $includeAllPlatforms = -not $Platform -or $Platform -contains 'All'
     $includeLinuxCompliance = $includeAllPlatforms -or $Platform -contains 'Linux'
@@ -87,6 +88,7 @@ function Import-IntuneCompliancePolicy {
             } while ($listUri)
         } catch {
             Write-Warning "Failed to list compliance policies from $($ep.Uri): $_"
+            $failedListEndpoints += $ep.Uri
             continue
         }
     }
@@ -232,6 +234,11 @@ function Import-IntuneCompliancePolicy {
                 continue
             }
 
+            if ("beta/$endpoint" -in $failedListEndpoints) {
+                $results += New-HydrationLookupFailedResult -Name $displayName -Path $templateFile.FullName -Type 'CompliancePolicy'
+                continue
+            }
+
             $importBody = Copy-DeepObject -InputObject $template
             Remove-ReadOnlyGraphProperties -InputObject $importBody
 
@@ -297,6 +304,7 @@ function Import-IntuneCompliancePolicy {
     # The default prefix reuses any compliance script with the bare name. A custom import prefix (strict
     # mode) reuses only a script with exactly the prefixed name and the hydration marker.
     $existingComplianceScripts = New-HydrationNameTable
+    $scriptListFailed = $false
     $strictScriptMatch = $script:StrictImportPrefix -eq $true
     $scriptSelect = if ($strictScriptMatch) { 'id,displayName,description' } else { 'id,displayName' }
     if ($customPoliciesToCreate.Count -gt 0) {
@@ -315,6 +323,7 @@ function Import-IntuneCompliancePolicy {
             }
         } catch {
             Write-Warning "Failed to prefetch compliance scripts: $_"
+            $scriptListFailed = $true
         }
     }
 
@@ -334,6 +343,9 @@ function Import-IntuneCompliancePolicy {
             $scriptId = $null
             if ($existingComplianceScripts.ContainsKey($scriptDisplayName)) {
                 $scriptId = $existingComplianceScripts[$scriptDisplayName]
+            } elseif ($scriptListFailed) {
+                $results += New-HydrationLookupFailedResult -Name $displayName -Path $templateFile.FullName -Type 'CompliancePolicy'
+                continue
             } elseif ($scriptDefinition -and $scriptDefinition.detectionScriptContentBase64) {
                 # Create the compliance script
                 $scriptDescription = if ($scriptDefinition.description) { $scriptDefinition.description } else { "" }

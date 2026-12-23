@@ -74,6 +74,8 @@ function Import-IntuneConditionalAccessPolicy {
 
     $results = @()
 
+    $listState = @{ Failed = $false }
+
     function Get-ExistingConditionalAccessPolicies {
         $policies = New-HydrationNameTable
 
@@ -91,6 +93,7 @@ function Import-IntuneConditionalAccessPolicy {
             }
         } catch {
             Write-Warning "Could not retrieve existing CA policies: $_"
+            $listState.Failed = $true
         }
 
         return $policies
@@ -240,6 +243,11 @@ function Import-IntuneConditionalAccessPolicy {
                 $existingPolicy = $existingPolicies[$existingPolicyName]
                 Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
                 $results += New-HydrationResult -Name $displayName -TemplatePath $templateFile.FullName -Type 'ConditionalAccessPolicy' -Id $existingPolicy.Id -Action 'Skipped' -Status 'Already exists' -State $existingPolicy.State
+                continue
+            }
+
+            if ($listState.Failed) {
+                $results += New-HydrationLookupFailedResult -Name $displayName -Path $templateFile.FullName -Type 'ConditionalAccessPolicy'
                 continue
             }
 
