@@ -274,6 +274,46 @@ Describe 'Get-OpenIntuneBaseline' {
             [System.IO.File]::ReadAllText($existingFile) | Should -Be 'survives extract failure'
         }
 
+        It 'Should restore the previous destination when placement fails during -Force overwrite' {
+            $destPath = Join-Path -Path $TestDrive -ChildPath 'rollback-on-placement-fail'
+            [System.IO.Directory]::CreateDirectory($destPath) | Out-Null
+            $existingFile = Join-Path -Path $destPath -ChildPath 'keep-me.txt'
+            [System.IO.File]::WriteAllText($existingFile, 'survives placement failure')
+
+            Mock Move-HydrationDirectory {
+                # Simulate a partial placement before failing
+                [System.IO.Directory]::CreateDirectory($DestinationPath) | Out-Null
+                [System.IO.File]::WriteAllText((Join-Path -Path $DestinationPath -ChildPath 'partial.tmp'), 'half-written')
+                throw [System.IO.IOException]::new('Simulated disk full during placement')
+            } -ModuleName IntuneHydrationKit
+
+            { Get-OpenIntuneBaseline -DestinationPath $destPath -Force } |
+                Should -Throw -ExpectedMessage '*Simulated disk full during placement*'
+
+            [System.IO.File]::Exists($existingFile) | Should -BeTrue
+            [System.IO.File]::ReadAllText($existingFile) | Should -Be 'survives placement failure'
+            [System.IO.File]::Exists((Join-Path -Path $destPath -ChildPath 'partial.tmp')) | Should -BeFalse
+            @(Get-ChildItem -LiteralPath $TestDrive -Filter '.oib-backup-*' -Force) | Should -BeNullOrEmpty
+        }
+
+        It 'Should refuse overwrite when content appears in DestinationPath while downloading without -Force' {
+            $destPath = Join-Path -Path $TestDrive -ChildPath 'toctou-race'
+            [System.IO.Directory]::CreateDirectory($destPath) | Out-Null
+            $racedFile = Join-Path -Path $destPath -ChildPath 'created-during-download.txt'
+
+            $script:ToctouTarget = $racedFile
+            Mock Invoke-WebRequest {
+                [System.IO.File]::WriteAllText($script:ToctouTarget, 'created concurrently')
+                Copy-Item -LiteralPath $script:FixtureZip -Destination $OutFile -Force
+            } -ModuleName IntuneHydrationKit
+
+            { Get-OpenIntuneBaseline -DestinationPath $destPath } |
+                Should -Throw -ExpectedMessage '*already exists and is not empty*Specify -Force*'
+
+            [System.IO.File]::Exists($racedFile) | Should -BeTrue
+            [System.IO.File]::ReadAllText($racedFile) | Should -Be 'created concurrently'
+        }
+
         It 'Should handle literal bracketed destination paths without matching sibling folders' {
             $siblingDir = Join-Path -Path $TestDrive -ChildPath 'I CustomOIB'
             [System.IO.Directory]::CreateDirectory($siblingDir) | Out-Null
@@ -286,6 +326,7 @@ Describe 'Get-OpenIntuneBaseline' {
             $result | Should -Be $bracketedDest
             [System.IO.File]::Exists((Join-Path -Path $bracketedDest -ChildPath 'WINDOWS/SettingsCatalog/sample-policy.json')) | Should -BeTrue
             [System.IO.File]::Exists($siblingFile) | Should -BeTrue
+            [System.IO.Directory]::Exists((Join-Path -Path $siblingDir -ChildPath 'WINDOWS')) | Should -BeFalse
         }
     }
 
@@ -318,29 +359,82 @@ Describe 'Get-OpenIntuneBaseline' {
 
             Should -Invoke Invoke-WebRequest -ModuleName IntuneHydrationKit -Exactly 0
         }
+
+        It 'Should reject a symlink or junction pointing to the system temporary directory even with -Force' {
+            $linkPath = Join-Path -Path $TestDrive -ChildPath 'alias-to-temp'
+            $linkType = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
+            New-Item -ItemType $linkType -Path $linkPath -Target ([System.IO.Path]::GetTempPath()) | Out-Null
+
+            try {
+                { Get-OpenIntuneBaseline -DestinationPath $linkPath -Force } |
+                    Should -Throw -ExpectedMessage '*temporary directory*'
+
+                Should -Invoke Invoke-WebRequest -ModuleName IntuneHydrationKit -Exactly 0
+            } finally {
+                if (Test-Path -LiteralPath $linkPath) {
+                    if ($IsWindows) {
+                        [System.IO.Directory]::Delete($linkPath)
+                    } else {
+                        Remove-Item -LiteralPath $linkPath -Force
+                    }
+                }
+            }
+        }
+
+        It 'Should reject a symlink or junction pointing to a filesystem root even with -Force' {
+            $rootPath = [System.IO.Path]::GetPathRoot($TestDrive)
+            $linkPath = Join-Path -Path $TestDrive -ChildPath 'alias-to-root'
+            $linkType = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
+            New-Item -ItemType $linkType -Path $linkPath -Target $rootPath | Out-Null
+
+            try {
+                { Get-OpenIntuneBaseline -DestinationPath $linkPath -Force } |
+                    Should -Throw -ExpectedMessage '*filesystem root*'
+
+                Should -Invoke Invoke-WebRequest -ModuleName IntuneHydrationKit -Exactly 0
+            } finally {
+                if (Test-Path -LiteralPath $linkPath) {
+                    if ($IsWindows) {
+                        [System.IO.Directory]::Delete($linkPath)
+                    } else {
+                        Remove-Item -LiteralPath $linkPath -Force
+                    }
+                }
+            }
+        }
     }
 
     Context 'Default Temp Destination Handling' {
-        BeforeAll {
-            Mock Invoke-WebRequest { } -ModuleName IntuneHydrationKit
-            Mock Expand-Archive { } -ModuleName IntuneHydrationKit
-            Mock Get-ChildItem {
-                [PSCustomObject]@{ FullName = 'existing-item'; Name = 'existing-item'; PSIsContainer = $false }
-            } -ModuleName IntuneHydrationKit
-            Mock Remove-Item { } -ModuleName IntuneHydrationKit
-            Mock Move-Item { } -ModuleName IntuneHydrationKit
-            Mock Test-Path { $true } -ModuleName IntuneHydrationKit
-        }
-
         It 'Should use temp directory and refresh it without requiring -Force when DestinationPath is omitted' {
             $expectedDefault = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath 'OpenIntuneBaseline'
+            $savedBackup = $null
+            if (Test-Path -LiteralPath $expectedDefault) {
+                $savedBackup = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ("OIB-TestBackup-" + [guid]::NewGuid().ToString('N'))
+                [System.IO.Directory]::Move($expectedDefault, $savedBackup)
+            }
 
-            $result = Get-OpenIntuneBaseline
+            try {
+                [System.IO.Directory]::CreateDirectory($expectedDefault) | Out-Null
+                $staleFile = Join-Path -Path $expectedDefault -ChildPath 'stale.txt'
+                [System.IO.File]::WriteAllText($staleFile, 'old temp cache')
 
-            $result | Should -Be $expectedDefault
-            Should -Invoke Invoke-WebRequest -ModuleName IntuneHydrationKit -Times 1 -Scope It
-            Should -Invoke Remove-Item -ModuleName IntuneHydrationKit -ParameterFilter {
-                $LiteralPath -eq $expectedDefault -and $Recurse -eq $true -and $Force -eq $true
+                $script:DefaultFixtureZip = New-TestBaselineZip -WorkRoot $TestDrive
+                Mock Invoke-WebRequest {
+                    Copy-Item -LiteralPath $script:DefaultFixtureZip -Destination $OutFile -Force
+                } -ModuleName IntuneHydrationKit
+
+                $result = Get-OpenIntuneBaseline
+
+                $result | Should -Be $expectedDefault
+                [System.IO.File]::Exists($staleFile) | Should -BeFalse
+                [System.IO.File]::Exists((Join-Path -Path $expectedDefault -ChildPath 'WINDOWS/SettingsCatalog/sample-policy.json')) | Should -BeTrue
+            } finally {
+                if (Test-Path -LiteralPath $expectedDefault) {
+                    Remove-Item -LiteralPath $expectedDefault -Recurse -Force -ErrorAction SilentlyContinue
+                }
+                if ($savedBackup -and (Test-Path -LiteralPath $savedBackup)) {
+                    [System.IO.Directory]::Move($savedBackup, $expectedDefault)
+                }
             }
         }
     }
