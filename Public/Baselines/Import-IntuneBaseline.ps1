@@ -108,7 +108,11 @@ function Import-IntuneBaseline {
             $deleteEndpoints += 'beta/deviceAppManagement/iosManagedAppProtections'
         }
 
-        $policiesToDelete = @(Get-HydrationDeleteCandidates -Endpoint $deleteEndpoints -KnownTemplateNames $knownTemplateNames)
+        $listFailures = [System.Collections.Generic.List[object]]::new()
+        $policiesToDelete = @(Get-HydrationDeleteCandidates -Endpoint $deleteEndpoints -KnownTemplateNames $knownTemplateNames -ListFailures $listFailures)
+        foreach ($failure in $listFailures) {
+            $results += New-HydrationLookupFailedResult -Name $failure.Endpoint -Type 'BaselinePolicy' -Delete -ErrorRecord $failure.ErrorRecord
+        }
 
         if ($policiesToDelete.Count -eq 0) {
             Write-Verbose "No baseline policies found to delete"

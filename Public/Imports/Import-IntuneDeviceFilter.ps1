@@ -55,6 +55,7 @@ function Import-IntuneDeviceFilter {
     # Store full filter objects so we can check descriptions later
     $existingFilters = New-HydrationNameTable
     $existingListFailed = $false
+    $existingListError = $null
     try {
         $listUri = "beta/deviceManagement/assignmentFilters?`$select=id,displayName,description"
         do {
@@ -82,11 +83,16 @@ function Import-IntuneDeviceFilter {
     } catch {
         Write-Warning "Could not retrieve existing filters: $_"
         $existingListFailed = $true
+        $existingListError = $_
     }
 
     # Remove existing filters if requested
     # SAFETY: Only delete filters that have "Imported by Intune Hydration Kit" in description
     if ($RemoveExisting) {
+        if ($existingListFailed) {
+            $results += New-HydrationLookupFailedResult -Name 'Device filters' -Type 'DeviceFilter' -Delete -ErrorRecord $existingListError
+        }
+
         # Load template names to scope deletes to only filters this kit would create
         $knownTemplateNames = Get-TemplateDisplayNames -TemplateFiles $templateFiles -ArrayProperty 'filters'
 

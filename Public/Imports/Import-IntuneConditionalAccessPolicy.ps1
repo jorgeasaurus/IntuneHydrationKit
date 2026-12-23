@@ -74,10 +74,12 @@ function Import-IntuneConditionalAccessPolicy {
 
     $results = @()
 
-    $listState = @{ Failed = $false }
+    $listState = @{ Failed = $false; ErrorRecord = $null }
 
     function Get-ExistingConditionalAccessPolicies {
         $policies = New-HydrationNameTable
+        $listState.Failed = $false
+        $listState.ErrorRecord = $null
 
         try {
             Get-GraphPagedResults -Uri "beta/identity/conditionalAccess/policies?`$select=id,displayName,state" -ProcessItems {
@@ -94,6 +96,7 @@ function Import-IntuneConditionalAccessPolicy {
         } catch {
             Write-Warning "Could not retrieve existing CA policies: $_"
             $listState.Failed = $true
+            $listState.ErrorRecord = $_
         }
 
         return $policies
@@ -115,6 +118,10 @@ function Import-IntuneConditionalAccessPolicy {
     # an admin's own, so it is never deleted. Additionally, we ONLY delete policies that are
     # in disabled state to prevent accidental deletion of enabled policies.
     if ($RemoveExisting) {
+        if ($listState.Failed) {
+            $results += New-HydrationLookupFailedResult -Name 'Conditional Access policies' -Type 'ConditionalAccessPolicy' -Delete -ErrorRecord $listState.ErrorRecord
+        }
+
         $loggedEnabledSkips = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $completedDeleteNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $maxDeletePasses = 5
@@ -195,6 +202,10 @@ function Import-IntuneConditionalAccessPolicy {
             }
 
             $currentPolicies = Get-ExistingConditionalAccessPolicies
+            if ($listState.Failed) {
+                $results += New-HydrationLookupFailedResult -Name 'Conditional Access policies' -Type 'ConditionalAccessPolicy' -Delete -ErrorRecord $listState.ErrorRecord
+                break
+            }
             $deleteCandidateState = Get-ConditionalAccessPoliciesToDelete -CurrentPolicies $currentPolicies
             $results += $deleteCandidateState.SkipResults
             $policiesToDelete = $deleteCandidateState.PoliciesToDelete

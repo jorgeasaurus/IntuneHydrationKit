@@ -17,6 +17,9 @@ function Get-HydrationDeleteCandidates {
     .PARAMETER CandidateFilter
         Optional predicate for endpoints that contain multiple Graph resource types.
         The object is skipped when the predicate returns false.
+    .PARAMETER ListFailures
+        Optional list populated with objects containing Endpoint and ErrorRecord for each
+        endpoint whose Graph list query failed.
     .OUTPUTS
         hashtable[] containing Name, Id, and Url for batch delete operations.
     #>
@@ -37,7 +40,11 @@ function Get-HydrationDeleteCandidates {
 
         [Parameter()]
         [AllowNull()]
-        [scriptblock]$CandidateFilter
+        [scriptblock]$CandidateFilter,
+
+        [Parameter()]
+        [AllowNull()]
+        [System.Collections.IList]$ListFailures
     )
 
     $deleteCandidates = @()
@@ -133,6 +140,12 @@ function Get-HydrationDeleteCandidates {
             }
         } catch {
             Write-Warning "Failed to list policies from $currentEndpoint : $_"
+            if ($null -ne $ListFailures) {
+                $null = $ListFailures.Add([pscustomobject]@{
+                        Endpoint    = $currentEndpoint
+                        ErrorRecord = $_
+                    })
+            }
         }
     }
 
