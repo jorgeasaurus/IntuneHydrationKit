@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- **WinGet bootstrap runs from Program Files**: The generated install, uninstall, detection and remediation scripts keep the bootstrapped WinGet in `%ProgramFiles%\IntuneHydrationKit\WinGet` and stage downloads next to it. Before, SYSTEM ran `winget.exe` from `%ProgramData%\Microsoft.DesktopAppInstaller` and the VC++ installer from a fixed folder under the temp path, where a standard user can create files. Apps imported by earlier versions keep the old scripts until they are deleted and imported again.
+- **WinGet bootstrap runs from Program Files**: The generated install, uninstall, detection and remediation scripts keep the bootstrapped WinGet in `%ProgramFiles%\IntuneHydrationKit\WinGet` and stage downloads next to it. Before, SYSTEM ran `winget.exe` from `%ProgramData%\Microsoft.DesktopAppInstaller` and the VC++ installer from a fixed folder under the temp path, where a standard user can create files. WinGet remediations from earlier versions get the new scripts on the next run, because their fingerprint now covers the scripts and not only the package list. Apps imported by earlier versions keep the old scripts until they are deleted and imported again.
 
 ## [1.5.2] - 2026-12-09
 
