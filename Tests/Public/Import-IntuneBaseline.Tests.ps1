@@ -98,8 +98,28 @@ Describe 'Import-IntuneBaseline' {
             { Import-IntuneBaseline -BaselinePath $filePath -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } |
                 Should -Throw -ErrorId 'BaselinePathNotFound,Import-IntuneBaseline'
 
+            $wildcardPath = Join-Path 'TestDrive:' '*'
+            { Import-IntuneBaseline -BaselinePath $wildcardPath -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } |
+                Should -Throw -ErrorId 'BaselinePathNotFound,Import-IntuneBaseline'
+
             Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0
             Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+        }
+
+        It 'Should accept an explicit BaselinePath whose folder name contains literal brackets' {
+            $bracketDir = Join-Path 'TestDrive:' '[IHD] CustomBaseline'
+            New-Item -Path $bracketDir -ItemType Directory -Force | Out-Null
+
+            InModuleScope IntuneHydrationKit -Parameters @{ Path = $bracketDir } {
+                param($Path)
+                function Test-Caller {
+                    [CmdletBinding()]
+                    param([string]$TargetPath)
+                    Resolve-HydrationBaselineContext -TenantId '00000000-0000-0000-0000-000000000001' -BaselinePath $TargetPath -TemplateSubfolder 'OpenIntuneBaseline' -Label 'OpenIntuneBaseline' -CommandRuntime $PSCmdlet
+                }
+                $ctx = Test-Caller -TargetPath $Path
+                $ctx.BaselinePath | Should -Be $Path
+            }
         }
     }
 

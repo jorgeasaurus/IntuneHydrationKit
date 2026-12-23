@@ -44,7 +44,7 @@ function Resolve-HydrationBaselineContext {
 
     $resolvedBaselinePath = $BaselinePath
     if (-not [string]::IsNullOrEmpty($resolvedBaselinePath)) {
-        if ([string]::IsNullOrWhiteSpace($resolvedBaselinePath) -or -not (Test-Path -Path $resolvedBaselinePath -PathType Container)) {
+        if ([string]::IsNullOrWhiteSpace($resolvedBaselinePath) -or -not (Test-Path -LiteralPath $resolvedBaselinePath -PathType Container)) {
             $errorRecord = [System.Management.Automation.ErrorRecord]::new(
                 [System.Exception]::new("Specified $Label path not found or is not a directory: '$resolvedBaselinePath'. Refusing to fall back to bundled templates."),
                 'BaselinePathNotFound',
