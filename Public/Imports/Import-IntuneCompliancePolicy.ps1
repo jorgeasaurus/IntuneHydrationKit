@@ -47,6 +47,7 @@ function Import-IntuneCompliancePolicy {
     # Store full policy objects so we can check descriptions later
     $existingPolicies = New-HydrationNameTable
     $failedListEndpoints = @()
+    $failedListErrors = @{}
     # Each endpoint has different property names - use endpoint-specific $select
     $includeAllPlatforms = -not $Platform -or $Platform -contains 'All'
     $includeLinuxCompliance = $includeAllPlatforms -or $Platform -contains 'Linux'
@@ -89,6 +90,7 @@ function Import-IntuneCompliancePolicy {
         } catch {
             Write-Warning "Failed to list compliance policies from $($ep.Uri): $_"
             $failedListEndpoints += $ep.Uri
+            $failedListErrors[$ep.Uri] = $_
             continue
         }
     }
@@ -99,6 +101,10 @@ function Import-IntuneCompliancePolicy {
     # SAFETY: Only delete policies that have "Imported by Intune Hydration Kit" in description
     if ($RemoveExisting) {
         $knownTemplateNames = Get-TemplateDisplayNames -TemplateFiles $templateFiles
+
+        foreach ($failedEndpoint in $failedListEndpoints) {
+            $results += New-HydrationLookupFailedResult -Name $failedEndpoint -Type 'CompliancePolicy' -Delete -ErrorRecord $failedListErrors[$failedEndpoint]
+        }
 
         # Collect policies to delete (only those with hydration marker and matching template name)
         $policiesToDelete = @()

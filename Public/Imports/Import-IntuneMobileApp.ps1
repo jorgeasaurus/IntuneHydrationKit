@@ -87,6 +87,7 @@ function Import-IntuneMobileApp {
     # Prefetch existing mobile apps (paged)
     $existingApps = New-HydrationNameTable
     $existingListFailed = $false
+    $existingListError = $null
     $listUri = "beta/deviceAppManagement/mobileApps?`$select=id,displayName,notes"
     try {
         do {
@@ -116,12 +117,17 @@ function Import-IntuneMobileApp {
     } catch {
         Write-Warning "Failed to list existing mobile apps: $($_.Exception.Message)"
         $existingListFailed = $true
+        $existingListError = $_
     }
 
     $results = @()
 
     # Remove existing apps if requested
     if ($RemoveExisting) {
+        if ($existingListFailed) {
+            $results += New-HydrationLookupFailedResult -Name 'Mobile apps' -Type 'MobileApp' -Delete -ErrorRecord $existingListError
+        }
+
         $knownTemplateNames = Get-MobileAppTemplateNameSet -TemplateFiles $templateFiles
 
         $appsToDelete = @()
@@ -160,7 +166,8 @@ function Import-IntuneMobileApp {
             return $results
         }
 
-        return Invoke-GraphBatchOperation -Items $appsToDelete -Operation 'DELETE' -BaseUrl '/deviceAppManagement/mobileApps' -ResultType 'MobileApp'
+        $results += Invoke-GraphBatchOperation -Items $appsToDelete -Operation 'DELETE' -BaseUrl '/deviceAppManagement/mobileApps' -ResultType 'MobileApp'
+        return $results
     }
 
     # Collect apps to create

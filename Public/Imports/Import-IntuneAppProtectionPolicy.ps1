@@ -56,6 +56,7 @@ function Import-IntuneAppProtectionPolicy {
     # Note: App protection policies don't support $select for description, so we fetch all properties
     $existingPolicies = New-HydrationNameTable
     $failedListEndpoints = @()
+    $failedListErrors = @{}
     foreach ($endpoint in @($endpointInfo | ForEach-Object { $_.Endpoint } | Select-Object -Unique)) {
         try {
             $listUri = $endpoint
@@ -86,6 +87,7 @@ function Import-IntuneAppProtectionPolicy {
         } catch {
             Write-Warning "Could not retrieve existing policies from $endpoint`: $_"
             $failedListEndpoints += $endpoint
+            $failedListErrors[$endpoint] = $_
         }
     }
 
@@ -94,6 +96,10 @@ function Import-IntuneAppProtectionPolicy {
     if ($RemoveExisting) {
         # Load template names to scope deletes to only policies this kit would create
         $knownTemplateNames = Get-TemplateDisplayNames -TemplateFiles $templateFiles
+
+        foreach ($failedEndpoint in $failedListEndpoints) {
+            $results += New-HydrationLookupFailedResult -Name $failedEndpoint -Type 'AppProtection' -Delete -ErrorRecord $failedListErrors[$failedEndpoint]
+        }
 
         # Group policies by endpoint for batch deletion
         $policiesByEndpoint = @{}

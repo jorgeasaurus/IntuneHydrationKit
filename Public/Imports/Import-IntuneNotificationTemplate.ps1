@@ -39,6 +39,7 @@ function Import-IntuneNotificationTemplate {
     # Prefetch existing templates for duplicate detection
     $existingTemplates = New-HydrationNameTable
     $existingListFailed = $false
+    $existingListError = $null
     try {
         Get-GraphPagedResults -Uri "beta/deviceManagement/notificationMessageTemplates?`$select=id,displayName" -ProcessItems {
             param($items)
@@ -53,12 +54,17 @@ function Import-IntuneNotificationTemplate {
     } catch {
         Write-Warning "Could not retrieve existing notification templates: $_"
         $existingListFailed = $true
+        $existingListError = $_
     }
 
     # Remove existing notification templates if requested
     # SAFETY: Only delete templates named with the import prefix plus a name from our template files.
     # The import writes no hydration marker, so a bare template name may be an admin's own object.
     if ($RemoveExisting) {
+        if ($existingListFailed) {
+            $results += New-HydrationLookupFailedResult -Name 'Notification templates' -Type 'NotificationTemplate' -Delete -ErrorRecord $existingListError
+        }
+
         # Build list of template names from our JSON files for name-based matching
         $templateNames = Get-TemplateDisplayNames -TemplateFiles $templateFiles
 
