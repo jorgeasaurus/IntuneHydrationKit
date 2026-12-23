@@ -67,6 +67,23 @@ Describe 'Import when existing objects cannot be listed' {
         @($result | Where-Object { $_.Action -eq 'Created' }).Count | Should -BeGreaterThan 0
     }
 
+    It '<Name> should skip an item read before a later page failed' -ForEach @(
+        @{ Name = 'Import-IntuneDeviceFilter' }
+        @{ Name = 'Import-IntuneNotificationTemplate' }
+    ) {
+        $script:SeenName = @(& $Name -Confirm:$false -WarningAction SilentlyContinue)[0].Name
+        Mock Invoke-MgGraphRequest {
+            if ($Uri -eq 'page2') { throw 'Service unavailable' }
+            return @{ value = @(@{ id = 'seen-id'; displayName = $script:SeenName; description = 'Imported by Intune Hydration Kit' }); '@odata.nextLink' = 'page2' }
+        } -ModuleName IntuneHydrationKit
+
+        $result = @(& $Name -Confirm:$false -WarningAction SilentlyContinue)
+
+        @($result | Where-Object { $_.Action -eq 'Skipped' }).Name | Should -Be $script:SeenName
+        @($result | Where-Object { $_.Action -eq 'Failed' }).Count | Should -Be ($result.Count - 1)
+        $result.Action | Should -Not -Contain 'Created'
+    }
+
     It 'Import-IntuneCompliancePolicy should not create a second compliance script when scripts cannot be listed' {
         Mock Invoke-MgGraphRequest {
             if ($Method -eq 'GET' -and $Uri -like '*deviceComplianceScripts*') { throw 'Service unavailable' }

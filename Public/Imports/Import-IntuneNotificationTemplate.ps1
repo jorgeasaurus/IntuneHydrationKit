@@ -53,7 +53,6 @@ function Import-IntuneNotificationTemplate {
     } catch {
         Write-Warning "Could not retrieve existing notification templates: $_"
         $existingListFailed = $true
-        $existingTemplates = New-HydrationNameTable
     }
 
     # Remove existing notification templates if requested
