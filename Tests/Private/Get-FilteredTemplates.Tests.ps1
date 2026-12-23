@@ -2,8 +2,10 @@
 
 BeforeAll {
     # Import the functions under test
+    $relativePathHelper = Join-Path $PSScriptRoot '..\..\Private\Templates\Get-HydrationRelativePath.ps1'
     $functionPath = Join-Path $PSScriptRoot '..\..\Private\Templates\Get-FilteredTemplates.ps1'
     $hydrationTemplatesPath = Join-Path $PSScriptRoot '..\..\Private\Templates\Get-HydrationTemplates.ps1'
+    . $relativePathHelper
     . $functionPath
     . $hydrationTemplatesPath
 }
@@ -586,6 +588,85 @@ Describe 'Get-FilteredTemplates' {
             $result = Get-FilteredTemplates -Path $script:TestBasePath -Platform 'Windows' -FilterMode 'Directory'
 
             $result | Should -HaveCount 1
+        }
+    }
+
+    Context 'When parent directories above Path contain platform names' {
+        It 'Should not match macOS or BYOD policies under C:\Windows\... in Folder mode for -Platform Windows' {
+            $windowsParentBase = 'C:\Windows\Temp\IntuneHydrationKit\Templates\OpenIntuneBaseline'
+            $mockTemplates = @(
+                New-MockFileInfo -Name 'WinPolicy.json' -DirectoryName "$windowsParentBase\WINDOWS\IntuneManagement\SettingsCatalog"
+                New-MockFileInfo -Name 'MacPolicy.json' -DirectoryName "$windowsParentBase\MACOS\IntuneManagement\SettingsCatalog"
+                New-MockFileInfo -Name 'iOSPolicy.json' -DirectoryName "$windowsParentBase\BYOD\IntuneManagement\AppProtection"
+            )
+
+            Mock Get-HydrationTemplates { return $mockTemplates }
+
+            $result = Get-FilteredTemplates -Path $windowsParentBase -Platform 'Windows' -FilterMode 'Folder'
+
+            $result | Should -HaveCount 1
+            $result.Name | Should -Be 'WinPolicy.json'
+        }
+
+        It 'Should not match Windows policies under /Users/macOS/... in Folder mode for -Platform macOS' {
+            $macParentBase = '/Users/macOS/repo/Templates/OpenIntuneBaseline'
+            $mockTemplates = @(
+                New-MockFileInfo -Name 'WinPolicy.json' -DirectoryName "$macParentBase/WINDOWS/IntuneManagement/SettingsCatalog"
+                New-MockFileInfo -Name 'MacPolicy.json' -DirectoryName "$macParentBase/MACOS/IntuneManagement/SettingsCatalog"
+            )
+
+            Mock Get-HydrationTemplates { return $mockTemplates }
+
+            $result = Get-FilteredTemplates -Path $macParentBase -Platform 'macOS' -FilterMode 'Folder'
+
+            $result | Should -HaveCount 1
+            $result.Name | Should -Be 'MacPolicy.json'
+        }
+
+        It 'Should not match macOS apps under C:\Windows\... in Directory mode for -Platform Windows' {
+            $windowsParentApps = 'C:\Windows\Temp\IntuneHydrationKit\Templates\MobileApps'
+            $mockTemplates = @(
+                New-MockFileInfo -Name 'CompanyPortal.json' -DirectoryName "$windowsParentApps\Windows\Store"
+                New-MockFileInfo -Name 'MicrosoftEdge.json' -DirectoryName "$windowsParentApps\macOS"
+                New-MockFileInfo -Name 'RootLoose.json' -DirectoryName $windowsParentApps
+            )
+
+            Mock Get-HydrationTemplates { return $mockTemplates }
+
+            $result = Get-FilteredTemplates -Path $windowsParentApps -Platform 'Windows' -FilterMode 'Directory'
+
+            $result | Should -HaveCount 1
+            $result.Name | Should -Be 'CompanyPortal.json'
+        }
+
+        It 'Should not match Windows apps under /Users/Mac/... in Directory mode for -Platform macOS' {
+            $macUserBase = '/Users/Mac/IntuneHydrationKit/Templates/MobileApps'
+            $mockTemplates = @(
+                New-MockFileInfo -Name 'CompanyPortal.json' -DirectoryName "$macUserBase/Windows/Store"
+                New-MockFileInfo -Name 'MicrosoftEdge.json' -DirectoryName "$macUserBase/macOS"
+            )
+
+            Mock Get-HydrationTemplates { return $mockTemplates }
+
+            $result = Get-FilteredTemplates -Path $macUserBase -Platform 'macOS' -FilterMode 'Directory'
+
+            $result | Should -HaveCount 1
+            $result.Name | Should -Be 'MicrosoftEdge.json'
+        }
+
+        It 'Should filter real filesystem templates under a Windows parent folder accurately' {
+            $baseDir = Join-Path -Path $TestDrive -ChildPath 'Windows/NestedRepo/OpenIntuneBaseline'
+            $winDir = Join-Path -Path $baseDir -ChildPath 'WINDOWS/IntuneManagement/SettingsCatalog'
+            $macDir = Join-Path -Path $baseDir -ChildPath 'MACOS/IntuneManagement/SettingsCatalog'
+            [System.IO.Directory]::CreateDirectory($winDir) | Out-Null
+            [System.IO.Directory]::CreateDirectory($macDir) | Out-Null
+            [System.IO.File]::WriteAllText((Join-Path -Path $winDir -ChildPath 'WinReal.json'), '{"name":"Win"}')
+            [System.IO.File]::WriteAllText((Join-Path -Path $macDir -ChildPath 'MacReal.json'), '{"name":"Mac"}')
+
+            $result = Get-FilteredTemplates -Path $baseDir -Platform 'Windows' -FilterMode 'Folder' -Recurse
+
+            $result | Should -HaveCount 1
+            $result.Name | Should -Be 'WinReal.json'
         }
     }
 }

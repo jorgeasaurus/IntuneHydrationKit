@@ -1,6 +1,7 @@
 #Requires -Modules Pester
 
 BeforeAll {
+    . $PSScriptRoot/../../Private/Templates/Get-HydrationRelativePath.ps1
     . $PSScriptRoot/../../Private/Baselines/Get-BaselineImportMetadata.ps1
     . $PSScriptRoot/../../Private/Baselines/Resolve-CISBaselineTemplatePlatform.ps1
 }
@@ -95,5 +96,21 @@ Describe 'Resolve-CISBaselineTemplatePlatform' {
         $result = Resolve-CISBaselineTemplatePlatform -TemplateContent (Get-Content -Raw $template.File.FullName | ConvertFrom-Json) -TemplateFile $template.File -BaselinePath $template.BaseDir -PlatformValueMapping $script:platformMap
 
         $result | Should -Be @('macOS')
+    }
+
+    It 'Should not inherit platform hints from parent directories above BaselinePath' {
+        $baseDir = Join-Path 'TestDrive:' 'Windows/ParentHintTest/CISResolver'
+        $fullPath = Join-Path $baseDir 'Neutral/GenericPolicy.json'
+        New-Item -Path (Split-Path -Parent $fullPath) -ItemType Directory -Force | Out-Null
+        $content = @{
+            '@odata.type' = '#microsoft.graph.deviceManagementIntent'
+            displayName   = 'Generic Neutral Policy'
+        }
+        Set-Content -Path $fullPath -Value ($content | ConvertTo-Json -Depth 8)
+        $file = Get-Item -LiteralPath $fullPath
+
+        $result = Resolve-CISBaselineTemplatePlatform -TemplateContent (Get-Content -Raw $file.FullName | ConvertFrom-Json) -TemplateFile $file -BaselinePath $baseDir -PlatformValueMapping $script:platformMap
+
+        $result | Should -BeNullOrEmpty
     }
 }
