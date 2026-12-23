@@ -147,7 +147,7 @@ function Import-IntuneBaseline {
         'Android' = @('BYOD', 'byod')
     }
 
-    $osFolders = Get-ChildItem -Path $BaselinePath -Directory | Where-Object {
+    $osFolders = Get-ChildItem -LiteralPath $BaselinePath -Directory | Where-Object {
         $_.Name -notmatch '^\.'
     }
 
@@ -174,12 +174,12 @@ function Import-IntuneBaseline {
 
     foreach ($osFolder in $osFolders) {
         # Get policy type subfolders within each OS folder
-        $subFolders = Get-ChildItem -Path $osFolder.FullName -Directory | Where-Object {
-            $_.Name -notmatch '^\.' -and (Get-ChildItem -Path $_.FullName -Filter "*.json" -File -Recurse).Count -gt 0
+        $subFolders = Get-ChildItem -LiteralPath $osFolder.FullName -Directory | Where-Object {
+            $_.Name -notmatch '^\.' -and (Get-ChildItem -LiteralPath $_.FullName -Filter "*.json" -File -Recurse).Count -gt 0
         }
 
         foreach ($subFolder in $subFolders) {
-            $jsonFiles = Get-ChildItem -Path $subFolder.FullName -Filter "*.json" -File -Recurse
+            $jsonFiles = Get-ChildItem -LiteralPath $subFolder.FullName -Filter "*.json" -File -Recurse
             $totalPolicies += $jsonFiles.Count
             $policyTypefolders += @{
                 Folder     = $subFolder
@@ -208,12 +208,12 @@ function Import-IntuneBaseline {
     $uniqueEndpointSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($policyFolder in $activePolicyFolders) {
         $folderName = $policyFolder.PolicyType
-        $jsonFiles = Get-ChildItem -Path $policyFolder.Folder.FullName -Filter "*.json" -File -Recurse
+        $jsonFiles = Get-ChildItem -LiteralPath $policyFolder.Folder.FullName -Filter "*.json" -File -Recurse
 
         if ($folderName -in $intuneManagementFolders) {
             foreach ($jsonFile in $jsonFiles) {
                 try {
-                    $templateContent = Get-Content -Path $jsonFile.FullName -Raw | ConvertFrom-Json
+                    $templateContent = Get-Content -LiteralPath $jsonFile.FullName -Raw | ConvertFrom-Json
                     $odataType = $templateContent.'@odata.type'
                     if ($appProtectionODataTypes.Contains($odataType) -and -not $appProtectionODataTypesInScope.Contains($odataType)) {
                         continue
@@ -287,7 +287,7 @@ function Import-IntuneBaseline {
             continue
         }
 
-        $jsonFiles = Get-ChildItem -Path $folder.FullName -Filter "*.json" -File -Recurse
+        $jsonFiles = Get-ChildItem -LiteralPath $folder.FullName -Filter "*.json" -File -Recurse
         $folderIndex++
         $logParams = @{
             Message = "Preparing OpenIntuneBaseline folder ($folderIndex/$($activePolicyFolders.Count)): $osName/$folderName ($($jsonFiles.Count) templates)"
@@ -302,7 +302,7 @@ function Import-IntuneBaseline {
 
                 try {
                     # Read JSON content and replace %OrganizationId% placeholder with actual tenant ID
-                    $jsonContent = Get-Content -Path $jsonFile.FullName -Raw
+                    $jsonContent = Get-Content -LiteralPath $jsonFile.FullName -Raw
                     if ($jsonContent -match '%OrganizationId%') {
                         Write-Verbose "Replacing %OrganizationId% with tenant ID in $policyName"
                         $jsonContent = $jsonContent -replace '%OrganizationId%', $TenantId
@@ -421,7 +421,7 @@ function Import-IntuneBaseline {
 
             try {
                 # Read JSON content and replace %OrganizationId% placeholder with actual tenant ID
-                $jsonContent = Get-Content -Path $jsonFile.FullName -Raw
+                $jsonContent = Get-Content -LiteralPath $jsonFile.FullName -Raw
                 if ($jsonContent -match '%OrganizationId%') {
                     Write-Verbose "Replacing %OrganizationId% with tenant ID in $policyName"
                     $jsonContent = $jsonContent -replace '%OrganizationId%', $TenantId

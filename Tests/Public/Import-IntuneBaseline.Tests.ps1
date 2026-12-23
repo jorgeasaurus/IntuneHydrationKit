@@ -106,20 +106,34 @@ Describe 'Import-IntuneBaseline' {
             Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
         }
 
-        It 'Should accept an explicit BaselinePath whose folder name contains literal brackets' {
+        It 'Should import and delete end-to-end when an explicit BaselinePath contains literal brackets' {
             $bracketDir = Join-Path 'TestDrive:' '[IHD] CustomBaseline'
-            New-Item -Path $bracketDir -ItemType Directory -Force | Out-Null
+            $policyDir = Join-Path $bracketDir 'WINDOWS/IntuneManagement'
+            New-Item -Path $policyDir -ItemType Directory -Force | Out-Null
+            @{
+                '@odata.type' = '#microsoft.graph.windows10GeneralConfiguration'
+                displayName   = 'Bracketed Baseline Policy'
+                description   = ''
+            } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $policyDir 'Bracketed.json') -Encoding utf8
 
-            InModuleScope IntuneHydrationKit -Parameters @{ Path = $bracketDir } {
-                param($Path)
-                function Test-Caller {
-                    [CmdletBinding()]
-                    param([string]$TargetPath)
-                    Resolve-HydrationBaselineContext -TenantId '00000000-0000-0000-0000-000000000001' -BaselinePath $TargetPath -TemplateSubfolder 'OpenIntuneBaseline' -Label 'OpenIntuneBaseline' -CommandRuntime $PSCmdlet
+            Mock Get-GraphPagedResults {
+                param($Uri, $ProcessItems)
+                $items = @(
+                    @{ id = 'p-bracket'; displayName = '[IHD] Bracketed Baseline Policy'; description = 'Imported by Intune Hydration Kit' }
+                )
+                if ($ProcessItems) {
+                    if ($Uri -like '*deviceConfigurations*') { & $ProcessItems @() }
+                    return
                 }
-                $ctx = Test-Caller -TargetPath $Path
-                $ctx.BaselinePath | Should -Be $Path
-            }
+                if ($Uri -like '*deviceConfigurations*') { return $items }
+                return @()
+            } -ModuleName IntuneHydrationKit
+
+            $createResult = @(Import-IntuneBaseline -BaselinePath $bracketDir -TenantId '00000000-0000-0000-0000-000000000001' -WhatIf)
+            @($createResult | Where-Object { $_.Action -eq 'WouldCreate' }).Name | Should -Contain '[IHD] Bracketed Baseline Policy'
+
+            $deleteResult = @(Import-IntuneBaseline -BaselinePath $bracketDir -RemoveExisting -TenantId '00000000-0000-0000-0000-000000000001' -WhatIf)
+            @($deleteResult | Where-Object { $_.Action -eq 'WouldDelete' }).Name | Should -Contain '[IHD] Bracketed Baseline Policy'
         }
     }
 

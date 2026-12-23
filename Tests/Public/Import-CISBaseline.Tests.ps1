@@ -94,6 +94,39 @@ Describe 'Import-CISBaseline' {
             Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0
             Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
         }
+
+        It 'Should import and delete end-to-end when an explicit BaselinePath contains literal brackets' {
+            $bracketDir = Join-Path 'TestDrive:' '[IHD] CustomCIS'
+            $catDir = Join-Path $bracketDir '8.0 - Windows 11 Benchmarks'
+            New-Item -Path $catDir -ItemType Directory -Force | Out-Null
+            @{
+                '@odata.type' = '#microsoft.graph.deviceManagementConfigurationPolicy'
+                name          = 'Bracketed CIS Policy'
+                description   = ''
+                platforms     = 'windows10'
+                technologies  = 'mdm'
+                settings      = @()
+            } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $catDir 'BracketedCIS.json') -Encoding utf8
+
+            Mock Get-GraphPagedResults {
+                param($Uri, $ProcessItems)
+                $items = @(
+                    @{ id = 'cis-bracket'; name = '[IHD] Bracketed CIS Policy'; description = 'Imported by Intune Hydration Kit' }
+                )
+                if ($ProcessItems) {
+                    if ($Uri -like '*configurationPolicies*') { & $ProcessItems @() }
+                    return
+                }
+                if ($Uri -like '*configurationPolicies*') { return $items }
+                return @()
+            } -ModuleName IntuneHydrationKit
+
+            $createResult = @(Import-CISBaseline -BaselinePath $bracketDir -TenantId '00000000-0000-0000-0000-000000000001' -WhatIf)
+            @($createResult | Where-Object { $_.Action -eq 'WouldCreate' }).Name | Should -Contain '[IHD] Bracketed CIS Policy'
+
+            $deleteResult = @(Import-CISBaseline -BaselinePath $bracketDir -RemoveExisting -TenantId '00000000-0000-0000-0000-000000000001' -WhatIf)
+            @($deleteResult | Where-Object { $_.Action -eq 'WouldDelete' }).Name | Should -Contain '[IHD] Bracketed CIS Policy'
+        }
     }
 
     Context 'Flat Folder Traversal' {
