@@ -1,5 +1,6 @@
 function Sync-IntuneWinGetProactiveRemediation {
-    [CmdletBinding()]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Delegates ShouldProcess to the caller CommandRuntime when supplied so -WhatIf, -Confirm, and No-to-All match the invoking cmdlet.')]
+    [CmdletBinding(SupportsShouldProcess)]
     [OutputType([PSCustomObject[]])]
     param(
         [Parameter(Mandatory)]
@@ -9,8 +10,14 @@ function Sync-IntuneWinGetProactiveRemediation {
         [switch]$RemoveExisting,
 
         [Parameter()]
+        [System.Management.Automation.PSCmdlet]$CommandRuntime,
+
+        [Parameter()]
         [bool]$WhatIfEnabled = $false
     )
+
+    $effectiveCmdlet = if ($CommandRuntime) { $CommandRuntime } else { $PSCmdlet }
+    $effectiveWhatIf = $WhatIfEnabled -or [bool]$WhatIfPreference
 
     function Get-ExistingRemediation {
         param(
@@ -56,7 +63,7 @@ function Sync-IntuneWinGetProactiveRemediation {
             return $false
         }
 
-        if ($WhatIfEnabled) {
+        if ($effectiveWhatIf) {
             foreach ($existingRemediation in $OwnedExisting) {
                 $results.Add((Add-HydrationDryRunResult -Action 'WouldDelete' -Name $Definition.DisplayName -Id $existingRemediation.id -Type 'WinGetRemediation'))
             }
@@ -64,6 +71,10 @@ function Sync-IntuneWinGetProactiveRemediation {
         }
 
         foreach ($existingRemediation in $OwnedExisting) {
+            if (-not $effectiveCmdlet.ShouldProcess($Definition.DisplayName, 'Delete WinGet proactive remediation')) {
+                continue
+            }
+
             try {
                 Invoke-HydrationGraphRequest -Method DELETE -Uri "beta/deviceManagement/deviceHealthScripts/$($existingRemediation.id)" | Out-Null
                 Write-HydrationLog -Message "  Deleted: $($Definition.DisplayName)" -Level Info
@@ -126,9 +137,14 @@ function Sync-IntuneWinGetProactiveRemediation {
             continue
         }
 
-        if ($WhatIfEnabled) {
+        if ($effectiveWhatIf) {
             $action = if ($ownedExistingRemediation) { 'WouldUpdate' } else { 'WouldCreate' }
             $results.Add((Add-HydrationDryRunResult -Action $action -Name $definition.DisplayName -Id $ownedExistingRemediation.id -Type 'WinGetRemediation'))
+            continue
+        }
+
+        $operation = if ($ownedExistingRemediation) { 'Update WinGet proactive remediation' } else { 'Create WinGet proactive remediation' }
+        if (-not $effectiveCmdlet.ShouldProcess($definition.DisplayName, $operation)) {
             continue
         }
 
