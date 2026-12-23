@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Unknown settings keys are rejected**: `Import-HydrationSettings` now throws on a key that is not in `settings.schema.json`, and suggests the right spelling when only the case differs. Before, `"DryRun": true` or a misspelled import key was ignored and the schema default applied, so a planned dry run ran live. `$schema` and the retired top-level `openIntuneBaseline` section are still accepted.
+
 ### Fixed
 
 - **No duplicates when existing objects cannot be listed**: The OpenIntuneBaseline, CIS, compliance, app protection, device filter, mobile app, Conditional Access and notification template imports now report items as `Failed` when Graph cannot list the existing objects. Before, a failed list read as an empty tenant and a rerun created every item again.

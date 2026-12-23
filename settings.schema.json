@@ -4,11 +4,21 @@
     "description": "Configuration schema for Intune Hydration Kit settings file",
     "type": "object",
     "required": ["tenant", "authentication", "options", "imports"],
+    "additionalProperties": false,
     "properties": {
+        "$schema": {
+            "type": "string",
+            "description": "Schema reference for editors. Not used by the module."
+        },
+        "openIntuneBaseline": {
+            "type": ["object", "null"],
+            "description": "Retired section (repoUrl, branch, downloadPath) of older settings files. Accepted and ignored."
+        },
         "tenant": {
             "type": "object",
             "description": "Target tenant configuration",
             "required": ["tenantId"],
+            "additionalProperties": false,
             "properties": {
                 "tenantId": {
                     "type": "string",
@@ -25,6 +35,7 @@
             "type": "object",
             "description": "Authentication configuration",
             "required": ["mode"],
+            "additionalProperties": false,
             "properties": {
                 "mode": {
                     "type": "string",
@@ -76,6 +87,7 @@
         "options": {
             "type": "object",
             "description": "Execution options",
+            "additionalProperties": false,
             "properties": {
                 "dryRun": {
                     "type": "boolean",
@@ -117,6 +129,7 @@
         "imports": {
             "type": "object",
             "description": "Resource types to import",
+            "additionalProperties": false,
             "properties": {
                 "openIntuneBaseline": {
                     "type": "boolean",
@@ -193,6 +206,7 @@
         "mobileApps": {
             "type": "object",
             "description": "Windows mobile app import configuration for bundled WinGet-backed Win32 apps.",
+            "additionalProperties": false,
             "properties": {
                 "presetId": {
                     "type": ["string", "null"],
@@ -210,6 +224,7 @@
                 "remediation": {
                     "type": "object",
                     "description": "Proactive remediation generation for the selected WinGet app set.",
+                    "additionalProperties": false,
                     "properties": {
                         "enabled": {
                             "type": "boolean",
@@ -223,6 +238,7 @@
         "reporting": {
             "type": "object",
             "description": "Reporting configuration",
+            "additionalProperties": false,
             "properties": {
                 "outputPath": {
                     "type": ["string", "null"],
