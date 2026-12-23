@@ -128,57 +128,57 @@
         },
         "imports": {
             "type": "object",
-            "description": "Resource types to import",
+            "description": "Resource types to import. Omitted keys default to false.",
             "additionalProperties": false,
             "properties": {
                 "openIntuneBaseline": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import OpenIntuneBaseline policies"
                 },
                 "complianceTemplates": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import compliance policy templates"
                 },
                 "appProtection": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import app protection (MAM) policies"
                 },
                 "notificationTemplates": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import notification templates"
                 },
                 "enrollmentProfiles": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import enrollment profiles (Autopilot, ESP)"
                 },
                 "dynamicGroups": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import dynamic Azure AD groups"
                 },
                 "staticGroups": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import static (assigned) groups and the Autopilot device preparation group"
                 },
                 "deviceFilters": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import device filters"
                 },
                 "conditionalAccess": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import Conditional Access starter pack policies"
                 },
                 "mobileApps": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import mobile apps. Windows apps use bundled WinGet-backed Win32 apps plus selected legacy fallback templates; macOS apps use bundled mobile app templates."
                 },
                 "cisBaselines": {
