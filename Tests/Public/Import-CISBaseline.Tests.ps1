@@ -81,6 +81,19 @@ Describe 'Import-CISBaseline' {
 
             { Import-CISBaseline -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } | Should -Throw '*not found*'
         }
+
+        It 'Should throw instead of falling back to bundled templates when an explicit BaselinePath does not exist' {
+            Mock Invoke-MgGraphRequest {} -ModuleName IntuneHydrationKit
+            Mock Invoke-GraphBatchOperation {} -ModuleName IntuneHydrationKit
+
+            $missingPath = Join-Path 'TestDrive:' 'DoesNotExist-CIS'
+
+            { Import-CISBaseline -BaselinePath $missingPath -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } |
+                Should -Throw -ErrorId 'BaselinePathNotFound,Import-CISBaseline'
+
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+        }
     }
 
     Context 'Flat Folder Traversal' {

@@ -81,6 +81,26 @@ Describe 'Import-IntuneBaseline' {
 
             { Import-IntuneBaseline -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } | Should -Throw '*not found*'
         }
+
+        It 'Should throw instead of falling back to bundled templates when an explicit BaselinePath does not exist in create or delete mode' {
+            Mock Invoke-MgGraphRequest {} -ModuleName IntuneHydrationKit
+            Mock Invoke-GraphBatchOperation {} -ModuleName IntuneHydrationKit
+
+            $missingPath = Join-Path 'TestDrive:' 'DoesNotExist-OIB'
+
+            { Import-IntuneBaseline -BaselinePath $missingPath -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } |
+                Should -Throw -ErrorId 'BaselinePathNotFound,Import-IntuneBaseline'
+            { Import-IntuneBaseline -BaselinePath $missingPath -RemoveExisting -TenantId '00000000-0000-0000-0000-000000000001' -Confirm:$false -ErrorAction Stop } |
+                Should -Throw -ErrorId 'BaselinePathNotFound,Import-IntuneBaseline'
+
+            $filePath = Join-Path 'TestDrive:' 'not-a-directory.json'
+            '{}' | Set-Content -Path $filePath
+            { Import-IntuneBaseline -BaselinePath $filePath -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } |
+                Should -Throw -ErrorId 'BaselinePathNotFound,Import-IntuneBaseline'
+
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+        }
     }
 
     Context 'Platform Filtering' {
