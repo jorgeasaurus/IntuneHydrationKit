@@ -435,4 +435,68 @@ Describe 'Sync-IntuneWinGetProactiveRemediation' {
         $result[0].Type | Should -Be 'WinGetRemediation'
         $result[0].Status | Should -Match '403|not authorized|UnknownError'
     }
+
+    It 'Should not delete proactive remediations when caller ShouldProcess declines (e.g. Confirm answered No)' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri)
+
+            switch ($Method) {
+                'GET' {
+                    if ($Uri -like '*System*') {
+                        return @{
+                            value = @(
+                                @{
+                                    id          = 'system-id'
+                                    displayName = 'WinGet App Updates (System)'
+                                    description = "Imported by Intune Hydration Kit`nImported from WinGet`nWinGetRemediationScope: system"
+                                }
+                            )
+                        }
+                    }
+
+                    return @{ value = @() }
+                }
+                'DELETE' {
+                    $script:deletedRemediationUris += $Uri
+                    return @{}
+                }
+            }
+        } -ModuleName IntuneHydrationKit
+
+        function Invoke-DecliningRemediationDelete {
+            # Run with -WhatIf so $PSCmdlet.ShouldProcess returns $false while -WhatIfEnabled $false simulates answering No to -Confirm.
+            [CmdletBinding(SupportsShouldProcess)]
+            [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Delegates ShouldProcess to Sync-IntuneWinGetProactiveRemediation')]
+            param([object[]]$Templates)
+
+            & $script:TestModule {
+                param($TemplateSet, $Caller)
+                Sync-IntuneWinGetProactiveRemediation -Templates $TemplateSet -RemoveExisting -CommandRuntime $Caller -WhatIfEnabled $false
+            } $Templates $PSCmdlet
+        }
+
+        $result = @(Invoke-DecliningRemediationDelete -Templates $script:testTemplates -WhatIf)
+
+        $result | Should -HaveCount 0
+        @($script:deletedRemediationUris).Count | Should -Be 0
+    }
+
+    It 'Should not create or update proactive remediations when caller ShouldProcess declines' {
+        function Invoke-DecliningRemediationSync {
+            [CmdletBinding(SupportsShouldProcess)]
+            [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Delegates ShouldProcess to Sync-IntuneWinGetProactiveRemediation')]
+            param([object[]]$Templates)
+
+            & $script:TestModule {
+                param($TemplateSet, $Caller)
+                Sync-IntuneWinGetProactiveRemediation -Templates $TemplateSet -CommandRuntime $Caller -WhatIfEnabled $false
+            } $Templates $PSCmdlet
+        }
+
+        $result = @(Invoke-DecliningRemediationSync -Templates $script:testTemplates -WhatIf)
+
+        $result | Should -HaveCount 0
+        @($script:postedRemediationBodies).Count | Should -Be 0
+        $script:patchedRemediationUri | Should -BeNullOrEmpty
+    }
 }

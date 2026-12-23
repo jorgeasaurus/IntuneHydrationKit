@@ -90,7 +90,7 @@ function Import-IntuneWinGetApp {
         $results += Remove-IntuneWinGetApps -ExistingApps $existingApps -KnownTemplateNames $knownTemplateNames -CommandRuntime $PSCmdlet -WhatIfEnabled:$WhatIfPreference
 
         if ($RemediationEnabled.IsPresent) {
-            $results += Sync-IntuneWinGetProactiveRemediation -Templates $templates -RemoveExisting -WhatIfEnabled:$WhatIfPreference
+            $results += Sync-IntuneWinGetProactiveRemediation -Templates $templates -RemoveExisting -CommandRuntime $PSCmdlet -WhatIfEnabled:$WhatIfPreference
         }
         return $results
     }
@@ -130,7 +130,7 @@ function Import-IntuneWinGetApp {
     }
 
     if ($RemediationEnabled.IsPresent) {
-        $results += Sync-IntuneWinGetProactiveRemediation -Templates $templates -WhatIfEnabled:$WhatIfPreference
+        $results += Sync-IntuneWinGetProactiveRemediation -Templates $templates -CommandRuntime $PSCmdlet -WhatIfEnabled:$WhatIfPreference
     }
 
     return $results

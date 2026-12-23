@@ -335,6 +335,7 @@ Describe 'Import-IntuneWinGetApp' {
 
         Should -Invoke Sync-IntuneWinGetProactiveRemediation -ModuleName IntuneHydrationKit -Times 1 -ParameterFilter {
             @($Templates).Count -eq 1 -and
+            $null -ne $CommandRuntime -and
             $WhatIfEnabled -eq $false -and
             (-not $RemoveExisting)
         }
@@ -468,6 +469,7 @@ Describe 'Import-IntuneWinGetApp' {
 
         Should -Invoke Sync-IntuneWinGetProactiveRemediation -ModuleName IntuneHydrationKit -Times 1 -ParameterFilter {
             $RemoveExisting -and
+            $null -ne $CommandRuntime -and
             $WhatIfEnabled -eq $false
         }
     }

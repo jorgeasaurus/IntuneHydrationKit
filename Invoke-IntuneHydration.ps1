@@ -250,16 +250,43 @@ if (Test-Path -Path $modulePath) {
 # Build parameters to pass to the function
 $invokeParams = @{}
 
-# Add all bound parameters except common parameters
+# Forward all bound parameters except stream/pipeline plumbing parameters.
+# Explicitly propagate Confirm, Verbose, Debug, and WhatIf because module functions
+# do not inherit caller script preference variables across session-state boundaries.
+$excludedCommonParameters = @(
+    'ErrorAction', 'WarningAction', 'InformationAction',
+    'ErrorVariable', 'WarningVariable', 'InformationVariable',
+    'OutVariable', 'OutBuffer', 'PipelineVariable',
+    'WhatIf', 'Confirm', 'Verbose', 'Debug'
+)
 $PSBoundParameters.GetEnumerator() | ForEach-Object {
-    if ($_.Key -notin @('Verbose', 'Debug', 'ErrorAction', 'WarningAction', 'InformationAction', 'ErrorVariable', 'WarningVariable', 'InformationVariable', 'OutVariable', 'OutBuffer', 'PipelineVariable', 'WhatIf', 'Confirm')) {
+    if ($_.Key -notin $excludedCommonParameters) {
         $invokeParams[$_.Key] = $_.Value
     }
 }
 
-# Handle WhatIf separately to ensure it's passed correctly
-if ($WhatIfPreference) {
+foreach ($forwardedCommonParam in @('Confirm', 'Verbose', 'Debug', 'WhatIf')) {
+    if ($PSBoundParameters.ContainsKey($forwardedCommonParam)) {
+        $invokeParams[$forwardedCommonParam] = $PSBoundParameters[$forwardedCommonParam]
+    }
+}
+
+# Preserve caller preference variables when not explicitly bound on the command line
+if (-not $invokeParams.ContainsKey('WhatIf') -and $WhatIfPreference) {
     $invokeParams['WhatIf'] = $true
+}
+if (-not $invokeParams.ContainsKey('Verbose') -and $VerbosePreference -eq 'Continue') {
+    $invokeParams['Verbose'] = $true
+}
+if (-not $invokeParams.ContainsKey('Debug') -and $DebugPreference -eq 'Continue') {
+    $invokeParams['Debug'] = $true
+}
+if (-not $invokeParams.ContainsKey('Confirm')) {
+    if ($ConfirmPreference -in @('Low', 'Medium')) {
+        $invokeParams['Confirm'] = $true
+    } elseif ($ConfirmPreference -eq 'None') {
+        $invokeParams['Confirm'] = $false
+    }
 }
 
 # Call the module function
