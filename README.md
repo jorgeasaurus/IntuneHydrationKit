@@ -92,6 +92,7 @@ Existing kit-tagged filters with matching names are skipped; importing updated t
 When using delete mode (`-Delete` parameter or `"delete": true` in settings), the kit will **only delete objects that it created**:
 
 - Objects are identified by the `"Imported by Intune Hydration Kit"` marker; some resource types also use the `[IHD]` name prefix
+- Conditional Access policies and notification templates carry no marker, so they must have the `[IHD]` name prefix. Objects from kit versions that did not add the prefix are kept; delete those by hand
 - Conditional Access policies must also be in `disabled` state to be deleted
 - Manually created objects with the same names will NOT be deleted
 

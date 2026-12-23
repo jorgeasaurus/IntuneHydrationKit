@@ -315,7 +315,7 @@ Describe 'Import-IntuneNotificationTemplate' {
                 param($ProcessItems)
                 if ($ProcessItems) {
                     & $ProcessItems @(
-                        @{ id = 'tmpl-1'; displayName = 'Delete Template' }
+                        @{ id = 'tmpl-1'; displayName = '[IHD] Delete Template' }
                     )
                 }
             } -ModuleName IntuneHydrationKit
@@ -324,6 +324,19 @@ Describe 'Import-IntuneNotificationTemplate' {
 
             $wouldDelete = @($result | Where-Object { $_.Action -eq 'WouldDelete' })
             $wouldDelete.Count | Should -Be 1
+        }
+
+        It 'Should not delete a template that only shares the bare template name' {
+            Mock Get-GraphPagedResults {
+                param($ProcessItems)
+                if ($ProcessItems) {
+                    & $ProcessItems @(@{ id = 'admin-tmpl'; displayName = 'Delete Template' })
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = Import-IntuneNotificationTemplate -TemplatePath (Join-Path 'TestDrive:' 'NotifDelete') -RemoveExisting -WhatIf
+
+            $result | Should -BeNullOrEmpty
         }
 
         It 'Should report Skipped Already deleted when DELETE returns <Label>' -ForEach @(

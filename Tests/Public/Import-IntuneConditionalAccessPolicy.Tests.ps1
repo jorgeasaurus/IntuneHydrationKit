@@ -285,6 +285,34 @@ Describe 'Import-IntuneConditionalAccessPolicy' {
             $deleted.Count | Should -Be 1
         }
 
+        It 'Should not delete a disabled policy that only shares the bare template name' {
+            Mock Get-GraphPagedResults {
+                param($ProcessItems)
+                if ($ProcessItems) {
+                    & $ProcessItems @(@{ id = 'admin-ca'; displayName = 'Block Legacy Auth'; state = 'disabled' })
+                }
+            } -ModuleName IntuneHydrationKit
+            Mock Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit
+
+            $result = Import-IntuneConditionalAccessPolicy -TemplatePath (Join-Path 'TestDrive:' 'CADelete') -RemoveExisting -Confirm:$false
+
+            $result | Should -BeNullOrEmpty
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0 -Exactly
+        }
+
+        It 'Should delete policies that carry a custom -Prefix' {
+            Mock Get-GraphPagedResults {
+                param($ProcessItems)
+                if ($ProcessItems) {
+                    & $ProcessItems @(@{ id = 'ca-1'; displayName = 'Hydration - Block Legacy Auth'; state = 'disabled' })
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = Import-IntuneConditionalAccessPolicy -TemplatePath (Join-Path 'TestDrive:' 'CADelete') -Prefix 'Hydration - ' -RemoveExisting -WhatIf
+
+            $result.Action | Should -Be 'WouldDelete'
+        }
+
         It 'Should skip enabled policies during delete' {
             $script:caListCallCount = 0
 
