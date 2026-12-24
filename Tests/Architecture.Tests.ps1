@@ -440,20 +440,20 @@ Describe 'Architecture Contracts' {
                 $calls = $ast.FindAll({
                         param($node)
                         if ($node -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) {
-                            if ($node.Static -and $node.Expression.Extent.Text -match '\[\s*(?:[\w.]+\.)?OperatingSystem\s*\]$') {
+                            if ($node.Static -and $node.Expression.Extent.Text -match '\[\s*(?:[\w.:]+(?:[\.:]))?OperatingSystem\s*\]$') {
                                 return $true
                             }
                             if ($node.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
                                 if ($node.Static -and $node.Member.Value -in $bannedStaticMembers) { return $true }
                                 if (-not $node.Static -and $node.Member.Value -in $bannedInstanceMethods) { return $true }
-                                if ($node.Static -and $node.Member.Value -eq 'GetBytes' -and $node.Expression.Extent.Text -match '\[\s*(?:[\w.]+\.)?RandomNumberGenerator\s*\]$') {
+                                if ($node.Static -and $node.Member.Value -eq 'GetBytes' -and $node.Expression.Extent.Text -match '\[\s*(?:[\w.:]+(?:[\.:]))?RandomNumberGenerator\s*\]$') {
                                     return $true
                                 }
                             }
                         }
                         if ($node -is [System.Management.Automation.Language.MemberExpressionAst] -and
                             $node.Static -and
-                            $node.Extent.Text -match '\[\s*(?:[\w.]+\.)?(?:Random\s*\]::Shared|Environment\s*\]::ProcessId|Encoding\s*\]::Latin1)$') {
+                            $node.Extent.Text -match '\[\s*(?:[\w.:]+(?:[\.:]))?(?:Random\s*\]::Shared|Environment\s*\]::ProcessId|Encoding\s*\]::Latin1)$') {
                             return $true
                         }
                         return $false
@@ -693,7 +693,7 @@ Describe 'Architecture Contracts' {
                 return (
                     $expr -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
                     $expr.Static -and
-                    $expr.Expression.Extent.Text -match '\[\s*(?:System\.)?Uri\s*\]$' -and
+                    $expr.Expression.Extent.Text -match '\[\s*(?:(?:global::)?System\.)?Uri\s*\]$' -and
                     $expr.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
                     $expr.Member.Value -eq 'EscapeDataString'
                 )
