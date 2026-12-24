@@ -13,6 +13,9 @@ function Get-HydrationEnabledServicePlan {
     [OutputType([pscustomobject[]])]
     param()
 
+    if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+        $null = Update-HydrationGraphTokenIfNeeded
+    }
     $subscribedSkus = Invoke-MgGraphRequest -Method GET -Uri "beta/subscribedSkus?`$select=id,skuPartNumber,capabilityStatus,servicePlans" -ErrorAction Stop
     $enabledPlans = [System.Collections.Generic.List[object]]::new()
 

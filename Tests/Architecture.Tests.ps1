@@ -488,5 +488,39 @@ Describe 'Architecture Contracts' {
 
             $violations | Should -BeNullOrEmpty
         }
+
+        It 'Should check interactive token refresh in every module file that calls Invoke-MgGraphRequest' {
+            $sourceFiles = @(
+                Get-ChildItem -Path (Join-Path $script:RepoRoot 'Public') -Filter '*.ps1' -File -Recurse
+                Get-ChildItem -Path (Join-Path $script:RepoRoot 'Private') -Filter '*.ps1' -File -Recurse
+            )
+
+            $violations = [System.Collections.Generic.List[string]]::new()
+            foreach ($file in $sourceFiles) {
+                $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+                $graphCalls = $ast.FindAll({
+                        param($node)
+                        $node -is [System.Management.Automation.Language.CommandAst] -and
+                        $node.GetCommandName() -eq 'Invoke-MgGraphRequest'
+                    }, $true)
+
+                if ($graphCalls.Count -eq 0) {
+                    continue
+                }
+
+                $refreshCalls = $ast.FindAll({
+                        param($node)
+                        $node -is [System.Management.Automation.Language.CommandAst] -and
+                        $node.GetCommandName() -eq 'Update-HydrationGraphTokenIfNeeded'
+                    }, $true)
+
+                if ($refreshCalls.Count -eq 0) {
+                    $relPath = [System.IO.Path]::GetRelativePath($script:RepoRoot, $file.FullName)
+                    $violations.Add("$relPath invokes Invoke-MgGraphRequest without calling Update-HydrationGraphTokenIfNeeded")
+                }
+            }
+
+            $violations | Should -BeNullOrEmpty
+        }
     }
 }

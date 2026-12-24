@@ -68,6 +68,9 @@ function Import-HydrationDevicePreparationPolicy {
             [string]$PolicyId
         )
 
+        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+            $null = Update-HydrationGraphTokenIfNeeded
+        }
         $targetResult = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/configurationPolicies('$PolicyId')/retrieveEnrollmentTimeDeviceMembershipTarget" -Body @{} -ErrorAction Stop
         $payload = Resolve-DevicePreparationTargetPayload -Response $targetResult
         if ($null -eq $payload) {
@@ -112,6 +115,9 @@ function Import-HydrationDevicePreparationPolicy {
 
         $safeGroupName = $GroupName -replace "'", "''"
         $encodedFilter = [System.Uri]::EscapeDataString("displayName eq '$safeGroupName'")
+        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+            $null = Update-HydrationGraphTokenIfNeeded
+        }
         $groupResponse = Invoke-MgGraphRequest -Method GET -Uri "v1.0/groups?`$filter=$encodedFilter" -ErrorAction Stop
         $prepGroups = @($groupResponse.value)
         if ($script:StrictImportPrefix -eq $true) {
@@ -142,6 +148,9 @@ function Import-HydrationDevicePreparationPolicy {
             )
         }
 
+        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+            $null = Update-HydrationGraphTokenIfNeeded
+        }
         $setResponse = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/configurationPolicies('$PolicyId')/setEnrollmentTimeDeviceMembershipTarget" -Body $targetBody -ErrorAction Stop
         $payload = Resolve-DevicePreparationTargetPayload -Response $setResponse
         if ($null -ne $payload) {
@@ -163,6 +172,9 @@ function Import-HydrationDevicePreparationPolicy {
 
     try {
         # Check if policy exists - filter by technologies (name filter not supported)
+        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+            $null = Update-HydrationGraphTokenIfNeeded
+        }
         $existingPolicies = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/configurationPolicies?`$filter=technologies eq 'enrollment'" -ErrorAction Stop
 
         $existingMatch = Select-HydrationExistingMatch -Candidates $existingPolicies.value -Name $ProfileName -LegacyName $TemplateBaseName -NameProperty 'name' -PreferTagged
@@ -254,6 +266,9 @@ function Import-HydrationDevicePreparationPolicy {
             settings          = if ($Template.settings) { $Template.settings } else { @() }
         } | ConvertTo-Json -Depth 20
 
+        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+            $null = Update-HydrationGraphTokenIfNeeded
+        }
         $newPolicy = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/configurationPolicies" -Body $policyBody -ErrorAction Stop
 
         Write-HydrationLog -Message "  Created: $ProfileName" -Level Info

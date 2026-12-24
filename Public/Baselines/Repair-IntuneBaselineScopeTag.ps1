@@ -134,6 +134,9 @@ function Repair-IntuneBaselineScopeTag {
         try {
             $policyUri = "beta/deviceManagement/configurationPolicies/$($result.Id)"
             $bodyJson = @{ roleScopeTagIds = @($after) } | ConvertTo-Json -Depth 5
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
             Invoke-MgGraphRequest -Method PATCH -Uri $policyUri -Body $bodyJson -ContentType 'application/json' -ErrorAction Stop | Out-Null
 
             $verified = Invoke-MgGraphRequest -Method GET -Uri "$policyUri`?`$select=id,roleScopeTagIds" -ErrorAction Stop

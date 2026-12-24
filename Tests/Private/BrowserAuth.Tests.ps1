@@ -381,7 +381,28 @@ Describe 'Browser authentication helpers' {
             Should -Invoke Connect-MgGraph -Times 0
         }
 
-        It 'Should clear refresh token state when Entra returns invalid_grant' {
+        It 'Should clear refresh token state when Entra returns invalid_grant in ErrorDetails' {
+            $script:HydrationState.TokenExpiresAt = [DateTimeOffset]::UtcNow.AddMinutes(2)
+            Mock Invoke-HydrationOAuthTokenRequest {
+                $err = [System.Management.Automation.ErrorRecord]::new(
+                    [System.Net.Http.HttpRequestException]::new('Response status code does not indicate success: 400 (Bad Request).'),
+                    'WebCmdletWebResponseException',
+                    [System.Management.Automation.ErrorCategory]::InvalidOperation,
+                    $null
+                )
+                $err.ErrorDetails = [System.Management.Automation.ErrorDetails]::new('{"error":"invalid_grant","error_description":"AADSTS700082: The refresh token has expired due to inactivity."}')
+                throw $err
+            }
+
+            $refreshed = Update-HydrationGraphTokenIfNeeded -BufferSeconds 300 -WarningAction SilentlyContinue
+
+            $refreshed | Should -BeFalse
+            $script:HydrationState.RefreshToken | Should -BeNullOrEmpty
+            $script:HydrationState.TokenRefreshRetryAfter | Should -BeNullOrEmpty
+            Should -Invoke Connect-MgGraph -Times 0
+        }
+
+        It 'Should clear refresh token state when Entra returns invalid_grant in exception message' {
             $script:HydrationState.TokenExpiresAt = [DateTimeOffset]::UtcNow.AddMinutes(2)
             Mock Invoke-HydrationOAuthTokenRequest { throw 'Token endpoint returned invalid_grant: token revoked' }
 

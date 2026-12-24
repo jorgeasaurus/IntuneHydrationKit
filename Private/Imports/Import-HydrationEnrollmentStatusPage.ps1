@@ -39,6 +39,9 @@ function Import-HydrationEnrollmentStatusPage {
             $safeOrigEspName = $TemplateBaseName -replace "'", "''"
             $espFilter += " or displayName eq '$safeOrigEspName'"
         }
+        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+            $null = Update-HydrationGraphTokenIfNeeded
+        }
         $existingESP = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/deviceEnrollmentConfigurations?`$filter=$espFilter" -ErrorAction Stop
 
         $espCandidates = @($existingESP.value | Where-Object { $_.'@odata.type' -eq '#microsoft.graph.windows10EnrollmentCompletionPageConfiguration' })
@@ -79,6 +82,9 @@ function Import-HydrationEnrollmentStatusPage {
             disableUserStatusTrackingAfterFirstUser = $Template.disableUserStatusTrackingAfterFirstUser
         }
 
+        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+            $null = Update-HydrationGraphTokenIfNeeded
+        }
         $newESP = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/deviceEnrollmentConfigurations" -Body $espBody -ErrorAction Stop
 
         Write-HydrationLog -Message "  Created: $ProfileName" -Level Info

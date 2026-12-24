@@ -115,14 +115,21 @@ function Update-HydrationGraphTokenIfNeeded {
         return $true
     } catch {
         $exceptionMessage = $_.Exception.Message
-        if ($exceptionMessage -match '\binvalid_grant\b') {
+        $errorDetailsMessage = if ($_.ErrorDetails -and $_.ErrorDetails.Message) { [string]$_.ErrorDetails.Message } else { '' }
+        $combinedErrorText = "$exceptionMessage $errorDetailsMessage"
+        if ($combinedErrorText -match '\binvalid_grant\b') {
             $script:HydrationState.RefreshToken = $null
             $script:HydrationState.TokenRefreshRetryAfter = $null
         } else {
             $script:HydrationState.TokenRefreshRetryAfter = [DateTimeOffset]::UtcNow.AddSeconds(60)
         }
 
-        $errorMessage = "Failed to refresh Microsoft Graph access token: $exceptionMessage"
+        $detailSuffix = if (-not [string]::IsNullOrWhiteSpace($errorDetailsMessage) -and $exceptionMessage -notlike "*$errorDetailsMessage*") {
+            " ($errorDetailsMessage)"
+        } else {
+            ''
+        }
+        $errorMessage = "Failed to refresh Microsoft Graph access token: $exceptionMessage$detailSuffix"
         if ($ThrowOnError) {
             throw
         }

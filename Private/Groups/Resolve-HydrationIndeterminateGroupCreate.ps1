@@ -14,6 +14,9 @@ function Resolve-HydrationIndeterminateGroupCreate {
     Write-Warning "$Reason for '$($GroupDefinition.displayName)' - verifying directly"
 
     try {
+        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+            $null = Update-HydrationGraphTokenIfNeeded
+        }
         $lookupResult = Invoke-MgGraphRequest -Method GET -Uri "beta$(Get-HydrationGroupLookupUri -GroupDefinition $GroupDefinition)" -ErrorAction Stop
         # Only the exact name this run sent, with the marker, can be the object of the lost create.
         $matchingGroup = Select-HydrationGroupLookupMatch -LookupResult $lookupResult -GroupDefinition $GroupDefinition -CaseSensitive -RequireTagged -PrefixedNameOnly

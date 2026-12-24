@@ -137,10 +137,16 @@ function Import-IntuneEnrollmentProfile {
             # macOS DEP profiles are nested under depOnboardingSettings/{token}/enrollmentProfiles.
             # Enumerate the token-scoped profiles, then use the canonical candidate/delete path.
             try {
+                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                    $null = Update-HydrationGraphTokenIfNeeded
+                }
                 $depTokens = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/depOnboardingSettings?`$select=id,displayName" -ErrorAction Stop
                 $depProfileObjects = @()
                 foreach ($depToken in $depTokens.value) {
                     try {
+                        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                            $null = Update-HydrationGraphTokenIfNeeded
+                        }
                         $depProfiles = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/depOnboardingSettings/$($depToken.id)/enrollmentProfiles?`$select=id,displayName,description" -ErrorAction Stop
                     } catch {
                         Write-HydrationLog -Message "Failed to list macOS DEP enrollment profiles for DEP token '$($depToken.displayName)': $_" -Level Warning

@@ -353,6 +353,9 @@ function Import-CISBaseline {
                 foreach ($lookupName in $lookupNames) {
                     $odataFilter = "$nameField eq '$($lookupName -replace "'", "''")'"
                     try {
+                        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                            $null = Update-HydrationGraphTokenIfNeeded
+                        }
                         $lookupResult = Invoke-MgGraphRequest -Method GET -Uri "beta/$($typeEndpoint)?`$filter=$odataFilter&`$top=1" -ErrorAction Stop
                         if ($lookupResult.value -and $lookupResult.value.Count -gt 0) {
                             $existingPolicy = @{ Id = $lookupResult.value[0].id }
