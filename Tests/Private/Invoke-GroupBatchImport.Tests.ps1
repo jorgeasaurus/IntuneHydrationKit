@@ -1167,8 +1167,9 @@ Describe 'Invoke-GroupBatchImport' {
                 param($Body)
                 $bodyObj = $Body
                 if ($bodyObj.requests[0].method -eq 'GET') {
-                    # Verify the URL contains escaped quote
-                    $bodyObj.requests[0].url | Should -BeLike "*Test''s Group*"
+                    # Verify the URL contains URL-encoded OData-escaped quote
+                    $bodyObj.requests[0].url | Should -BeLike '*Test%27%27s%20Group*'
+                    [System.Uri]::UnescapeDataString($bodyObj.requests[0].url) | Should -BeLike "*Test''s Group*"
                     return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @(@{ id = 'id'; displayName = "Test's Group" }) } }) }
                 }
                 return @{ responses = @() }

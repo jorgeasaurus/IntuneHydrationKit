@@ -75,7 +75,8 @@
         if ($script:StrictImportPrefix -ne $true) {
             $nameFilter += " or displayName eq '$safeOrigName'"
         }
-        $allMatches = Get-GraphPagedResults -Uri "v1.0/groups?`$select=id,displayName,description&`$filter=$nameFilter"
+        $encodedFilter = [System.Uri]::EscapeDataString($nameFilter)
+        $allMatches = Get-GraphPagedResults -Uri "v1.0/groups?`$select=id,displayName,description&`$filter=$encodedFilter"
         if ($script:StrictImportPrefix -eq $true) {
             # Graph matches names without case; a strict run owns only the exact prefixed name.
             $allMatches = @($allMatches | Where-Object { $_.displayName -ceq $finalDisplayName })

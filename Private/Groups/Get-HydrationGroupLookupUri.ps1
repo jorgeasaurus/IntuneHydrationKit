@@ -8,9 +8,12 @@ function Get-HydrationGroupLookupUri {
     $safePrefixedName = $GroupDefinition.displayName -replace "'", "''"
     $safeOriginalName = $GroupDefinition._OriginalDisplayName -replace "'", "''"
 
-    if ($script:StrictImportPrefix -ne $true -and $safePrefixedName -ne $safeOriginalName) {
-        return "/groups?`$filter=displayName eq '$safePrefixedName' or displayName eq '$safeOriginalName'&`$select=id,displayName,description"
+    $filter = if ($script:StrictImportPrefix -ne $true -and $safePrefixedName -ne $safeOriginalName) {
+        "displayName eq '$safePrefixedName' or displayName eq '$safeOriginalName'"
+    } else {
+        "displayName eq '$safePrefixedName'"
     }
 
-    return "/groups?`$filter=displayName eq '$safePrefixedName'&`$select=id,displayName,description"
+    $encodedFilter = [System.Uri]::EscapeDataString($filter)
+    return "/groups?`$filter=$encodedFilter&`$select=id,displayName,description"
 }

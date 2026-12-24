@@ -111,7 +111,8 @@ function Import-HydrationDevicePreparationPolicy {
         )
 
         $safeGroupName = $GroupName -replace "'", "''"
-        $groupResponse = Invoke-MgGraphRequest -Method GET -Uri "v1.0/groups?`$filter=displayName eq '$safeGroupName'" -ErrorAction Stop
+        $encodedFilter = [System.Uri]::EscapeDataString("displayName eq '$safeGroupName'")
+        $groupResponse = Invoke-MgGraphRequest -Method GET -Uri "v1.0/groups?`$filter=$encodedFilter" -ErrorAction Stop
         $prepGroups = @($groupResponse.value)
         if ($script:StrictImportPrefix -eq $true) {
             # Graph matches names without case; a strict run assigns only its own, exactly named group.

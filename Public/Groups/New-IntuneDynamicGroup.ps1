@@ -45,7 +45,8 @@ function New-IntuneDynamicGroup {
         if ($script:StrictImportPrefix -ne $true) {
             $nameFilter += " or displayName eq '$safeOrigName'"
         }
-        $allMatches = Get-GraphPagedResults -Uri "beta/groups?`$select=id,displayName,description&`$filter=$nameFilter"
+        $encodedFilter = [System.Uri]::EscapeDataString($nameFilter)
+        $allMatches = Get-GraphPagedResults -Uri "beta/groups?`$select=id,displayName,description&`$filter=$encodedFilter"
 
         # Prefer prefixed+tagged match, then any tagged match, then exact prefixed name (to avoid duplicates)
         $existingGroup = $null
