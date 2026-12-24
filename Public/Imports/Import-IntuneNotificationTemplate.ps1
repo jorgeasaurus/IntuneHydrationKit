@@ -43,7 +43,7 @@ function Import-IntuneNotificationTemplate {
     $existingListFailed = $false
     $existingListError = $null
     try {
-        Get-GraphPagedResults -Uri "beta/deviceManagement/notificationMessageTemplates?`$select=id,displayName" -ProcessItems {
+        $null = Get-GraphPagedResults -Uri "beta/deviceManagement/notificationMessageTemplates?`$select=id,displayName" -ProcessItems {
             param($items)
             foreach ($tmpl in $items) {
                 if (-not $tmpl.displayName) {
@@ -93,7 +93,7 @@ function Import-IntuneNotificationTemplate {
 
             if ($PSCmdlet.ShouldProcess($templateName, "Delete notification template")) {
                 try {
-                    Invoke-MgGraphRequest -Method DELETE -Uri "beta/deviceManagement/notificationMessageTemplates/$($templateInfo.Id)" -ErrorAction Stop
+                    $null = Invoke-MgGraphRequest -Method DELETE -Uri "beta/deviceManagement/notificationMessageTemplates/$($templateInfo.Id)" -ErrorAction Stop
                     Write-HydrationLog -Message "  Deleted: $templateName" -Level Info
                     $results += New-HydrationResult -Name $templateName -Type 'NotificationTemplate' -Action 'Deleted' -Status 'Success'
                 } catch {
@@ -177,7 +177,7 @@ function Import-IntuneNotificationTemplate {
                 foreach ($loc in $localizedMessages) {
                     try {
                         $locBody = $loc | ConvertTo-Json -Depth 20
-                        Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/notificationMessageTemplates/$($newTemplate.id)/localizedNotificationMessages" -Body $locBody -ContentType "application/json" -ErrorAction Stop
+                        $null = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/notificationMessageTemplates/$($newTemplate.id)/localizedNotificationMessages" -Body $locBody -ContentType "application/json" -ErrorAction Stop
                     } catch {
                         $locale = if ($loc.locale) { $loc.locale } else { 'unknown-locale' }
                         $errorDetail = Get-GraphErrorDetail -ErrorRecord $_

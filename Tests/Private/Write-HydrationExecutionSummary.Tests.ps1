@@ -1,4 +1,4 @@
-#Requires -Modules Pester
+﻿#Requires -Modules Pester
 
 BeforeAll {
     . $PSScriptRoot/../../Private/Hydration/Format-HydrationDisplayMessage.ps1
@@ -57,5 +57,27 @@ Describe 'Write-HydrationExecutionSummary' {
         $reportContent = Get-Content -Path $expectedMarkdownPath -Raw
         $reportContent | Should -Match '\| Deleted \| 3 \|'
         $reportContent | Should -Match '\| Would Delete \| 7 \|'
+    }
+
+    It 'Should ignore non-result raw Graph objects when counting Total Operations and writing JSON results' {
+        $settings = @{
+            tenant         = @{ tenantId = '12345678-1234-1234-1234-123456789abc' }
+            authentication = @{ environment = 'Global' }
+            reporting      = @{ outputPath = 'TestDrive:\ReportsClean'; formats = @('markdown', 'json') }
+        }
+        $startTime = [datetime]'2026-04-24T21:00:00'
+        $results = @(
+            [PSCustomObject]@{ Timestamp = '2026-04-24 21:00:01'; Type = 'NotificationTemplate'; Name = '[IHD] Reminder'; Action = 'Created'; Id = 'tmpl-1'; Status = 'Success' }
+            @{ '@odata.context' = 'https://graph.microsoft.com/beta/$metadata#localizedNotificationMessages/$entity'; id = 'loc-1'; locale = 'en-us' }
+        )
+
+        $summaryResult = Write-HydrationExecutionSummary -Settings $settings -Results $results -StartTime $startTime -WhatIfEnabled $false
+
+        $markdown = Get-Content -Path $summaryResult.ReportPath -Raw
+        $markdown | Should -Match '\| Total Operations \| 1 \|'
+
+        $json = Get-Content -Path $summaryResult.JsonReportPath -Raw | ConvertFrom-Json
+        @($json.Results).Count | Should -Be 1
+        $json.Results[0].Name | Should -Be '[IHD] Reminder'
     }
 }

@@ -1,4 +1,4 @@
-#Requires -Modules Pester
+﻿#Requires -Modules Pester
 
 BeforeAll {
     $modulePath = Join-Path $PSScriptRoot '..\..\'
@@ -108,8 +108,10 @@ Describe 'Import-IntuneNotificationTemplate' {
                 }
             } -ModuleName IntuneHydrationKit
 
-            $result = Import-IntuneNotificationTemplate -TemplatePath (Join-Path 'TestDrive:' 'NotifTemplates')
+            $result = @(Import-IntuneNotificationTemplate -TemplatePath (Join-Path 'TestDrive:' 'NotifTemplates'))
 
+            # Raw Graph localizedNotificationMessages POST response must not leak into output
+            $result.Count | Should -Be 1
             $created = @($result | Where-Object { $_.Action -eq 'Created' })
             $created.Count | Should -Be 1
             $created[0].Name | Should -Be '[IHD] Compliance Reminder'
@@ -202,8 +204,10 @@ Describe 'Import-IntuneNotificationTemplate' {
                 }
             }.GetNewClosure() -ModuleName IntuneHydrationKit
 
-            $result = Import-IntuneNotificationTemplate -TemplatePath (Join-Path 'TestDrive:' 'NotifTemplates')
+            $result = @(Import-IntuneNotificationTemplate -TemplatePath (Join-Path 'TestDrive:' 'NotifTemplates'))
 
+            # Raw Graph localizedNotificationMessages POST response must not leak into output
+            $result.Count | Should -Be 1
             $created = @($result | Where-Object { $_.Action -eq 'Created' })
             $created.Count | Should -Be 1
             $created[0].Name | Should -Be '[IHD] Compliance Reminder'

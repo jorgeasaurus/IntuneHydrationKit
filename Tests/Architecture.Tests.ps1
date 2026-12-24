@@ -449,5 +449,44 @@ Describe 'Architecture Contracts' {
 
             $violations | Should -BeNullOrEmpty
         }
+
+        It 'Should not leak uncaptured Graph request responses to pipeline output in Public/ or Private/' {
+            $sourceFiles = @(
+                Get-ChildItem -Path (Join-Path $script:RepoRoot 'Public') -Filter '*.ps1' -File -Recurse
+                Get-ChildItem -Path (Join-Path $script:RepoRoot 'Private') -Filter '*.ps1' -File -Recurse
+            )
+
+            $violations = [System.Collections.Generic.List[string]]::new()
+            foreach ($file in $sourceFiles) {
+                $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+                $calls = $ast.FindAll({
+                        param($node)
+                        $node -is [System.Management.Automation.Language.CommandAst] -and
+                        $node.GetCommandName() -in @('Invoke-MgGraphRequest', 'Invoke-HydrationGraphRequest')
+                    }, $true)
+
+                foreach ($call in $calls) {
+                    $pipe = $call.Parent
+                    if ($pipe -isnot [System.Management.Automation.Language.PipelineAst]) {
+                        continue
+                    }
+
+                    $owner = $pipe.Parent
+                    if ($owner -isnot [System.Management.Automation.Language.StatementBlockAst] -and
+                        $owner -isnot [System.Management.Automation.Language.NamedBlockAst]) {
+                        continue
+                    }
+
+                    $last = $pipe.PipelineElements[-1]
+                    $silenced = ($last -is [System.Management.Automation.Language.CommandAst] -and $last.GetCommandName() -eq 'Out-Null')
+                    if (-not $silenced) {
+                        $relPath = [System.IO.Path]::GetRelativePath($script:RepoRoot, $file.FullName)
+                        $violations.Add("$($relPath):$($call.Extent.StartLineNumber) calls $($call.GetCommandName()) without capturing or discarding output")
+                    }
+                }
+            }
+
+            $violations | Should -BeNullOrEmpty
+        }
     }
 }
