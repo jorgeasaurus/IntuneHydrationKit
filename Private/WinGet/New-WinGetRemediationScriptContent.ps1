@@ -136,8 +136,13 @@ Write-RemediationLog -Message "Resolved winget executable: `$wingetPath"
 try {
     `$ErrorActionPreference = 'Continue'
     `$upgradeOutput = & `$wingetPath upgrade --scope `$scope --accept-source-agreements 2>&1 | Out-String
+    `$scanExitCode = `$LASTEXITCODE
 } finally {
     `$ErrorActionPreference = `$previousErrorAction
+}
+if (`$scanExitCode -ne 0 -and `$scanExitCode -ne -1978335189 -and `$scanExitCode -ne -1978335212) {
+    Write-RemediationLog -Message "Upgrade scan failed for `$scopeLabel scope with exit code `$scanExitCode." -Level 'ERROR'
+    exit 1
 }
 Write-RemediationLog -Message "Upgrade scan completed for `$scopeLabel scope."
 "@ + [Environment]::NewLine + $scriptSuffix

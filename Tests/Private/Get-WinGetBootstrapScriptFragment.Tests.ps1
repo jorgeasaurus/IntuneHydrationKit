@@ -105,6 +105,8 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             $content = New-WinGetRemediationScriptContent -PackageIdentifiers @('Contoso.App') -Scope 'system' -ScriptType $scriptType
             $content | Should -Match '\$null = Install-WinGetSystemBootstrap'
             $content | Should -Match "\`$ErrorActionPreference = 'Continue'"
+            $content | Should -Match '\$scanExitCode = \$LASTEXITCODE'
+            $content | Should -Match 'Upgrade scan failed for \$scopeLabel scope with exit code \$scanExitCode'
 
             $parseErrors = $null
             $null = [System.Management.Automation.Language.Parser]::ParseInput($content, [ref]$null, [ref]$parseErrors)
