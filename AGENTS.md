@@ -6,7 +6,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune tenants with best-practice defaults. It hydrates tenants with:
 - OpenIntuneBaseline policies (99 bundled JSON templates - no external download required)
-- CIS Baselines (728 bundled benchmark-derived policies)
+- CIS Baselines (724 bundled benchmark-derived policies)
 - Compliance Baseline Pack (10 multi-platform policies)
 - Enrollment Profiles (Autopilot, Self-Deploy, ESP, macOS DEP, Device Preparation)
 - Dynamic Group Suite (50 groups) and Static Groups (5 groups)

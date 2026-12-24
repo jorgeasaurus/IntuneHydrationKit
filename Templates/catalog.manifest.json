@@ -20,7 +20,7 @@
       }
     },
     "CISBaselines": {
-      "count": 738,
+      "count": 734,
       "files": {
         "1.0 - Android Benchmarks/Android Compliance/Baseline - Android Enterprise - Device Health.json": "78d5fc6844b790b861d55f5adeb6241ec2b128cc84edcc926461467053d9b8c3",
         "1.0 - Android Benchmarks/Android Compliance/Baseline - Android Enterprise - Device Properties.json": "ef5c542e9f0fb82f93d403b2149635f119a70be83bb95fb6b35f65c85188132f",
@@ -652,7 +652,6 @@
         "6.0 - Microsoft Endpoint Security Benchmarks/Firewall/Baseline - Windows - Firewall.json": "c5e956cf53dc939a52eb09c3e3c51fc5fa2e5e2ae602878173490fdbfd80efa7",
         "6.0 - Microsoft Endpoint Security Benchmarks/Intune Default Security Baselines/Baseline - Intune Security Baseline - Microsoft Edge.json": "163efe56147a883df07b05a4e2c768b8f86ba0a221a6e5f8a6dd44b5de8b0109",
         "6.0 - Microsoft Endpoint Security Benchmarks/Intune Default Security Baselines/Baseline - Intune Security Baseline - Windows 365.json": "1275bf0aeacaebb82d02e3a044ff995a4487736e4176b281abd3dfab3dee2706",
-        "6.0 - Microsoft Endpoint Security Benchmarks/Intune Default Security Baselines/Baseline - Intune Security Baseline - Windows Defender  Security Experience.json": "457f25c20cf87e82ae14c4e88016b3ee6d67f172412a67f65a0fe8dcf8bbe535",
         "6.0 - Microsoft Endpoint Security Benchmarks/Intune Default Security Baselines/Baseline - Intune Security Baseline -Windows 11.json": "31e50af0994fc5691eccb1295b1bef2cf72be2ac009780ef672ffe4cc6628db2",
         "6.0 - Microsoft Endpoint Security Benchmarks/Microsoft Defender for Endpoint/Baseline - Defender for Endpoint Linux .json": "5396365ed2a3c2897f2f9a1dbeff69849259af3e64927761c69847604195b430",
         "6.0 - Microsoft Endpoint Security Benchmarks/Microsoft Defender for Endpoint/Baseline - MDE Device Tag.json": "e246a917bfb51316cb8a1bdf0a32b8aa531f568310670a412815958cda668102",
@@ -690,7 +689,6 @@
         "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Configure Teams Chat icon.json": "d2571f824a31a1bc47dfd93b1c73125c3c54d53ce691f4df60c1fa59dfe9b77e",
         "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Configure Windows protected print.json": "217361c72669cbfda96380984ce748b389379f791df97cef85e26647e630310a",
         "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Delivery Optimization.json": "c48cd93543d9f49cbec6b169cbc4040a929c9322b45aef050e437d4690e367e0",
-        "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Disable Web Distribution App Installation EU.json": "268dc45be0c9c2e7f086044c72ba297ad55ec9bfbeff276957c0de60494c3236",
         "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Disable Xbox services.json": "cd607b98d35f82ad95122bab89d2f2ec9bb710d65fa70a808aeb170a807c400e",
         "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Edge Password manager and protection configuration.json": "cea11f16f138adf2f47fe644e38dda831f1f94daaded30f9abd434ab998adaf6",
         "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Enable Guest account for secure assessment .json": "aa8e319c0380eac03e931dc8438e9cf9bc33ea40225e4deb75dba3c81cb782c7",
@@ -706,7 +704,6 @@
         "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - SSL Cipher Suite Order.json": "ca904f034a75cf3f9f5fd135933ccca977df50b92ef7a5c374ccfa6d2d77d67d",
         "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Shared Multi-user device.json": "6a2f4436ca87be3de2ce113d04903dbf0f2630a480900eb7e294909ba9330e8e",
         "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - SkipUserStatusPage ESP.json": "fc62b096174665ca82f87663a0b3f812db7a998b2ed02bb61eb8f1f9f49a50f3",
-        "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Smartscreen Enhanced Phishing Protection.json": "c212d2507e63ce912deba712947a9edf688a91c73de8fdced72c6d94c83269cd",
         "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Storage Sense.json": "79735c55803fc561b0a15c6bce597cf3f13f950d7db73a98cb455fcdfdabef94",
         "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Turn Off Copilot in Windows (User).json": "66a4934d457cd7f970bf7dbd920ca90d1d926531dfda783ed6e26c27a2546442",
         "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Universal Print Provisioning.json": "061ed41a9598c35d0a35117b1e09f72bde1e62a46b355fdae934fdcb0de85f97",
@@ -716,7 +713,6 @@
         "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Windows Sandbox.json": "da72adaff9148bd87f5c5d5c728a9877f2f0476987b0da15de78d142f50f68ca",
         "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Windows Subsystem For Linux.json": "0ef2682957e85564bd6d1fe01218de5db2bc06cc98c78feaff84e31560637080",
         "8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Windows health monitoring.json": "6240f5e7ae7b1a030d7b33f89bc5b2f08f05b149e1828acd7e3e309086f42eea",
-        "8.0 - Windows 11 Benchmarks/Microsoft Teams/Baseline - AVD - FSLogic Include Teams data.json": "8fba1e834ca4259bc406b190277430c6ec99dcac495f4e11dcba5d371b307c72",
         "8.0 - Windows 11 Benchmarks/Microsoft Teams/Baseline - Teams - Don’t install Microsoft Teams with new installations or updates of Office.json": "c3a31c73f1323bc6b2e80ea9aa22e2e7b6cef0d1dda750aad2d79ec844cfcf5a",
         "8.0 - Windows 11 Benchmarks/Microsoft Teams/Baseline - Teams - File links open preference default selection as Desktop App.json": "861cf1bc94f8d0dd494a95bb3a883d09228ef0a95a8c752a30d575572cec912a",
         "8.0 - Windows 11 Benchmarks/Microsoft Teams/Baseline - Teams - Prevent Microsoft Teams from starting automatically after installation.json": "3f997984495565bbb81b8661097dab9cd62d4e189267ef57e54531c28c187780",
