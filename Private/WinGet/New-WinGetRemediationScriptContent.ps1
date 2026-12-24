@@ -60,13 +60,18 @@ foreach (`$packageIdentifier in `$packageIdentifiers) {
     }
 
     Write-RemediationLog -Message "Upgrade available for `$packageIdentifier. Starting remediation."
-    & `$wingetPath upgrade --id "`$packageIdentifier" --exact --silent --force --scope `$scope --accept-package-agreements --accept-source-agreements 2>&1 | Out-String | ForEach-Object {
-        if (-not [string]::IsNullOrWhiteSpace(`$_)) {
-            Write-RemediationLog -Message `$_
+    `$previousErrorAction = `$ErrorActionPreference
+    try {
+        `$ErrorActionPreference = 'Continue'
+        & `$wingetPath upgrade --id "`$packageIdentifier" --exact --silent --force --scope `$scope --accept-package-agreements --accept-source-agreements 2>&1 | Out-String | ForEach-Object {
+            if (-not [string]::IsNullOrWhiteSpace(`$_)) {
+                Write-RemediationLog -Message `$_
+            }
         }
+        `$exitCode = `$LASTEXITCODE
+    } finally {
+        `$ErrorActionPreference = `$previousErrorAction
     }
-
-    `$exitCode = `$LASTEXITCODE
     if (`$exitCode -eq 0 -or `$exitCode -eq -1978335189) {
         `$completedUpgrades.Add(`$packageIdentifier)
         Write-RemediationLog -Message "Upgrade completed for `$packageIdentifier with exit code `$exitCode."
@@ -127,7 +132,18 @@ $bootstrapFragment
 `$wingetPath = Get-WinGetExecutablePath
 Write-RemediationLog -Message "Resolved winget executable: `$wingetPath"
 
-`$upgradeOutput = & `$wingetPath upgrade --scope `$scope --accept-source-agreements 2>&1 | Out-String
+`$previousErrorAction = `$ErrorActionPreference
+try {
+    `$ErrorActionPreference = 'Continue'
+    `$upgradeOutput = & `$wingetPath upgrade --scope `$scope --accept-source-agreements 2>&1 | Out-String
+    `$scanExitCode = `$LASTEXITCODE
+} finally {
+    `$ErrorActionPreference = `$previousErrorAction
+}
+if (`$scanExitCode -ne 0 -and `$scanExitCode -ne -1978335189 -and `$scanExitCode -ne -1978335212) {
+    Write-RemediationLog -Message "Upgrade scan failed for `$scopeLabel scope with exit code `$scanExitCode." -Level 'ERROR'
+    exit 1
+}
 Write-RemediationLog -Message "Upgrade scan completed for `$scopeLabel scope."
 "@ + [Environment]::NewLine + $scriptSuffix
 }
