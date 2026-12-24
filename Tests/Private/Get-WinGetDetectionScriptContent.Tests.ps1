@@ -124,4 +124,40 @@ Describe 'Get-WinGetDetectionScriptContent' {
         ('Microsoft Edge WebView2 Runtime Microsoft.EdgeWebView2Runtime 130.0 winget' -match $pattern) | Should -BeFalse
         ('Microsoft Edge Microsoft.Edge 130.0 winget' -match $pattern) | Should -BeTrue
     }
+
+    It 'Falls back to uninstall registry when Get-WinGetExecutablePath throws during bootstrap or lookup' {
+        $scriptContent = Get-WinGetDetectionScriptContent -PackageIdentifier 'Microsoft.Edge' -DisplayName 'Microsoft Edge' -Publisher 'Microsoft Corporation'
+
+        # Replace Get-WinGetExecutablePath with a failing stub and swap exit N for return N to execute in-process
+        $stubbed = [regex]::Replace(
+            $scriptContent,
+            '(?ms)^function Get-WinGetExecutablePath \{.*?^\}',
+            'function Get-WinGetExecutablePath { throw "Simulated offline bootstrap failure" }'
+        )
+        $stubbed = $stubbed -replace '\bexit 0\b', 'return 0' -replace '\bexit 1\b', 'return 1'
+
+        # Registry HAS Microsoft Edge -> must detect cleanly (return 0) despite WinGet bootstrap failure
+        Mock Get-ItemProperty {
+            param($Path)
+            if ($Path -like 'HKLM:\SOFTWARE\WOW6432Node\*') {
+                return @([PSCustomObject]@{ DisplayName = 'Microsoft Edge'; Publisher = 'Microsoft Corporation' })
+            }
+            return @()
+        }
+
+        $presentOutput = @(& ([scriptblock]::Create($stubbed)))
+        $presentOutput[-1] | Should -Be 0
+        $presentOutput[0] | Should -Be 'Microsoft.Edge is installed'
+        $presentOutput.Count | Should -Be 2
+
+        # Registry does NOT have Microsoft Edge -> must report not installed (return 1) cleanly without throwing
+        Mock Get-ItemProperty {
+            return @()
+        }
+
+        $absentOutput = @(& ([scriptblock]::Create($stubbed)))
+        $absentOutput[-1] | Should -Be 1
+        $absentOutput[0] | Should -Be 'Microsoft.Edge is not installed'
+        $absentOutput.Count | Should -Be 2
+    }
 }
