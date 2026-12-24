@@ -103,22 +103,90 @@ function Import-IntuneWinGetApp {
         }
 
         $displayName = Get-HydrationMobileAppDisplayName -DisplayName $templateDisplayName
-        $matchedName = Get-HydrationMobileAppExistingMatch -ExistingApps $existingApps.Lookup -DisplayName $templateDisplayName -OwnershipProperty IsOwned
-        if ($matchedName) {
-            $matchedApp = $existingApps.Lookup[$matchedName]
-            Write-Debug "Create decision: skipping '$displayName' because matching WinGet-owned app '$($matchedApp.DisplayName)' already exists with AppId='$($matchedApp.Id)'."
+        $variantComparer = if ($script:StrictImportPrefix -eq $true) {
+            [System.StringComparer]::Ordinal
+        } else {
+            [System.StringComparer]::OrdinalIgnoreCase
+        }
+        $variantSet = [System.Collections.Generic.HashSet[string]]::new($variantComparer)
+        foreach ($variant in @(Get-HydrationMobileAppNameVariant -DisplayName $templateDisplayName)) {
+            [void]$variantSet.Add($variant)
+        }
+
+        $matchingOwnedApps = @($existingApps.Items | Where-Object { $_.IsOwned -and $variantSet.Contains([string]$_.DisplayName) })
+        $completeOwnedApp = $matchingOwnedApps | Where-Object { -not $_.IsIncomplete } | Select-Object -First 1
+        if ($completeOwnedApp) {
+            Write-Debug "Create decision: skipping '$displayName' because matching WinGet-owned app '$($completeOwnedApp.DisplayName)' already exists with AppId='$($completeOwnedApp.Id)'."
             Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
-            $results += New-HydrationResult -Name $displayName -Id $matchedApp.Id -Path $template.TemplatePath -Type 'WinGetWin32App' -Action 'Skipped' -Status 'Already exists'
+            $results += New-HydrationResult -Name $displayName -Id $completeOwnedApp.Id -Path $template.TemplatePath -Type 'WinGetWin32App' -Action 'Skipped' -Status 'Already exists'
             continue
         }
 
-        if (-not $PSCmdlet.ShouldProcess($displayName, 'Create WinGet Win32 app')) {
+        $incompleteOwnedApps = @($matchingOwnedApps | Where-Object { $_.IsIncomplete })
+        $incompleteAppStaleThreshold = [TimeSpan]::FromMinutes(15)
+        $recentIncompleteApp = $incompleteOwnedApps | Where-Object {
+            $null -ne $_.LastModifiedDateTime -and ([System.DateTimeOffset]::UtcNow - $_.LastModifiedDateTime) -lt $incompleteAppStaleThreshold
+        } | Select-Object -First 1
+
+        if ($recentIncompleteApp) {
+            $message = "Incomplete WinGet app '$($recentIncompleteApp.Id)' has no committed content and was recently modified ($($recentIncompleteApp.LastModifiedDateTime.ToString('o'))); it may still be uploading. Wait and rerun, or delete it with -RemoveExisting."
+            Write-HydrationLog -Message "  Failed: $displayName - $message" -Level Warning
+            $results += New-HydrationResult -Name $displayName -Id $recentIncompleteApp.Id -Path $template.TemplatePath -Type 'WinGetWin32App' -Action 'Failed' -Status $message
+            continue
+        }
+
+        $shouldProcessAction = if ($incompleteOwnedApps.Count -gt 0) {
+            'Replace incomplete WinGet Win32 app'
+        } else {
+            'Create WinGet Win32 app'
+        }
+
+        if (-not $PSCmdlet.ShouldProcess($displayName, $shouldProcessAction)) {
             if ($WhatIfPreference) {
                 Write-Debug "Create decision: WhatIf prevented creation for '$displayName'."
                 $results += Add-HydrationDryRunResult -Action 'WouldCreate' -Name $displayName -Path $template.TemplatePath -Type 'WinGetWin32App'
             }
 
             continue
+        }
+
+        if ($incompleteOwnedApps.Count -gt 0) {
+            $cleanupFailed = $false
+            foreach ($incompleteApp in $incompleteOwnedApps) {
+                Write-Debug "Removing incomplete WinGet-owned app '$($incompleteApp.DisplayName)' (AppId='$($incompleteApp.Id)') before recreating."
+                $removalConfirmed = $false
+                try {
+                    try {
+                        Invoke-HydrationGraphRequest -Method DELETE -Uri "beta/deviceAppManagement/mobileApps/$($incompleteApp.Id)" | Out-Null
+                    } catch {
+                        if (-not (Test-GraphResourceNotFound -ErrorRecord $_)) {
+                            throw
+                        }
+                    }
+
+                    $removalConfirmed = Wait-IntuneWin32AppRemoval -AppId $incompleteApp.Id
+                } catch {
+                    $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+                    Write-HydrationLog -Message "  Failed: $displayName - Failed to remove incomplete app '$($incompleteApp.Id)': $($errorDetail.Message)" -Level Warning
+                    $results += New-HydrationResult -Name $displayName -Id $incompleteApp.Id -Path $template.TemplatePath -Type 'WinGetWin32App' -Action 'Failed' -Status "Failed to remove incomplete app: $($errorDetail.Message)" -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+                    $cleanupFailed = $true
+                    break
+                }
+
+                if (-not $removalConfirmed) {
+                    $message = "Incomplete WinGet app '$($incompleteApp.Id)' was still present after delete; skipping recreate to avoid duplicates."
+                    Write-HydrationLog -Message "  Failed: $displayName - $message" -Level Warning
+                    $results += New-HydrationResult -Name $displayName -Id $incompleteApp.Id -Path $template.TemplatePath -Type 'WinGetWin32App' -Action 'Failed' -Status $message
+                    $cleanupFailed = $true
+                    break
+                }
+
+                Write-HydrationLog -Message "  CleanupDeleted: $($incompleteApp.DisplayName) (incomplete app $($incompleteApp.Id))" -Level Warning
+            }
+
+            if ($cleanupFailed) {
+                continue
+            }
         }
 
         $importParams = @{
