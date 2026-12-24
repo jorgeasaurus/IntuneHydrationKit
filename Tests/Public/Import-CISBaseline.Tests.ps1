@@ -662,7 +662,38 @@ Describe 'Import-CISBaseline' {
 
             Import-CISBaseline -BaselinePath $baseDir -TenantId '00000000-0000-0000-0000-000000000001' | Out-Null
 
-            $script:queriedUris | Should -Contain "beta/deviceManagement/compliancePolicies?`$filter=name eq '[IHD] Linux Compliance Policy'&`$top=1"
+            $expectedFilter = [System.Uri]::EscapeDataString("name eq '[IHD] Linux Compliance Policy'")
+            $script:queriedUris | Should -Contain "beta/deviceManagement/compliancePolicies?`$filter=$expectedFilter&`$top=1"
+        }
+
+        It 'Should URL-encode percent signs in CIS fallback OData filters' {
+            $baseDir = Join-Path 'TestDrive:' 'CISFallbackPercentFilter'
+            $catDir = Join-Path $baseDir '8.0 - Windows 11 Benchmarks'
+            New-Item -Path $catDir -ItemType Directory -Force | Out-Null
+
+            Set-Content -Path (Join-Path $catDir 'PercentPolicy.json') -Value (@{
+                    '@odata.type' = '#microsoft.graph.deviceManagementConfigurationPolicy'
+                    name          = "Log to '%SystemRoot%\System32\logfiles'"
+                    platforms     = 'windows10'
+                    technologies  = 'mdm'
+                    settings      = @()
+                } | ConvertTo-Json -Depth 10)
+
+            $script:queriedPercentUris = @()
+
+            Mock Get-GraphPagedResults { throw 'List unavailable' } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Uri)
+                $script:queriedPercentUris += $Uri
+                return @{ value = @() }
+            } -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'GET' }
+            Mock Invoke-GraphBatchOperation { return @() } -ModuleName IntuneHydrationKit
+
+            Import-CISBaseline -BaselinePath $baseDir -TenantId '00000000-0000-0000-0000-000000000001' | Out-Null
+
+            $script:queriedPercentUris | Should -Not -BeNullOrEmpty
+            $script:queriedPercentUris[0] | Should -BeLike '*%25SystemRoot%25*'
+            [System.Uri]::UnescapeDataString($script:queriedPercentUris[0]) | Should -BeLike "*%SystemRoot%*"
         }
     }
 

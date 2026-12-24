@@ -39,10 +39,11 @@ function Import-HydrationEnrollmentStatusPage {
             $safeOrigEspName = $TemplateBaseName -replace "'", "''"
             $espFilter += " or displayName eq '$safeOrigEspName'"
         }
+        $encodedEspFilter = [System.Uri]::EscapeDataString($espFilter)
         if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
             $null = Update-HydrationGraphTokenIfNeeded
         }
-        $existingESP = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/deviceEnrollmentConfigurations?`$filter=$espFilter" -ErrorAction Stop
+        $existingESP = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/deviceEnrollmentConfigurations?`$filter=$encodedEspFilter" -ErrorAction Stop
 
         $espCandidates = @($existingESP.value | Where-Object { $_.'@odata.type' -eq '#microsoft.graph.windows10EnrollmentCompletionPageConfiguration' })
         $existingMatch = Select-HydrationExistingMatch -Candidates $espCandidates -Name $ProfileName -LegacyName $TemplateBaseName -PreferTagged

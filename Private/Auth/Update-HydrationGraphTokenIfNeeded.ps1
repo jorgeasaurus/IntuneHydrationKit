@@ -40,6 +40,19 @@ function Update-HydrationGraphTokenIfNeeded {
         return $false
     }
 
+    $mgContext = Get-MgContext -ErrorAction SilentlyContinue
+    if (-not $mgContext -or
+        [string]$mgContext.AuthType -ne 'UserProvidedAccessToken' -or
+        -not [string]::Equals([string]$mgContext.TenantId, [string]$script:HydrationState.TenantId, [System.StringComparison]::OrdinalIgnoreCase)) {
+        $script:HydrationState.RefreshToken = $null
+        $script:HydrationState.TokenExpiresAt = $null
+        $script:HydrationState.TokenRefreshRetryAfter = $null
+        $script:HydrationState.TokenAuthorityHost = $null
+        $script:HydrationState.TokenClientId = $null
+        $script:HydrationState.TokenScopes = @()
+        return $false
+    }
+
     $now = [DateTimeOffset]::UtcNow
     if (-not $Force -and $script:HydrationState.TokenRefreshRetryAfter) {
         if ($now -lt [DateTimeOffset]$script:HydrationState.TokenRefreshRetryAfter) {

@@ -78,7 +78,7 @@ function Publish-IntuneWin32AppContent {
         $uploadResult = Send-IntuneWinAzureStorageChunkedUpload -FilePath $encryptedContentPath -UploadUri $fileInfo.azureStorageUri -RenewUploadUri $renewUploadUri
         Write-Debug "Uploaded encrypted content for app '$AppId' using $($uploadResult.ChunkCount) chunk(s)."
 
-        Invoke-HydrationGraphRequest -Method POST -Uri "$contentFileUri/$contentFileId/commit" -Body @{
+        $commitBody = @{
             fileEncryptionInfo = @{
                 encryptionKey        = $Metadata.EncryptionKey
                 macKey               = $Metadata.MacKey
@@ -88,7 +88,39 @@ function Publish-IntuneWin32AppContent {
                 fileDigest           = $Metadata.FileDigest
                 fileDigestAlgorithm  = $Metadata.FileDigestAlgorithm
             }
-        } | Out-Null
+        }
+        for ($commitAttempt = 0; $commitAttempt -lt 2; $commitAttempt++) {
+            try {
+                Invoke-HydrationGraphRequest -Method POST -Uri "$contentFileUri/$contentFileId/commit" -Body $commitBody | Out-Null
+                break
+            } catch {
+                $originalCommitError = $_
+                $commitDetail = Get-GraphErrorDetail -ErrorRecord $originalCommitError
+                if ($null -eq $commitDetail.HttpStatus -or $commitDetail.HttpStatus -lt 500 -or $commitDetail.HttpStatus -ge 600) {
+                    throw
+                }
+
+                $currentFile = $null
+                try {
+                    $currentFile = Invoke-HydrationGraphRequest -Method GET -Uri "$contentFileUri/$contentFileId"
+                } catch {
+                    Write-Debug "Could not inspect content file '$contentFileId' after commit HTTP $($commitDetail.HttpStatus): $($_.Exception.Message)"
+                }
+
+                $currentState = if ($currentFile) { [string]$currentFile.uploadState } else { '' }
+                if ($currentState -in @('commitFilePending', 'commitFileSuccess')) {
+                    Write-Verbose "commit returned HTTP $($commitDetail.HttpStatus) for '$contentFileId', but uploadState is already '$currentState'; waiting for commit completion."
+                    break
+                }
+
+                if ($commitAttempt -eq 0 -and $currentState -in @('azureStorageUriRequestSuccess', 'azureStorageUriRenewalSuccess')) {
+                    Write-Verbose "commit returned HTTP $($commitDetail.HttpStatus) for '$contentFileId' and uploadState is still '$currentState'; retrying commit once."
+                    continue
+                }
+
+                throw $originalCommitError
+            }
+        }
         Write-Debug "Submitted commit for content file '$contentFileId' in content version '$contentVersionId'."
 
         Wait-IntuneWin32ContentState -AppId $AppId -ContentVersionId $contentVersionId -FileId $contentFileId -DesiredState 'commitFileSuccess' -TimeoutSeconds $TimeoutSeconds | Out-Null

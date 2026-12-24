@@ -35,7 +35,8 @@ function New-WinGetRemediationScriptContent {
 `$pendingUpgrades = [System.Collections.Generic.List[string]]::new()
 foreach (`$packageIdentifier in `$packageIdentifiers) {
     `$escapedPackageIdentifier = [regex]::Escape(`$packageIdentifier)
-    if (`$upgradeOutput -match `$escapedPackageIdentifier) {
+    `$packagePattern = "(?m)(?:^|\s)`$escapedPackageIdentifier(?:\s|`$)"
+    if (`$upgradeOutput -match `$packagePattern) {
         Write-RemediationLog -Message "Upgrade available for `$packageIdentifier."
         `$pendingUpgrades.Add(`$packageIdentifier)
     }
@@ -55,7 +56,8 @@ exit 0
 `$failedUpgrades = [System.Collections.Generic.List[string]]::new()
 foreach (`$packageIdentifier in `$packageIdentifiers) {
     `$escapedPackageIdentifier = [regex]::Escape(`$packageIdentifier)
-    if (`$upgradeOutput -notmatch `$escapedPackageIdentifier) {
+    `$packagePattern = "(?m)(?:^|\s)`$escapedPackageIdentifier(?:\s|`$)"
+    if (`$upgradeOutput -notmatch `$packagePattern) {
         continue
     }
 
@@ -75,6 +77,8 @@ foreach (`$packageIdentifier in `$packageIdentifiers) {
     if (`$exitCode -eq 0 -or `$exitCode -eq -1978335189) {
         `$completedUpgrades.Add(`$packageIdentifier)
         Write-RemediationLog -Message "Upgrade completed for `$packageIdentifier with exit code `$exitCode."
+    } elseif (`$exitCode -eq -1978335212) {
+        Write-RemediationLog -Message "No applicable upgrade found for `$packageIdentifier (exit code `$exitCode)."
     } else {
         `$failedUpgrades.Add("`$packageIdentifier (`$exitCode)")
         Write-RemediationLog -Message "Upgrade failed for `$packageIdentifier with exit code `$exitCode." -Level 'WARN'

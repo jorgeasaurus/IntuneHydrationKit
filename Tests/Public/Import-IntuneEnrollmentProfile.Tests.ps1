@@ -358,6 +358,30 @@ Describe 'Import-IntuneEnrollmentProfile' {
             }
         }
 
+        It 'Should URL-encode special characters like % and & in ESP lookup OData filters' {
+            Mock Get-Content {
+                '{"@odata.type":"#microsoft.graph.windows10EnrollmentCompletionPageConfiguration","displayName":"100% R&D ESP Profile","description":"Enrollment status page configuration"}'
+            } -ModuleName IntuneHydrationKit
+
+            $script:capturedEspLookupUri = $null
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET') {
+                    $script:capturedEspLookupUri = $Uri
+                    return @{ value = @() }
+                }
+                if ($Method -eq 'POST') {
+                    return @{ id = 'new-esp-id'; displayName = '[IHD] 100% R&D ESP Profile' }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $null = Import-IntuneEnrollmentProfile -Platform Windows
+
+            $script:capturedEspLookupUri | Should -BeLike '*%25*'
+            $script:capturedEspLookupUri | Should -BeLike '*%26*'
+            [System.Uri]::UnescapeDataString($script:capturedEspLookupUri) | Should -BeLike "*100% R&D ESP Profile*"
+        }
+
         It 'Should match template prefix case-sensitively in strict prefix mode' {
             Mock Get-Content {
                 '{"@odata.type":"#microsoft.graph.windows10EnrollmentCompletionPageConfiguration","displayName":"[smokeps] Default ESP Profile","description":"Enrollment status page configuration"}'
