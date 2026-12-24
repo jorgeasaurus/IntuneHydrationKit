@@ -770,7 +770,7 @@
         "Linux-Compliance-Basic.json": "03acc166aebdfe209a766a3b4f65d3a68249f0a88a51946c021499cbe0b98c58",
         "Linux-Compliance-Strict.json": "a2f73525851040ed76f64f51521b43005c59a029376f53133cfc6c6429f1ad08",
         "Windows-Compliance-Policy.json": "6a700864dd700b114d706e2a1888e438b91066a5f75a448f164944e592f1536d",
-        "Windows-Custom-Compliance.json": "69d79c784969b6d070544d106e26cf8536be1b667d1d5743a995b616e457773d",
+        "Windows-Custom-Compliance.json": "6ad476489cf39f69b6d7b995d974ab13e4c39611015cef3bd041a371da9188d0",
         "iOS-Compliance-Basic.json": "6b4e906c2bd05018ace9ccb6d88f0100c77c91213c56f076ba65ba24cc44d61d",
         "iOS-Compliance-Strict.json": "519bd1d2d4a2a6bfee3f1e6e0571b5ad3607c3c2360c0a0a71379b1cca24dd46",
         "macOS-Compliance-Basic.json": "1a052ea8d05f3cbb0d4bd7b44eb85db4caf00542811915bd14a4c3e8defb3e99",
