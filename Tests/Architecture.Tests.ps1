@@ -440,20 +440,20 @@ Describe 'Architecture Contracts' {
                 $calls = $ast.FindAll({
                         param($node)
                         if ($node -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) {
-                            if ($node.Static -and $node.Expression.Extent.Text -match '(?:^|\.)OperatingSystem\]$') {
+                            if ($node.Static -and $node.Expression.Extent.Text -match '[\[\.]OperatingSystem\]$') {
                                 return $true
                             }
                             if ($node.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
                                 if ($node.Static -and $node.Member.Value -in $bannedStaticMembers) { return $true }
                                 if (-not $node.Static -and $node.Member.Value -in $bannedInstanceMethods) { return $true }
-                                if ($node.Static -and $node.Member.Value -eq 'GetBytes' -and $node.Expression.Extent.Text -match '(?:^|\.)RandomNumberGenerator\]$') {
+                                if ($node.Static -and $node.Member.Value -eq 'GetBytes' -and $node.Expression.Extent.Text -match '[\[\.]RandomNumberGenerator\]$') {
                                     return $true
                                 }
                             }
                         }
                         if ($node -is [System.Management.Automation.Language.MemberExpressionAst] -and
                             $node.Static -and
-                            $node.Extent.Text -match '(?:Random\]::Shared|Environment\]::ProcessId|Encoding\]::Latin1)$') {
+                            $node.Extent.Text -match '[\[\.](?:Random\]::Shared|Environment\]::ProcessId|Encoding\]::Latin1)$') {
                             return $true
                         }
                         return $false
@@ -653,14 +653,40 @@ Describe 'Architecture Contracts' {
             # Static enum/GUID filter interpolations with no user/template string values
             $allowedStaticFilterVars = @('intuneProvisioningClientAppId', 'typeFilter')
 
-            $containsEscapeCall = {
+            $unwrapExpression = {
                 param($node)
-                $null -ne $node -and $node.FindAll({
-                        param($n)
-                        $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
-                        $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
-                        $n.Member.Value -eq 'EscapeDataString'
-                    }, $true).Count -gt 0
+                $current = $node
+                while ($null -ne $current) {
+                    if ($current -is [System.Management.Automation.Language.PipelineAst] -and $current.PipelineElements.Count -eq 1) {
+                        $current = $current.PipelineElements[0]
+                        continue
+                    }
+                    if ($current -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                        $current = $current.Expression
+                        continue
+                    }
+                    if ($current -is [System.Management.Automation.Language.ParenExpressionAst]) {
+                        $current = $current.Pipeline
+                        continue
+                    }
+                    if ($current -is [System.Management.Automation.Language.SubExpressionAst] -and
+                        $current.SubExpression.Statements.Count -eq 1) {
+                        $current = $current.SubExpression.Statements[0]
+                        continue
+                    }
+                    break
+                }
+                return $current
+            }
+
+            $isDirectEscapeCall = {
+                param($node)
+                $expr = & $unwrapExpression $node
+                return (
+                    $expr -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                    $expr.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                    $expr.Member.Value -eq 'EscapeDataString'
+                )
             }
 
             $isEncodedFilterVar = {
@@ -683,11 +709,34 @@ Describe 'Architecture Contracts' {
 
                 if ($assignments.Count -eq 0) { return $false }
                 foreach ($assignment in $assignments) {
-                    if (-not (& $containsEscapeCall $assignment.Right)) {
+                    if (-not (& $isDirectEscapeCall $assignment.Right)) {
                         return $false
                     }
                 }
                 return $true
+            }
+
+            $isSafeFilterExpr = $null
+            $isSafeFilterExpr = {
+                param($node, $scopeAst)
+                $expr = & $unwrapExpression $node
+                if ($null -eq $expr) { return $false }
+                if ($expr -is [System.Management.Automation.Language.ConstantExpressionAst]) { return $true }
+                if (& $isDirectEscapeCall $expr) { return $true }
+                if ($expr -is [System.Management.Automation.Language.VariableExpressionAst]) {
+                    return (& $isEncodedFilterVar $expr.VariablePath.UserPath $scopeAst)
+                }
+                if ($expr -is [System.Management.Automation.Language.BinaryExpressionAst] -and
+                    $expr.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus) {
+                    return (& $isSafeFilterExpr $expr.Left $scopeAst) -and (& $isSafeFilterExpr $expr.Right $scopeAst)
+                }
+                if ($expr -is [System.Management.Automation.Language.ArrayLiteralExpressionAst]) {
+                    foreach ($elem in $expr.Elements) {
+                        if (-not (& $isSafeFilterExpr $elem $scopeAst)) { return $false }
+                    }
+                    return $true
+                }
+                return $false
             }
 
             $getEnclosingScope = {
@@ -722,35 +771,27 @@ Describe 'Architecture Contracts' {
                             })
 
                         foreach ($nested in $embeddedInFilter) {
-                            if ($nested -is [System.Management.Automation.Language.VariableExpressionAst]) {
-                                $varName = $nested.VariablePath.UserPath
-                                if (-not (& $isEncodedFilterVar $varName $scopeAst)) {
-                                    $violations.Add("$($relPath):$($strNode.Extent.StartLineNumber) interpolates unencoded `$$varName into `$filter=")
-                                }
-                            } elseif (-not (& $containsEscapeCall $nested)) {
+                            if (-not (& $isSafeFilterExpr $nested $scopeAst)) {
                                 $violations.Add("$($relPath):$($strNode.Extent.StartLineNumber) embeds unencoded expression '$($nested.Extent.Text)' into `$filter=")
                             }
                         }
                     }
                 }
 
-                # 2. Check string concatenation (+) and format (-f) expressions building a $filter= URI
+                # 2. Check top-level string concatenation (+) and format (-f) expressions building a $filter= URI
                 $filterBinaries = $ast.FindAll({
                         param($node)
                         $node -is [System.Management.Automation.Language.BinaryExpressionAst] -and
                         ($node.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus -or
                          $node.Operator -eq [System.Management.Automation.Language.TokenKind]::Format) -and
-                        $node.Left.Extent.Text -match '(?i)(?:`\$|\$)filter='
+                        $node.Left.Extent.Text -match '(?i)(?:`\$|\$)filter=' -and
+                        -not ($node.Parent -is [System.Management.Automation.Language.BinaryExpressionAst] -and
+                              $node.Parent.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus)
                     }, $true)
 
                 foreach ($binNode in $filterBinaries) {
                     $scopeAst = & $getEnclosingScope $binNode $ast
-                    $rhs = $binNode.Right
-                    $rhsSafe = & $containsEscapeCall $rhs
-                    if (-not $rhsSafe -and $rhs -is [System.Management.Automation.Language.VariableExpressionAst]) {
-                        $rhsSafe = & $isEncodedFilterVar $rhs.VariablePath.UserPath $scopeAst
-                    }
-                    if (-not $rhsSafe) {
+                    if (-not (& $isSafeFilterExpr $binNode.Right $scopeAst)) {
                         $violations.Add("$($relPath):$($binNode.Extent.StartLineNumber) constructs `$filter= via '$($binNode.Operator)' without EscapeDataString")
                     }
                 }
