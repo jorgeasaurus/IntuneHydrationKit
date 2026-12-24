@@ -730,9 +730,15 @@ Describe 'Architecture Contracts' {
                     $expr.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus) {
                     return (& $isSafeFilterExpr $expr.Left $scopeAst) -and (& $isSafeFilterExpr $expr.Right $scopeAst)
                 }
-                if ($expr -is [System.Management.Automation.Language.ArrayLiteralExpressionAst]) {
+                if ($expr -is [System.Management.Automation.Language.ArrayLiteralAst]) {
                     foreach ($elem in $expr.Elements) {
                         if (-not (& $isSafeFilterExpr $elem $scopeAst)) { return $false }
+                    }
+                    return $true
+                }
+                if ($expr -is [System.Management.Automation.Language.ArrayExpressionAst]) {
+                    foreach ($stmt in $expr.SubExpression.Statements) {
+                        if (-not (& $isSafeFilterExpr $stmt $scopeAst)) { return $false }
                     }
                     return $true
                 }
@@ -779,6 +785,17 @@ Describe 'Architecture Contracts' {
                 }
 
                 # 2. Check top-level string concatenation (+) and format (-f) expressions building a $filter= URI
+                $flattenPlusOperands = $null
+                $flattenPlusOperands = {
+                    param($expr)
+                    $u = & $unwrapExpression $expr
+                    if ($u -is [System.Management.Automation.Language.BinaryExpressionAst] -and
+                        $u.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus) {
+                        return @(& $flattenPlusOperands $u.Left) + @(& $flattenPlusOperands $u.Right)
+                    }
+                    return @($u)
+                }
+
                 $filterBinaries = $ast.FindAll({
                         param($node)
                         $node -is [System.Management.Automation.Language.BinaryExpressionAst] -and
@@ -791,7 +808,30 @@ Describe 'Architecture Contracts' {
 
                 foreach ($binNode in $filterBinaries) {
                     $scopeAst = & $getEnclosingScope $binNode $ast
-                    if (-not (& $isSafeFilterExpr $binNode.Right $scopeAst)) {
+                    if ($binNode.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus) {
+                        $operands = @(& $flattenPlusOperands $binNode)
+                        $inFilter = $false
+                        foreach ($operand in $operands) {
+                            if (-not $inFilter) {
+                                $m = [regex]::Match($operand.Extent.Text, '(?i)(?:`\$|\$)filter=(.*)$')
+                                if ($m.Success -and $m.Groups[1].Value -notmatch '&') {
+                                    $inFilter = $true
+                                }
+                                continue
+                            }
+
+                            if ($operand -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+                                if ($operand.Value -match '&') {
+                                    $inFilter = $false
+                                }
+                                continue
+                            }
+
+                            if (-not (& $isSafeFilterExpr $operand $scopeAst)) {
+                                $violations.Add("$($relPath):$($binNode.Extent.StartLineNumber) constructs `$filter= via 'Plus' with unencoded operand '$($operand.Extent.Text)'")
+                            }
+                        }
+                    } elseif (-not (& $isSafeFilterExpr $binNode.Right $scopeAst)) {
                         $violations.Add("$($relPath):$($binNode.Extent.StartLineNumber) constructs `$filter= via '$($binNode.Operator)' without EscapeDataString")
                     }
                 }
