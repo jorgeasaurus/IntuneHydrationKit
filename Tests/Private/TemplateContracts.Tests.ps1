@@ -492,6 +492,29 @@ Describe 'Bundled template contracts' {
         $fileIconRule.then.properties.fileName.type | Should -Be 'string'
         $fileIconRule.then.properties.fileName.minLength | Should -Be 1
     }
+
+    It 'Should keep Windows Custom Compliance manufacturer-agnostic with valid PowerShell detection script' {
+        $customPath = Join-Path $modulePath 'Templates/Compliance/Windows-Custom-Compliance.json'
+        $template = Get-Content -LiteralPath $customPath -Raw | ConvertFrom-Json -Depth 100
+        $rules = @($template.deviceCompliancePolicyScriptDefinition.rules.Rules)
+        $rules.Count | Should -BeGreaterThan 0
+
+        # Do not restrict baseline custom compliance to a single hardware vendor or placeholder URL
+        @($rules | Where-Object { $_.SettingName -eq 'Manufacturer' -or $_.Operand -match '(?i)dell' }) | Should -BeNullOrEmpty
+        @($rules | Where-Object { $_.MoreInfoUrl -match '(?i)google\.com' }) | Should -BeNullOrEmpty
+
+        # Decode and parse the embedded detection script
+        $b64 = [string]$template.deviceCompliancePolicyScriptDefinition.detectionScriptContentBase64
+        $scriptText = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($b64))
+        $tokens = $null
+        $parseErrors = $null
+        $null = [System.Management.Automation.Language.Parser]::ParseInput($scriptText, [ref]$tokens, [ref]$parseErrors)
+        @($parseErrors) | Should -BeNullOrEmpty
+
+        foreach ($rule in $rules) {
+            $scriptText | Should -Match ([regex]::Escape([string]$rule.SettingName))
+        }
+    }
 }
 
 Describe 'Bundled template @odata.bind contract' {
