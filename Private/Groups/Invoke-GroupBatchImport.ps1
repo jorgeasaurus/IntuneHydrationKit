@@ -86,7 +86,11 @@ function Invoke-GroupBatchImport {
                     -KnownTemplateNames $KnownNames `
                     -FullObjectUri "beta/groups/$($group.id)"
                 if (-not $deleteDecision.IsMatch) {
-                    Write-Verbose "  Skipping '$($group.displayName)' - $($deleteDecision.Message)"
+                    if ($deleteDecision.PSObject.Properties['VerificationFailed'] -and $deleteDecision.VerificationFailed) {
+                        $results += New-HydrationResult -Type $resultTypeName -Name $group.displayName -Id $group.id -Action 'Failed' -Status $deleteDecision.Message
+                    } else {
+                        Write-Verbose "  Skipping '$($group.displayName)' - $($deleteDecision.Message)"
+                    }
                     continue
                 }
 

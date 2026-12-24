@@ -237,7 +237,7 @@
             $PSCmdlet.ThrowTerminatingError($errorRecord)
         }
     } else {
-        $DestinationPath = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath "OpenIntuneBaseline"
+        $DestinationPath = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ("OpenIntuneBaseline-" + [guid]::NewGuid().ToString('N'))
     }
 
     $provider = $null

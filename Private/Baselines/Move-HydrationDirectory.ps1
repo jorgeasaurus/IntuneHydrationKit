@@ -40,12 +40,14 @@ function Move-HydrationDirectory {
         [System.IO.Directory]::Move($SourcePath, $DestinationPath)
         return
     } catch [System.IO.IOException] {
-        # Cross-volume move or existing partial target: clean target and copy contents literally
+        # Only fall back to recursive copy when the destination does not exist and the source does
+        # (for example, a cross-volume move). Do not delete a pre-existing destination directory.
+        if (-not [System.IO.Directory]::Exists($SourcePath) -or
+            [System.IO.Directory]::Exists($DestinationPath) -or
+            [System.IO.File]::Exists($DestinationPath)) {
+            throw
+        }
         $null = $_
-    }
-
-    if ([System.IO.Directory]::Exists($DestinationPath)) {
-        Remove-Item -LiteralPath $DestinationPath -Recurse -Force -Confirm:$false -ErrorAction Stop
     }
 
     & $copyDirectoryLiteral -SourceDir $SourcePath -TargetDir $DestinationPath

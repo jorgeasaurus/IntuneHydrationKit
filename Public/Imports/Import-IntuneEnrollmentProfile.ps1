@@ -161,7 +161,11 @@ function Import-IntuneEnrollmentProfile {
                     }
                 }
 
-                $depDeleteCandidates = @(Get-HydrationDeleteCandidates -InputObject $depProfileObjects -KnownTemplateNames $macOSKnownTemplateNames)
+                $depListFailures = [System.Collections.Generic.List[object]]::new()
+                $depDeleteCandidates = @(Get-HydrationDeleteCandidates -InputObject $depProfileObjects -KnownTemplateNames $macOSKnownTemplateNames -ListFailures $depListFailures)
+                foreach ($failure in $depListFailures) {
+                    $results += New-HydrationLookupFailedResult -Name $failure.Endpoint -Type 'MacOSDEPEnrollmentProfile' -Delete -ErrorRecord $failure.ErrorRecord
+                }
                 $results += Invoke-HydrationDeleteCandidates -Candidates $depDeleteCandidates -ResultType 'MacOSDEPEnrollmentProfile' -Label 'macOS DEP enrollment profiles'
             } catch {
                 Write-HydrationLog -Message "Failed to list DEP onboarding settings: $_" -Level Warning

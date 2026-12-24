@@ -103,7 +103,12 @@ function Get-FilteredTemplates {
         if ($matched) { $template }
     }
 
-    Write-Verbose "Filtered to $($filteredTemplates.Count) $ResourceType template(s) for platforms: $($Platform -join ', ')"
+    $filteredCount = @($filteredTemplates).Count
+    if ($allTemplates.Count -gt 0 -and $filteredCount -eq 0) {
+        Write-Warning "Platform filter '$($Platform -join ', ')' matched 0 of $($allTemplates.Count) $ResourceType template(s) under '$Path'. Ensure -Path points to the template root containing platform subfolders rather than a platform subfolder itself."
+    }
+
+    Write-Verbose "Filtered to $filteredCount $ResourceType template(s) for platforms: $($Platform -join ', ')"
 
     return $filteredTemplates
 }

@@ -90,7 +90,7 @@ function Import-HydrationDevicePreparationPolicy {
             return $false
         }
 
-        $statuses = @($payload.enrollmentTimeDeviceMembershipTargetValidationStatuses)
+        $statuses = @($payload.enrollmentTimeDeviceMembershipTargetValidationStatuses | Where-Object { $null -ne $_ })
         if ($statuses.Count -gt 0) {
             $validStatuses = @($statuses | Where-Object {
                     -not [string]::IsNullOrWhiteSpace([string]$_.targetId) -and $_.validationSucceeded -ne $false
@@ -98,7 +98,7 @@ function Import-HydrationDevicePreparationPolicy {
             return $validStatuses.Count -gt 0
         }
 
-        $targets = @($payload.enrollmentTimeDeviceMembershipTargets)
+        $targets = @($payload.enrollmentTimeDeviceMembershipTargets | Where-Object { $null -ne $_ })
         if ($targets.Count -gt 0) {
             $validTargets = @($targets | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_.targetId) })
             return $validTargets.Count -gt 0
@@ -155,7 +155,7 @@ function Import-HydrationDevicePreparationPolicy {
         $payload = Resolve-DevicePreparationTargetPayload -Response $setResponse
         if ($null -ne $payload) {
             $hasValidationProp = Test-HasDictionaryOrObjectProperty -Target $payload -PropertyName 'validationSucceeded'
-            $statuses = @($payload.enrollmentTimeDeviceMembershipTargetValidationStatuses)
+            $statuses = @($payload.enrollmentTimeDeviceMembershipTargetValidationStatuses | Where-Object { $null -ne $_ })
             $failedStatuses = @($statuses | Where-Object { $_.validationSucceeded -eq $false })
             if (($hasValidationProp -and $payload.validationSucceeded -eq $false) -or $failedStatuses.Count -gt 0) {
                 $errorCodes = @($failedStatuses | ForEach-Object { [string]$_.targetValidationErrorCode } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
@@ -220,6 +220,10 @@ function Import-HydrationDevicePreparationPolicy {
             }
 
             if (-not $prepGroup) {
+                if ($WhatIfPreference) {
+                    Write-HydrationLog -Message "  WouldUpdate: $ProfileName (assign group: $groupName)" -Level Info
+                    return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $existingPolicyId -Action 'WouldUpdate' -Status "Would assign group '$groupName'"
+                }
                 $statusMessage = "Policy exists, but device preparation group '$groupName' was not found for assignment"
                 Write-HydrationLog -Message "  Failed: $ProfileName - $statusMessage" -Level Warning
                 return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $existingPolicyId -Action 'Failed' -Status $statusMessage
