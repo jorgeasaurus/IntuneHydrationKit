@@ -79,6 +79,71 @@ Describe 'Invoke-HydrationGraphRequest' {
             Should -Invoke Invoke-MgGraphRequest -Exactly 1
         }
 
+        It 'Should not retry POST on HTTP <StatusCode> server failures to avoid duplicate creation' -ForEach @(
+            @{ StatusCode = 500 }
+            @{ StatusCode = 502 }
+            @{ StatusCode = 503 }
+            @{ StatusCode = 504 }
+        ) {
+            Mock Invoke-MgGraphRequest {
+                $exception = [System.Exception]::new("Server failure $StatusCode")
+                $exception | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue $StatusCode -Force
+                throw [System.Management.Automation.ErrorRecord]::new($exception, 'ServerFailure', [System.Management.Automation.ErrorCategory]::InvalidOperation, $null)
+            }
+
+            { Invoke-HydrationGraphRequest -Method POST -Uri 'beta/deviceAppManagement/mobileApps' -Body @{ displayName = 'Test App' } -MaxRetries 3 -RetryDelaySeconds 1 } |
+                Should -Throw "*Server failure $StatusCode*"
+
+            Should -Invoke Invoke-MgGraphRequest -Exactly 1 -Scope It
+            Should -Invoke Start-Sleep -Exactly 0 -Scope It
+        }
+
+        It 'Should still retry POST on HTTP 429 throttling' {
+            $script:attemptCount = 0
+            Mock Invoke-MgGraphRequest {
+                $script:attemptCount++
+                if ($script:attemptCount -eq 1) {
+                    $exception = [System.Exception]::new('Too many requests')
+                    $exception | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 429 -Force
+                    $exception | Add-Member -NotePropertyName 'ResponseHeaders' -NotePropertyValue @{ 'Retry-After' = '5' } -Force
+                    throw [System.Management.Automation.ErrorRecord]::new($exception, 'Throttle', [System.Management.Automation.ErrorCategory]::LimitsExceeded, $null)
+                }
+
+                return @{ id = 'app-created' }
+            }
+
+            $result = Invoke-HydrationGraphRequest -Method POST -Uri 'beta/deviceAppManagement/mobileApps' -Body @{ displayName = 'Test App' } -RetryDelaySeconds 1
+
+            $result.id | Should -Be 'app-created'
+            $script:attemptCount | Should -Be 2
+            Should -Invoke Start-Sleep -Exactly 1 -Scope It -ParameterFilter { $Seconds -eq 5 }
+        }
+
+        It 'Should retry idempotent <Method> requests on HTTP 503 server failures' -ForEach @(
+            @{ Method = 'GET' }
+            @{ Method = 'PUT' }
+            @{ Method = 'PATCH' }
+            @{ Method = 'DELETE' }
+        ) {
+            $script:attemptCount = 0
+            Mock Invoke-MgGraphRequest {
+                $script:attemptCount++
+                if ($script:attemptCount -eq 1) {
+                    $exception = [System.Exception]::new('Transient failure')
+                    $exception | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 503 -Force
+                    throw [System.Management.Automation.ErrorRecord]::new($exception, 'TransientFailure', [System.Management.Automation.ErrorCategory]::InvalidOperation, $null)
+                }
+
+                return @{ id = 'success' }
+            }
+
+            $result = Invoke-HydrationGraphRequest -Method $Method -Uri 'beta/deviceAppManagement/mobileApps/app-1' -RetryDelaySeconds 1
+
+            $result.id | Should -Be 'success'
+            $script:attemptCount | Should -Be 2
+            Should -Invoke Start-Sleep -Exactly 1 -Scope It -ParameterFilter { $Seconds -eq 1 }
+        }
+
         It 'Should retry transient server failures' {
             $script:attemptCount = 0
             Mock Invoke-MgGraphRequest {
