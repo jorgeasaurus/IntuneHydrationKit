@@ -136,4 +136,45 @@ Describe 'Get-IntuneWin32RenewedUploadUri' {
         $thrown.FullyQualifiedErrorId | Should -Not -BeLike 'IntuneWin32UploadRenewalFailed*'
         $thrown.ErrorDetails.Message | Should -Match 'Some other bad request'
     }
+
+    It 'Should wait without re-posting renewUpload when 5xx occurs after server already started renewal' {
+        $script:renewPosts = 0
+        $script:stateReads = [System.Collections.Generic.Queue[hashtable]]::new()
+        $script:stateReads.Enqueue(@{ uploadState = 'azureStorageUriRenewalPending'; azureStorageUri = $script:RejectedUri })
+        $script:stateReads.Enqueue(@{ uploadState = 'azureStorageUriRenewalSuccess'; azureStorageUri = $script:NewUri })
+
+        Mock Invoke-HydrationGraphRequest {
+            if ($Method -eq 'POST' -and $Uri -like '*/renewUpload') {
+                $script:renewPosts++
+                throw (New-GraphError -Status 503 -Message 'Service unavailable')
+            }
+            if ($script:stateReads.Count -gt 0) {
+                $script:lastRead = $script:stateReads.Dequeue()
+            }
+            return [pscustomobject]$script:lastRead
+        }
+
+        Invoke-Renewal | Should -BeExactly $script:NewUri
+        $script:renewPosts | Should -Be 1
+    }
+
+    It 'Should retry renewUpload once when 5xx occurs and uploadState is still azureStorageUriRequestSuccess' {
+        $script:renewPosts = 0
+        $script:currentState = @{ uploadState = 'azureStorageUriRequestSuccess'; azureStorageUri = $script:RejectedUri }
+
+        Mock Invoke-HydrationGraphRequest {
+            if ($Method -eq 'POST' -and $Uri -like '*/renewUpload') {
+                $script:renewPosts++
+                if ($script:renewPosts -eq 1) {
+                    throw (New-GraphError -Status 503 -Message 'Service unavailable')
+                }
+                $script:currentState = @{ uploadState = 'azureStorageUriRenewalSuccess'; azureStorageUri = $script:NewUri }
+                return @{}
+            }
+            return [pscustomobject]$script:currentState
+        }
+
+        Invoke-Renewal | Should -BeExactly $script:NewUri
+        $script:renewPosts | Should -Be 2
+    }
 }

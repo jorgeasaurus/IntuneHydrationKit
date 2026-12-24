@@ -20,10 +20,7 @@ function Invoke-HydrationGraphRequest {
         [int]$MaxRetries = 3,
 
         [Parameter()]
-        [int]$RetryDelaySeconds = 2,
-
-        [Parameter()]
-        [switch]$RetryOnServerError
+        [int]$RetryDelaySeconds = 2
     )
 
     function Resolve-GraphUri {
@@ -159,11 +156,11 @@ function Invoke-HydrationGraphRequest {
         } catch {
             $graphErrorRecord = Resolve-GraphErrorRecord -ErrorRecord $_
             $statusCode = Get-GraphStatusCode -ErrorRecord $graphErrorRecord
-            # Never retry POST after a 5xx response unless the caller opts in for an idempotent action
-            # endpoint (such as renewUpload or commit); otherwise Graph may have already created the resource.
+            # Never retry POST after a 5xx response: the outcome is indeterminate and Graph may have
+            # already created the resource (for example, a Win32 app or proactive remediation).
             $isRetryableStatusCode = $null -ne $statusCode -and (
                 $statusCode -eq 429 -or (
-                    ($Method -ne 'POST' -or $RetryOnServerError) -and $statusCode -ge 500 -and $statusCode -lt 600
+                    $Method -ne 'POST' -and $statusCode -ge 500 -and $statusCode -lt 600
                 )
             )
             $attemptNumber = $attempt + 1

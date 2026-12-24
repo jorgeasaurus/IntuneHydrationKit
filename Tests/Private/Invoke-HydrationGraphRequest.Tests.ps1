@@ -98,26 +98,6 @@ Describe 'Invoke-HydrationGraphRequest' {
             Should -Invoke Start-Sleep -Exactly 0 -Scope It
         }
 
-        It 'Should retry POST on HTTP 503 when -RetryOnServerError is explicitly specified for idempotent actions' {
-            $script:attemptCount = 0
-            Mock Invoke-MgGraphRequest {
-                $script:attemptCount++
-                if ($script:attemptCount -eq 1) {
-                    $exception = [System.Exception]::new('Transient 503')
-                    $exception | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 503 -Force
-                    throw [System.Management.Automation.ErrorRecord]::new($exception, 'ServerFailure', [System.Management.Automation.ErrorCategory]::InvalidOperation, $null)
-                }
-
-                return @{ status = 'ok' }
-            }
-
-            $result = Invoke-HydrationGraphRequest -Method POST -Uri 'beta/deviceAppManagement/mobileApps/app-1/microsoft.graph.win32LobApp/contentVersions/1/files/f1/commit' -Body @{} -RetryOnServerError -MaxRetries 2 -RetryDelaySeconds 1
-
-            $result.status | Should -Be 'ok'
-            $script:attemptCount | Should -Be 2
-            Should -Invoke Start-Sleep -Exactly 1 -Scope It
-        }
-
         It 'Should still retry POST on HTTP 429 throttling' {
             $script:attemptCount = 0
             Mock Invoke-MgGraphRequest {

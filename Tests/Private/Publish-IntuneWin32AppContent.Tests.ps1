@@ -13,6 +13,10 @@ Describe 'Publish-IntuneWin32AppContent' {
         . $PSScriptRoot/../../Private/WinGet/Get-IntuneWinPackageMetadata.ps1
         . $PSScriptRoot/../../Private/WinGet/Expand-IntuneWinPackageEncryptedContent.ps1
         . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphRequest.ps1
+        . $PSScriptRoot/../../Private/Graph/Get-GraphStatusCode.ps1
+        . $PSScriptRoot/../../Private/Graph/Resolve-GraphErrorRecord.ps1
+        . $PSScriptRoot/../../Private/Graph/Get-GraphErrorMessage.ps1
+        . $PSScriptRoot/../../Private/Graph/Get-GraphErrorDetail.ps1
         . $PSScriptRoot/../../Private/WinGet/Wait-IntuneWin32ContentState.ps1
         . $PSScriptRoot/../../Private/WinGet/Send-IntuneWinAzureStorageChunkedUpload.ps1
     }
@@ -168,6 +172,55 @@ Describe 'Publish-IntuneWin32AppContent' {
         $result.ContentVersionId | Should -Be 'content-version-1'
         $result.ContentFileId | Should -Be 'file-1'
         $result.UploadedChunkCount | Should -Be 3
+    }
+
+    It 'Should wait without re-posting commit when 5xx occurs after server already entered commitFilePending' {
+        $script:commitPosts = 0
+        Mock Invoke-HydrationGraphRequest {
+            if ($Method -eq 'POST' -and $Uri -like '*/contentVersions') { return @{ id = 'content-version-1' } }
+            if ($Method -eq 'POST' -and $Uri -like '*/files') { return @{ id = 'file-1' } }
+            if ($Method -eq 'POST' -and $Uri -like '*/commit') {
+                $script:commitPosts++
+                $ex = [System.Exception]::new('Service unavailable')
+                $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 503 -Force
+                throw [System.Management.Automation.ErrorRecord]::new($ex, 'ServerError', 'InvalidOperation', $null)
+            }
+            if ($Method -eq 'GET' -and $Uri -like '*/files/file-1') {
+                return [pscustomobject]@{ uploadState = 'commitFilePending' }
+            }
+            return @{}
+        }
+
+        $result = Publish-IntuneWin32AppContent -AppId 'app-123' -IntuneWinPath './fake.intunewin' -WorkingDirectory $script:artifactRoot
+
+        $result.ContentFileId | Should -Be 'file-1'
+        $script:commitPosts | Should -Be 1
+    }
+
+    It 'Should retry commit once when 5xx occurs and uploadState is still azureStorageUriRequestSuccess' {
+        $script:commitPosts = 0
+        Mock Invoke-HydrationGraphRequest {
+            if ($Method -eq 'POST' -and $Uri -like '*/contentVersions') { return @{ id = 'content-version-1' } }
+            if ($Method -eq 'POST' -and $Uri -like '*/files') { return @{ id = 'file-1' } }
+            if ($Method -eq 'POST' -and $Uri -like '*/commit') {
+                $script:commitPosts++
+                if ($script:commitPosts -eq 1) {
+                    $ex = [System.Exception]::new('Service unavailable')
+                    $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 503 -Force
+                    throw [System.Management.Automation.ErrorRecord]::new($ex, 'ServerError', 'InvalidOperation', $null)
+                }
+                return @{}
+            }
+            if ($Method -eq 'GET' -and $Uri -like '*/files/file-1') {
+                return [pscustomobject]@{ uploadState = 'azureStorageUriRequestSuccess' }
+            }
+            return @{}
+        }
+
+        $result = Publish-IntuneWin32AppContent -AppId 'app-123' -IntuneWinPath './fake.intunewin' -WorkingDirectory $script:artifactRoot
+
+        $result.ContentFileId | Should -Be 'file-1'
+        $script:commitPosts | Should -Be 2
     }
 }
 
