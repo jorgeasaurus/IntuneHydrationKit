@@ -669,7 +669,7 @@ Describe 'Get-FilteredTemplates' {
             $result.Name | Should -Be 'WinReal.json'
         }
 
-        It 'Should emit a warning when a non-All platform filter excludes all templates under Path' {
+        It 'Should emit a warning when a non-All platform filter excludes all templates in Folder mode' {
             $platformSubfolderPath = '/mock/baseline/WINDOWS'
             $mockTemplates = @(
                 New-MockFileInfo -Name 'WinPolicy.json' -DirectoryName "$platformSubfolderPath/IntuneManagement/SettingsCatalog"
@@ -678,11 +678,29 @@ Describe 'Get-FilteredTemplates' {
             Mock Get-HydrationTemplates { return $mockTemplates }
 
             $warnings = $null
-            $result = Get-FilteredTemplates -Path $platformSubfolderPath -Platform 'Windows' -FilterMode 'Folder' -WarningVariable warnings -WarningAction SilentlyContinue
+            $result = Get-FilteredTemplates -Path $platformSubfolderPath -Platform 'Windows' -FilterMode 'Folder' -ResourceType 'enrollment template' -WarningVariable warnings -WarningAction SilentlyContinue
 
             $result | Should -BeNullOrEmpty
             @($warnings).Count | Should -BeGreaterThan 0
             ($warnings -join ' ') | Should -BeLike '*matched 0 of 1*'
+            ($warnings -join ' ') | Should -Not -BeLike '*template template*'
+        }
+
+        It 'Should not emit a warning when a platform legitimately has zero matches in <Mode> mode' -ForEach @(
+            @{ Mode = 'Prefix'; FileName = 'Windows-Autopilot.json'; Platform = 'macOS' }
+            @{ Mode = 'Suffix'; FileName = 'MAM-iOS.json'; Platform = 'Windows' }
+        ) {
+            $mockTemplates = @(
+                New-MockFileInfo -Name $FileName -DirectoryName $script:TestBasePath
+            )
+
+            Mock Get-HydrationTemplates { return $mockTemplates }
+
+            $warnings = $null
+            $result = Get-FilteredTemplates -Path $script:TestBasePath -Platform $Platform -FilterMode $Mode -WarningVariable warnings -WarningAction SilentlyContinue
+
+            $result | Should -BeNullOrEmpty
+            @($warnings) | Should -BeNullOrEmpty
         }
     }
 }

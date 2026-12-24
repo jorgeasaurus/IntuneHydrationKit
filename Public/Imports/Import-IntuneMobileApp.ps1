@@ -158,7 +158,8 @@ function Import-IntuneMobileApp {
             if (-not $deleteDecision.IsMatch) {
                 if ($deleteDecision.PSObject.Properties['VerificationFailed'] -and $deleteDecision.VerificationFailed) {
                     Write-HydrationLog -Message "  Failed: $appName - $($deleteDecision.Message)" -Level Warning
-                    $results += New-HydrationResult -Name $appName -Id $appInfo.Id -Type 'MobileApp' -Action 'Failed' -Status $deleteDecision.Message
+                    $errorDetail = Get-GraphErrorDetail -ErrorRecord $deleteDecision.ErrorRecord
+                    $results += New-HydrationResult -Name $appName -Id $appInfo.Id -Type 'MobileApp' -Action 'Failed' -Status $deleteDecision.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
                 } else {
                     Write-Verbose "Skipping '$appName' - $($deleteDecision.Message)"
                 }
