@@ -38,13 +38,27 @@ function Import-IntuneNotificationTemplate {
 
     # Prefetch existing templates for duplicate detection
     $existingTemplates = New-HydrationNameTable
+    $existingTemplateList = [System.Collections.Generic.List[object]]::new()
+    $seenTemplateIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $existingListFailed = $false
     $existingListError = $null
     try {
         Get-GraphPagedResults -Uri "beta/deviceManagement/notificationMessageTemplates?`$select=id,displayName" -ProcessItems {
             param($items)
             foreach ($tmpl in $items) {
-                if ($tmpl.displayName -and -not $existingTemplates.ContainsKey($tmpl.displayName)) {
+                if (-not $tmpl.displayName) {
+                    continue
+                }
+
+                $templateId = [string]$tmpl.id
+                if ([string]::IsNullOrWhiteSpace($templateId) -or $seenTemplateIds.Add($templateId)) {
+                    $existingTemplateList.Add(@{
+                            Name = $tmpl.displayName
+                            Id   = $tmpl.id
+                        })
+                }
+
+                if (-not $existingTemplates.ContainsKey($tmpl.displayName)) {
                     $existingTemplates[$tmpl.displayName] = @{
                         Id = $tmpl.id
                     }
@@ -68,8 +82,8 @@ function Import-IntuneNotificationTemplate {
         # Build list of template names from our JSON files for name-based matching
         $templateNames = Get-TemplateDisplayNames -TemplateFiles $templateFiles
 
-        foreach ($templateName in $existingTemplates.Keys) {
-            $templateInfo = $existingTemplates[$templateName]
+        foreach ($templateInfo in $existingTemplateList) {
+            $templateName = $templateInfo.Name
 
             $deleteDecision = Resolve-HydrationDeleteDecision -Name $templateName -KnownTemplateNames $templateNames -NameOnly
             if (-not $deleteDecision.IsMatch) {

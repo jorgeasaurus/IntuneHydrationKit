@@ -57,12 +57,24 @@ function Import-IntuneDeviceFilter {
     $existingListFailed = $false
     $existingListError = $null
     try {
+        $existingFilterList = [System.Collections.Generic.List[object]]::new()
+        $seenFilterIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $listUri = "beta/deviceManagement/assignmentFilters?`$select=id,displayName,description"
         do {
             $existingFiltersResponse = Invoke-MgGraphRequest -Method GET -Uri $listUri -ErrorAction Stop
             foreach ($existingFilter in $existingFiltersResponse.value) {
                 if ($existingFilter.displayName) {
                     $isTagged = Test-HydrationKitObject -Description $existingFilter.description
+                    $filterId = [string]$existingFilter.id
+                    if ([string]::IsNullOrWhiteSpace($filterId) -or $seenFilterIds.Add($filterId)) {
+                        $existingFilterList.Add(@{
+                                Name        = $existingFilter.displayName
+                                Id          = $existingFilter.id
+                                Description = $existingFilter.description
+                                IsTagged    = $isTagged
+                            })
+                    }
+
                     if (-not $existingFilters.ContainsKey($existingFilter.displayName)) {
                         $existingFilters[$existingFilter.displayName] = @{
                             Id          = $existingFilter.id
@@ -98,8 +110,8 @@ function Import-IntuneDeviceFilter {
 
         # Collect filters to delete (only those with hydration marker AND matching a template name)
         $filtersToDelete = @()
-        foreach ($filterName in $existingFilters.Keys) {
-            $filterInfo = $existingFilters[$filterName]
+        foreach ($filterInfo in $existingFilterList) {
+            $filterName = $filterInfo.Name
 
             $deleteDecision = Resolve-HydrationMarkedDeleteCandidate `
                 -Name $filterName `

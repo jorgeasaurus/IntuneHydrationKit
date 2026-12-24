@@ -59,6 +59,8 @@ function Import-IntuneCompliancePolicy {
     if ($includeLinuxCompliance) {
         $endpointsToList += @{ Uri = "beta/deviceManagement/compliancePolicies"; Select = "id,name,description" }
     }
+    $existingPolicyList = [System.Collections.Generic.List[object]]::new()
+    $seenPolicyIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($ep in $endpointsToList) {
         $listUri = "$($ep.Uri)`?`$select=$($ep.Select)"
         try {
@@ -68,6 +70,17 @@ function Import-IntuneCompliancePolicy {
                     $policyName = if ($policy.displayName) { $policy.displayName } elseif ($policy.name) { $policy.name } else { $null }
                     if ($policyName) {
                         $isTagged = Test-HydrationKitObject -Description $policy.description
+                        $policyId = [string]$policy.id
+                        if ([string]::IsNullOrWhiteSpace($policyId) -or $seenPolicyIds.Add($policyId)) {
+                            $existingPolicyList.Add(@{
+                                    Name        = $policyName
+                                    Id          = $policy.id
+                                    Description = $policy.description
+                                    Endpoint    = $ep.Uri
+                                    IsTagged    = $isTagged
+                                })
+                        }
+
                         if (-not $existingPolicies.ContainsKey($policyName)) {
                             $existingPolicies[$policyName] = @{
                                 Id          = $policy.id
@@ -108,8 +121,8 @@ function Import-IntuneCompliancePolicy {
 
         # Collect policies to delete (only those with hydration marker and matching template name)
         $policiesToDelete = @()
-        foreach ($policyName in $existingPolicies.Keys) {
-            $policyInfo = $existingPolicies[$policyName]
+        foreach ($policyInfo in $existingPolicyList) {
+            $policyName = $policyInfo.Name
 
             $deleteDecision = Resolve-HydrationMarkedDeleteCandidate `
                 -Name $policyName `

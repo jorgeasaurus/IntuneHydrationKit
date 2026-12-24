@@ -86,6 +86,8 @@ function Import-IntuneMobileApp {
 
     # Prefetch existing mobile apps (paged)
     $existingApps = New-HydrationNameTable
+    $existingAppList = [System.Collections.Generic.List[object]]::new()
+    $seenAppIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $existingListFailed = $false
     $existingListError = $null
     $listUri = "beta/deviceAppManagement/mobileApps?`$select=id,displayName,notes"
@@ -96,6 +98,16 @@ function Import-IntuneMobileApp {
                 $appName = $app.displayName
                 if ($appName) {
                     $isTagged = Test-HydrationKitObject -Notes $app.notes
+                    $appId = [string]$app.id
+                    if ([string]::IsNullOrWhiteSpace($appId) -or $seenAppIds.Add($appId)) {
+                        $existingAppList.Add(@{
+                                Name     = $appName
+                                Id       = $app.id
+                                Notes    = $app.notes
+                                IsTagged = $isTagged
+                            })
+                    }
+
                     if (-not $existingApps.ContainsKey($appName)) {
                         $existingApps[$appName] = @{
                             Id       = $app.id
@@ -131,8 +143,8 @@ function Import-IntuneMobileApp {
         $knownTemplateNames = Get-MobileAppTemplateNameSet -TemplateFiles $templateFiles
 
         $appsToDelete = @()
-        foreach ($appName in $existingApps.Keys) {
-            $appInfo = $existingApps[$appName]
+        foreach ($appInfo in $existingAppList) {
+            $appName = $appInfo.Name
 
             $deleteDecision = Resolve-HydrationMarkedDeleteCandidate `
                 -Name $appName `
