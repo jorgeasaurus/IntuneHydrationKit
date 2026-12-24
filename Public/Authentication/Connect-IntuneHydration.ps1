@@ -1,4 +1,4 @@
-function Connect-IntuneHydration {
+﻿function Connect-IntuneHydration {
     <#
     .SYNOPSIS
         Connects to Microsoft Graph with required scopes for Intune hydration
@@ -117,6 +117,7 @@ function Connect-IntuneHydration {
             $connectParams['TenantId'] = $TenantId
         }
 
+        $browserConnection = $null
         if ($isInteractiveAuth) {
             $browserTenantId = if ($TenantId) { $TenantId } else { 'organizations' }
             $browserConnection = Connect-HydrationGraphViaBrowser -TenantId $browserTenantId -Scopes $resolvedScopes -Environment $Environment -ForceConsent:$ForceConsent
@@ -143,6 +144,13 @@ function Connect-IntuneHydration {
             AccessToken        = $isAccessTokenAuth
             AccessTokenAppOnly = $accessTokenPermission.AppOnly
             AccessTokenScopes  = $accessTokenPermission.Scopes
+        }
+        if ($browserConnection -and $browserConnection.PSObject.Properties['RefreshToken']) {
+            $connectionStateParams['RefreshToken'] = $browserConnection.RefreshToken
+            $connectionStateParams['TokenExpiresAt'] = $browserConnection.TokenExpiresAt
+            $connectionStateParams['TokenAuthorityHost'] = $browserConnection.TokenAuthorityHost
+            $connectionStateParams['TokenClientId'] = $browserConnection.TokenClientId
+            $connectionStateParams['TokenScopes'] = @($browserConnection.TokenScopes)
         }
         $null = Set-HydrationConnectionState @connectionStateParams
 

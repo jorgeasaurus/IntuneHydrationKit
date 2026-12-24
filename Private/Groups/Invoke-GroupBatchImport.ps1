@@ -172,6 +172,9 @@ function Invoke-GroupBatchImport {
         # Submit batch request
         $batchBody = @{ requests = @($batchEntries | ForEach-Object { $_.Request }) }
         try {
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
             $batchResponse = Invoke-MgGraphRequest -Method POST -Uri "beta/`$batch" -Body $batchBody -ErrorAction Stop
             $responseState = Resolve-HydrationBatchResponse -BatchEntries $batchEntries -Responses @(Get-HydrationGroupBatchResponses -BatchResponse $batchResponse)
             $results += New-HydrationBatchCorrelationFailure -ResponseState $responseState -ResultTypeName $resultTypeName -StatusPrefix 'Existence check'
@@ -299,6 +302,9 @@ function Invoke-GroupBatchImport {
             $itemsToRetry = @()
             $batchBody = @{ requests = @($batchEntries | ForEach-Object { $_.Request }) }
             try {
+                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                    $null = Update-HydrationGraphTokenIfNeeded
+                }
                 $batchResponse = Invoke-MgGraphRequest -Method POST -Uri "beta/`$batch" -Body $batchBody -ErrorAction Stop
             } catch {
                 $statusCode = Get-GraphStatusCode -ErrorRecord $_

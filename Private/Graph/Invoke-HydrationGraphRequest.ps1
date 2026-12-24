@@ -149,6 +149,9 @@ function Invoke-HydrationGraphRequest {
     # MaxRetries means retries after the initial attempt.
     for ($attempt = 0; $attempt -le $MaxRetries; $attempt++) {
         try {
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
             return Invoke-MgGraphRequest @invokeParams
         } catch {
             $graphErrorRecord = Resolve-GraphErrorRecord -ErrorRecord $_
