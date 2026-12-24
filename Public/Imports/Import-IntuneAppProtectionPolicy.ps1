@@ -55,6 +55,8 @@ function Import-IntuneAppProtectionPolicy {
     # Prefetch existing policies from selected platform endpoints
     # Note: App protection policies don't support $select for description, so we fetch all properties
     $existingPolicies = New-HydrationNameTable
+    $existingPolicyList = [System.Collections.Generic.List[object]]::new()
+    $seenPolicyIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $failedListEndpoints = @()
     $failedListErrors = @{}
     foreach ($endpoint in @($endpointInfo | ForEach-Object { $_.Endpoint } | Select-Object -Unique)) {
@@ -65,6 +67,17 @@ function Import-IntuneAppProtectionPolicy {
                 foreach ($policy in $existing.value) {
                     if ($policy.displayName) {
                         $isTagged = Test-HydrationKitObject -Description $policy.description
+                        $policyId = [string]$policy.id
+                        if ([string]::IsNullOrWhiteSpace($policyId) -or $seenPolicyIds.Add($policyId)) {
+                            $existingPolicyList.Add(@{
+                                    Name        = $policy.displayName
+                                    Id          = $policy.id
+                                    Description = $policy.description
+                                    Endpoint    = $endpoint
+                                    IsTagged    = $isTagged
+                                })
+                        }
+
                         if (-not $existingPolicies.ContainsKey($policy.displayName)) {
                             $existingPolicies[$policy.displayName] = @{
                                 Id          = $policy.id
@@ -103,8 +116,8 @@ function Import-IntuneAppProtectionPolicy {
 
         # Group policies by endpoint for batch deletion
         $policiesByEndpoint = @{}
-        foreach ($policyName in $existingPolicies.Keys) {
-            $policyInfo = $existingPolicies[$policyName]
+        foreach ($policyInfo in $existingPolicyList) {
+            $policyName = $policyInfo.Name
 
             $deleteDecision = Resolve-HydrationMarkedDeleteCandidate `
                 -Name $policyName `

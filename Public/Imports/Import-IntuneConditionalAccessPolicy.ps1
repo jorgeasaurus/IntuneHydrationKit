@@ -78,6 +78,8 @@ function Import-IntuneConditionalAccessPolicy {
 
     function Get-ExistingConditionalAccessPolicies {
         $policies = New-HydrationNameTable
+        $policyList = [System.Collections.Generic.List[object]]::new()
+        $seenIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $listState.Failed = $false
         $listState.ErrorRecord = $null
 
@@ -85,6 +87,19 @@ function Import-IntuneConditionalAccessPolicy {
             Get-GraphPagedResults -Uri "beta/identity/conditionalAccess/policies?`$select=id,displayName,state" -ProcessItems {
                 param($items)
                 foreach ($policy in $items) {
+                    if (-not $policy.displayName) {
+                        continue
+                    }
+
+                    $policyId = [string]$policy.id
+                    if ([string]::IsNullOrWhiteSpace($policyId) -or $seenIds.Add($policyId)) {
+                        $policyList.Add(@{
+                                Name  = $policy.displayName
+                                Id    = $policy.id
+                                State = $policy.state
+                            })
+                    }
+
                     if (-not $policies.ContainsKey($policy.displayName)) {
                         $policies[$policy.displayName] = @{
                             Id    = $policy.id
@@ -99,7 +114,10 @@ function Import-IntuneConditionalAccessPolicy {
             $listState.ErrorRecord = $_
         }
 
-        return $policies
+        return @{
+            Lookup = $policies
+            Items  = @($policyList)
+        }
     }
 
     $templateNameSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -110,7 +128,8 @@ function Import-IntuneConditionalAccessPolicy {
     }
 
     # Prefetch existing CA policies
-    $existingPolicies = Get-ExistingConditionalAccessPolicies
+    $existingPolicyData = Get-ExistingConditionalAccessPolicies
+    $existingPolicies = $existingPolicyData.Lookup
 
     # Remove existing CA policies if requested
     # SAFETY: Conditional Access policies do not have a description field, so we identify
@@ -122,36 +141,38 @@ function Import-IntuneConditionalAccessPolicy {
             $results += New-HydrationLookupFailedResult -Name 'Conditional Access policies' -Type 'ConditionalAccessPolicy' -Delete -ErrorRecord $listState.ErrorRecord
         }
 
-        $loggedEnabledSkips = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-        $completedDeleteNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $loggedEnabledSkipKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $completedDeleteKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $maxDeletePasses = 5
 
         function Get-ConditionalAccessPoliciesToDelete {
             param(
                 [Parameter(Mandatory)]
-                [hashtable]$CurrentPolicies
+                [AllowEmptyCollection()]
+                [object[]]$CurrentPolicies
             )
 
             $policiesToDelete = @()
             $skipResults = @()
 
-            foreach ($policyName in $CurrentPolicies.Keys) {
+            foreach ($policyInfo in $CurrentPolicies) {
+                $policyName = $policyInfo.Name
+                $policyKey = if (-not [string]::IsNullOrWhiteSpace([string]$policyInfo.Id)) { [string]$policyInfo.Id } else { [string]$policyName }
+
                 $deleteDecision = Resolve-HydrationDeleteDecision -Name $policyName -KnownTemplateNames $templateNameSet -NameOnly -NamePrefix $Prefix
                 if (-not $deleteDecision.IsMatch) {
                     Write-Verbose "Skipping '$policyName' - $($deleteDecision.Message)"
                     continue
                 }
 
-                if ($completedDeleteNames.Contains($policyName)) {
+                if ($completedDeleteKeys.Contains($policyKey)) {
                     continue
                 }
 
-                $policyInfo = $CurrentPolicies[$policyName]
-
                 if ($policyInfo.State -ne 'disabled') {
-                    if ($loggedEnabledSkips.Add($policyName)) {
+                    if ($loggedEnabledSkipKeys.Add($policyKey)) {
                         Write-HydrationLog -Message "  Skipped: $policyName - policy is not disabled (state: $($policyInfo.State))" -Level Warning
-                        $skipResults += New-HydrationResult -Name $policyName -Type 'ConditionalAccessPolicy' -Action 'Skipped' -Status "Not deleted: policy is $($policyInfo.State) (must be disabled)"
+                        $skipResults += New-HydrationResult -Name $policyName -Id $policyInfo.Id -Type 'ConditionalAccessPolicy' -Action 'Skipped' -Status "Not deleted: policy is $($policyInfo.State) (must be disabled)"
                     }
                     continue
                 }
@@ -168,7 +189,7 @@ function Import-IntuneConditionalAccessPolicy {
             }
         }
 
-        $deleteCandidateState = Get-ConditionalAccessPoliciesToDelete -CurrentPolicies $existingPolicies
+        $deleteCandidateState = Get-ConditionalAccessPoliciesToDelete -CurrentPolicies $existingPolicyData.Items
         $results += $deleteCandidateState.SkipResults
         $policiesToDelete = $deleteCandidateState.PoliciesToDelete
 
@@ -191,22 +212,21 @@ function Import-IntuneConditionalAccessPolicy {
             $deleteResults = @(Invoke-GraphBatchOperation -Items $policiesToDelete -Operation 'DELETE' -BaseUrl '/identity/conditionalAccess/policies' -ResultType 'ConditionalAccessPolicy')
             $results += $deleteResults
 
-            foreach ($deleteResult in $deleteResults) {
-                if ($deleteResult.Name -and $deleteResult.Action -in @('Deleted', 'Skipped', 'Failed')) {
-                    $null = $completedDeleteNames.Add($deleteResult.Name)
-                }
+            foreach ($policy in $policiesToDelete) {
+                $policyKey = if (-not [string]::IsNullOrWhiteSpace([string]$policy.Id)) { [string]$policy.Id } else { [string]$policy.Name }
+                $null = $completedDeleteKeys.Add($policyKey)
             }
 
             if ($deletePass -eq ($maxDeletePasses - 1)) {
                 break
             }
 
-            $currentPolicies = Get-ExistingConditionalAccessPolicies
+            $currentPolicyData = Get-ExistingConditionalAccessPolicies
             if ($listState.Failed) {
                 $results += New-HydrationLookupFailedResult -Name 'Conditional Access policies' -Type 'ConditionalAccessPolicy' -Delete -ErrorRecord $listState.ErrorRecord
                 break
             }
-            $deleteCandidateState = Get-ConditionalAccessPoliciesToDelete -CurrentPolicies $currentPolicies
+            $deleteCandidateState = Get-ConditionalAccessPoliciesToDelete -CurrentPolicies $currentPolicyData.Items
             $results += $deleteCandidateState.SkipResults
             $policiesToDelete = $deleteCandidateState.PoliciesToDelete
         }
