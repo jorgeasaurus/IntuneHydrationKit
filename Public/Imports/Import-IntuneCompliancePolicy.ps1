@@ -135,7 +135,8 @@ function Import-IntuneCompliancePolicy {
             if (-not $deleteDecision.IsMatch) {
                 if ($deleteDecision.PSObject.Properties['VerificationFailed'] -and $deleteDecision.VerificationFailed) {
                     Write-HydrationLog -Message "  Failed: $policyName - $($deleteDecision.Message)" -Level Warning
-                    $results += New-HydrationResult -Name $policyName -Id $policyInfo.Id -Type 'CompliancePolicy' -Action 'Failed' -Status $deleteDecision.Message
+                    $errorDetail = Get-GraphErrorDetail -ErrorRecord $deleteDecision.ErrorRecord
+                    $results += New-HydrationResult -Name $policyName -Id $policyInfo.Id -Type 'CompliancePolicy' -Action 'Failed' -Status $deleteDecision.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
                 } else {
                     Write-Verbose "Skipping '$policyName' - $($deleteDecision.Message)"
                 }
