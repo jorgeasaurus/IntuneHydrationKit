@@ -56,6 +56,62 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
         }
     }
 
+    It 'Should return only the winget.exe path even when the bootstrap logger writes to stdout' {
+        $fragment = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-StdoutLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
+        $fragment = $fragment.Replace("[System.Security.Principal.WindowsIdentity]::GetCurrent().Name -eq 'NT AUTHORITY\SYSTEM'", '$true')
+        $fragment = $fragment.Replace('$versionOutput = & $Path --version 2>&1', '$global:LASTEXITCODE = 0; $versionOutput = ''v1.0''')
+
+        $script:BootstrapLogEntries = [System.Collections.Generic.List[string]]::new()
+        function Write-StdoutLog {
+            param([string]$Message, [string]$Level = 'INFO')
+            $entry = "[$Level] $Message"
+            $script:BootstrapLogEntries.Add($entry)
+            Write-Output $entry
+        }
+
+        $saved = @{ ProgramW6432 = $env:ProgramW6432 }
+        try {
+            $env:ProgramW6432 = Join-Path $TestDrive 'BootstrapStdoutTest'
+            $expectedWinget = Join-Path $env:ProgramW6432 'IntuneHydrationKit' 'WinGet' 'winget.exe'
+
+            # Stub Install-WinGetSystemBootstrap body to emit stdout via Write-StdoutLog (un-silenced) and plant winget.exe
+            $stubBody = @"
+    function Install-WinGetSystemBootstrap {
+        Write-StdoutLog -Message 'Bootstrapping WinGet for tests.'
+        `$null = New-Item -Path `$machineWingetRoot -ItemType Directory -Force
+        Set-Content -Path `$machineWingetExe -Value 'stub'
+        Write-StdoutLog -Message "Bootstrapped WinGet to '`$machineWingetRoot'."
+    }
+"@
+            # Verify the real fragment silences every Write-StdoutLog call and Install-WinGetSystemBootstrap
+            $fragment | Should -Match '\$null = Write-StdoutLog -Message ''Bootstrapping WinGet for tests\.'''
+            $fragment | Should -Match '\$null = Install-WinGetSystemBootstrap'
+
+            $testFragment = [regex]::Replace($fragment, '(?ms)^    function Install-WinGetSystemBootstrap \{.*?^    \}', $stubBody)
+            . ([scriptblock]::Create($testFragment))
+
+            $resolved = Get-WinGetExecutablePath
+            $resolved | Should -BeOfType [string]
+            $resolved | Should -Be $expectedWinget
+            $script:BootstrapLogEntries.Count | Should -Be 2
+        } finally {
+            $env:ProgramW6432 = $saved.ProgramW6432
+        }
+    }
+
+    It 'Should generate parseable remediation scripts that tolerate native winget stderr under Stop preference' {
+        . $PSScriptRoot/../../Private/WinGet/New-WinGetRemediationScriptContent.ps1
+        foreach ($scriptType in @('Detection', 'Remediation')) {
+            $content = New-WinGetRemediationScriptContent -PackageIdentifiers @('Contoso.App') -Scope 'system' -ScriptType $scriptType
+            $content | Should -Match '\$null = Install-WinGetSystemBootstrap'
+            $content | Should -Match "\`$ErrorActionPreference = 'Continue'"
+
+            $parseErrors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseInput($content, [ref]$null, [ref]$parseErrors)
+            $parseErrors | Should -BeNullOrEmpty
+        }
+    }
+
     It 'Should generate a parseable log directory fallback helper' {
         $result = Get-WinGetLogDirectoryScriptFragment
 
