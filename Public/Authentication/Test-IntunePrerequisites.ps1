@@ -66,7 +66,6 @@
             'INTUNE_A',           # Intune Plan 1
             'INTUNE_EDU',         # Intune for Education
             'INTUNE_SMBIZ',       # Intune Small Business
-            'AAD_PREMIUM',        # Azure AD Premium (includes some Intune features)
             'EMSPREMIUM'          # Enterprise Mobility + Security
         )
 

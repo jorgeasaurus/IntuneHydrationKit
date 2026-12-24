@@ -4,7 +4,8 @@ function Get-HydrationEnabledServicePlan {
         Returns enabled and provisioned service plans from tenant subscribed SKUs.
     .DESCRIPTION
         Queries beta/subscribedSkus and returns one object per active service plan where
-        the parent SKU has capabilityStatus 'Enabled' and the plan has provisioningStatus 'Success'.
+        the parent SKU has capabilityStatus 'Enabled' or 'Warning' (grace period) and the
+        plan has provisioningStatus 'Success'.
     .OUTPUTS
         PSCustomObject[] with ServicePlanName and SkuPartNumber properties.
     #>
@@ -16,7 +17,7 @@ function Get-HydrationEnabledServicePlan {
     $enabledPlans = [System.Collections.Generic.List[object]]::new()
 
     foreach ($sku in @($subscribedSkus.value)) {
-        if ($sku.capabilityStatus -ne 'Enabled') {
+        if ($sku.capabilityStatus -notin @('Enabled', 'Warning')) {
             continue
         }
 
