@@ -55,7 +55,7 @@ function Get-HostileTenantWrite {
     # nests deeper than 20 levels, and ConvertTo-Json writes a type name below its depth, so use its maximum.
     param([hashtable]$Tenant, [string[]]$Id)
 
-    return @($Tenant.Requests | Where-Object { $_.Method -ne 'GET' } | Where-Object {
+    return @($Tenant.Requests | Where-Object { $_.Method -ne 'GET' -and $_.Path -notlike '*/retrieveEnrollmentTimeDeviceMembershipTarget' } | Where-Object {
             $reference = "$($_.Path) $($_.Body | ConvertTo-Json -Depth 100 -Compress)"
             @($Id | Where-Object { $reference.Contains($_) }).Count -gt 0
         })
@@ -277,7 +277,7 @@ function Invoke-HostileTenantCall {
     if ($target -and $target.Kind -eq 'Action' -and $target.Action -like 'microsoft.graph.win32LobApp/*') {
         return Invoke-HostileTenantContentCall -Tenant $Tenant -Method $Method -Uri $Uri -Target $target
     }
-    $allowedActions = @('owners/$ref', 'localizedNotificationMessages', 'setEnrollmentTimeDeviceMembershipTarget')
+    $allowedActions = @('owners/$ref', 'localizedNotificationMessages', 'setEnrollmentTimeDeviceMembershipTarget', 'retrieveEnrollmentTimeDeviceMembershipTarget')
     $handled = $target -and (
         ($target.Kind -eq 'Collection' -and $Method -in @('GET', 'POST')) -or
         ($target.Kind -eq 'Item' -and $Method -in @('GET', 'DELETE', 'PATCH')) -or
@@ -345,6 +345,24 @@ function Invoke-HostileTenantCall {
         'Action' {
             if ($target.Action -eq 'localizedNotificationMessages') {
                 return @{ Status = 201; Body = @{ id = "loc-$($target.Id)" } }
+            }
+            if ($target.Action -eq 'setEnrollmentTimeDeviceMembershipTarget') {
+                $policyItem = @($items | Where-Object { $_['id'] -eq $target.Id })[0]
+                if ($policyItem -and $requestBody) {
+                    $policyItem['enrollmentTimeDeviceMembershipTargets'] = $requestBody['enrollmentTimeDeviceMembershipTargets']
+                }
+                $statuses = @(foreach ($t in @($requestBody['enrollmentTimeDeviceMembershipTargets'])) {
+                        @{ targetId = $t['targetId']; validationSucceeded = $true; targetValidationErrorCode = 'none' }
+                    })
+                return @{ Status = 200; Body = @{ value = @{ validationSucceeded = $true; enrollmentTimeDeviceMembershipTargetValidationStatuses = $statuses } } }
+            }
+            if ($target.Action -eq 'retrieveEnrollmentTimeDeviceMembershipTarget') {
+                $policyItem = @($items | Where-Object { $_['id'] -eq $target.Id })[0]
+                $targets = if ($policyItem) { @($policyItem['enrollmentTimeDeviceMembershipTargets']) } else { @() }
+                $statuses = @(foreach ($t in $targets) {
+                        @{ targetId = $t['targetId']; validationSucceeded = $true; targetValidationErrorCode = 'none' }
+                    })
+                return @{ Status = 200; Body = @{ value = @{ validationSucceeded = $true; enrollmentTimeDeviceMembershipTargetValidationStatuses = $statuses } } }
             }
             return @{ Status = 204; Body = $null }
         }

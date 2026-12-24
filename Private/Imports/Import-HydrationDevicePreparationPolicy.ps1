@@ -3,8 +3,10 @@ function Import-HydrationDevicePreparationPolicy {
     .SYNOPSIS
         Creates a Windows Autopilot Device Preparation policy from a template.
     .DESCRIPTION
-        Skips creation when any policy with a matching prefixed or legacy name
-        exists. Assigns the device preparation group to the User Driven policy.
+        Creates the policy when absent and assigns the device preparation group
+        to the User Driven policy. Reports Failed if group assignment fails, and
+        repairs missing or invalid group assignments on subsequent runs for
+        hydration-owned policies.
     .PARAMETER Template
         Parsed enrollment template object.
     .PARAMETER ProfileName
@@ -31,6 +33,133 @@ function Import-HydrationDevicePreparationPolicy {
         [string]$TemplateFile
     )
 
+    function Test-HasDictionaryOrObjectProperty {
+        param(
+            [object]$Target,
+            [string]$PropertyName
+        )
+
+        if ($null -eq $Target) {
+            return $false
+        }
+        if ($Target -is [System.Collections.IDictionary]) {
+            return $Target.Contains($PropertyName)
+        }
+        return $null -ne $Target.PSObject.Properties[$PropertyName]
+    }
+
+    function Resolve-DevicePreparationTargetPayload {
+        param([object]$Response)
+
+        if ($null -eq $Response) {
+            return $null
+        }
+
+        if ((Test-HasDictionaryOrObjectProperty -Target $Response -PropertyName 'value') -and $null -ne $Response.value) {
+            return $Response.value
+        }
+
+        return $Response
+    }
+
+    function Test-HasValidDevicePreparationTarget {
+        param(
+            [Parameter(Mandatory)]
+            [string]$PolicyId
+        )
+
+        $targetResult = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/configurationPolicies('$PolicyId')/retrieveEnrollmentTimeDeviceMembershipTarget" -Body @{} -ErrorAction Stop
+        $payload = Resolve-DevicePreparationTargetPayload -Response $targetResult
+        if ($null -eq $payload) {
+            return $false
+        }
+
+        if ($payload -is [System.Collections.IEnumerable] -and $payload -isnot [string] -and $payload -isnot [System.Collections.IDictionary]) {
+            $items = @($payload)
+            if (@($items | Where-Object { $_.validationSucceeded -eq $false }).Count -gt 0) {
+                return $false
+            }
+            $validItems = @($items | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_.targetId) -and $_.validationSucceeded -ne $false })
+            return $validItems.Count -gt 0
+        }
+
+        if ((Test-HasDictionaryOrObjectProperty -Target $payload -PropertyName 'validationSucceeded') -and $payload.validationSucceeded -eq $false) {
+            return $false
+        }
+
+        $statuses = @($payload.enrollmentTimeDeviceMembershipTargetValidationStatuses)
+        if ($statuses.Count -gt 0) {
+            $validStatuses = @($statuses | Where-Object {
+                    -not [string]::IsNullOrWhiteSpace([string]$_.targetId) -and $_.validationSucceeded -ne $false
+                })
+            return $validStatuses.Count -gt 0
+        }
+
+        $targets = @($payload.enrollmentTimeDeviceMembershipTargets)
+        if ($targets.Count -gt 0) {
+            $validTargets = @($targets | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_.targetId) })
+            return $validTargets.Count -gt 0
+        }
+
+        return $false
+    }
+
+    function Find-DevicePreparationGroup {
+        param(
+            [Parameter(Mandatory)]
+            [string]$GroupName
+        )
+
+        $safeGroupName = $GroupName -replace "'", "''"
+        $groupResponse = Invoke-MgGraphRequest -Method GET -Uri "v1.0/groups?`$filter=displayName eq '$safeGroupName'" -ErrorAction Stop
+        $prepGroups = @($groupResponse.value)
+        if ($script:StrictImportPrefix -eq $true) {
+            # Graph matches names without case; a strict run assigns only its own, exactly named group.
+            $prepGroups = @($prepGroups | Where-Object { $_.displayName -ceq $GroupName })
+        }
+        return ($prepGroups | Select-Object -First 1)
+    }
+
+    function Set-DevicePreparationGroupTarget {
+        param(
+            [Parameter(Mandatory)]
+            [string]$PolicyId,
+
+            [Parameter(Mandatory)]
+            [string]$GroupId,
+
+            [Parameter(Mandatory)]
+            [string]$GroupName
+        )
+
+        $targetBody = @{
+            enrollmentTimeDeviceMembershipTargets = @(
+                @{
+                    targetType = 'staticSecurityGroup'
+                    targetId   = $GroupId
+                }
+            )
+        }
+
+        $setResponse = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/configurationPolicies('$PolicyId')/setEnrollmentTimeDeviceMembershipTarget" -Body $targetBody -ErrorAction Stop
+        $payload = Resolve-DevicePreparationTargetPayload -Response $setResponse
+        if ($null -ne $payload) {
+            $hasValidationProp = Test-HasDictionaryOrObjectProperty -Target $payload -PropertyName 'validationSucceeded'
+            $statuses = @($payload.enrollmentTimeDeviceMembershipTargetValidationStatuses)
+            $failedStatuses = @($statuses | Where-Object { $_.validationSucceeded -eq $false })
+            if (($hasValidationProp -and $payload.validationSucceeded -eq $false) -or $failedStatuses.Count -gt 0) {
+                $errorCodes = @($failedStatuses | ForEach-Object { [string]$_.targetValidationErrorCode } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+                $detail = if ($errorCodes.Count -gt 0) { $errorCodes -join ', ' } else { 'target validation failed' }
+                return @{
+                    Success = $false
+                    Reason  = "Group assignment validation failed for '$GroupName': $detail"
+                }
+            }
+        }
+
+        return @{ Success = $true }
+    }
+
     try {
         # Check if policy exists - filter by technologies (name filter not supported)
         $existingPolicies = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/configurationPolicies?`$filter=technologies eq 'enrollment'" -ErrorAction Stop
@@ -46,9 +175,66 @@ function Import-HydrationDevicePreparationPolicy {
             }
         }
 
+        $requiresGroupAssignment = $ProfileName -eq "$($script:ImportPrefix)Windows Autopilot device preparation - User Driven"
+        $groupName = "$($script:ImportPrefix)Windows Autopilot device preparation"
+
         if ($existingPolicyId) {
-            Write-HydrationLog -Message "  Skipped: $ProfileName" -Level Info
-            return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $existingPolicyId -Action 'Skipped' -Status 'Already exists'
+            $isOwnedExisting = Test-HydrationKitObject -Description ([string]$existingMatch.description)
+            if (-not $requiresGroupAssignment -or -not $isOwnedExisting) {
+                Write-HydrationLog -Message "  Skipped: $ProfileName" -Level Info
+                return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $existingPolicyId -Action 'Skipped' -Status 'Already exists'
+            }
+
+            try {
+                if (Test-HasValidDevicePreparationTarget -PolicyId $existingPolicyId) {
+                    Write-HydrationLog -Message "  Skipped: $ProfileName" -Level Info
+                    return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $existingPolicyId -Action 'Skipped' -Status 'Already exists'
+                }
+            } catch {
+                $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+                $statusMessage = "Policy exists, but failed to verify device preparation group assignment: $($errorDetail.Message)"
+                Write-HydrationLog -Message "  Failed: $ProfileName - $statusMessage" -Level Warning
+                return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $existingPolicyId -Action 'Failed' -Status $statusMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+            }
+
+            try {
+                $prepGroup = Find-DevicePreparationGroup -GroupName $groupName
+            } catch {
+                $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+                $statusMessage = "Policy exists, but failed to look up device preparation group '$groupName': $($errorDetail.Message)"
+                Write-HydrationLog -Message "  Failed: $ProfileName - $statusMessage" -Level Warning
+                return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $existingPolicyId -Action 'Failed' -Status $statusMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+            }
+
+            if (-not $prepGroup) {
+                $statusMessage = "Policy exists, but device preparation group '$groupName' was not found for assignment"
+                Write-HydrationLog -Message "  Failed: $ProfileName - $statusMessage" -Level Warning
+                return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $existingPolicyId -Action 'Failed' -Status $statusMessage
+            }
+
+            if (-not $PSCmdlet.ShouldProcess($ProfileName, "Assign device preparation group '$groupName'")) {
+                if ($WhatIfPreference) {
+                    Write-HydrationLog -Message "  WouldUpdate: $ProfileName (assign group: $groupName)" -Level Info
+                    return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $existingPolicyId -Action 'WouldUpdate' -Status "Would assign group '$groupName'"
+                }
+                return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $existingPolicyId -Action 'Skipped' -Status 'Group assignment declined'
+            }
+
+            try {
+                $assignResult = Set-DevicePreparationGroupTarget -PolicyId $existingPolicyId -GroupId $prepGroup.id -GroupName $groupName
+                if (-not $assignResult.Success) {
+                    $statusMessage = "Policy exists, but $($assignResult.Reason)"
+                    Write-HydrationLog -Message "  Failed: $ProfileName - $statusMessage" -Level Warning
+                    return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $existingPolicyId -Action 'Failed' -Status $statusMessage
+                }
+                Write-HydrationLog -Message "  Updated: $ProfileName (assigned group: $groupName)" -Level Info
+                return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $existingPolicyId -Action 'Updated' -Status "Assigned group: $groupName"
+            } catch {
+                $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+                $statusMessage = "Policy exists, but failed to assign group '$groupName': $($errorDetail.Message)"
+                Write-HydrationLog -Message "  Failed: $ProfileName - $statusMessage" -Level Warning
+                return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $existingPolicyId -Action 'Failed' -Status $statusMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+            }
         }
 
         if (-not $PSCmdlet.ShouldProcess($ProfileName, "Create Autopilot device preparation policy")) {
@@ -72,36 +258,28 @@ function Import-HydrationDevicePreparationPolicy {
         Write-HydrationLog -Message "  Created: $ProfileName" -Level Info
 
         # For "Windows Autopilot device preparation - User Driven", assign the device preparation group
-        if ($ProfileName -eq "$($script:ImportPrefix)Windows Autopilot device preparation - User Driven") {
+        if ($requiresGroupAssignment) {
             try {
-                $groupName = "$($script:ImportPrefix)Windows Autopilot device preparation"
-                $safeGroupName = $groupName -replace "'", "''"
-                $groupResponse = Invoke-MgGraphRequest -Method GET -Uri "v1.0/groups?`$filter=displayName eq '$safeGroupName'" -ErrorAction Stop
-                $prepGroups = @($groupResponse.value)
-                if ($script:StrictImportPrefix -eq $true) {
-                    # Graph matches names without case; a strict run assigns only its own, exactly named group.
-                    $prepGroups = @($prepGroups | Where-Object { $_.displayName -ceq $groupName })
+                $prepGroup = Find-DevicePreparationGroup -GroupName $groupName
+                if (-not $prepGroup) {
+                    $statusMessage = "Policy created, but device preparation group '$groupName' was not found for assignment"
+                    Write-HydrationLog -Message "    Failed to assign group: $statusMessage" -Level Warning
+                    return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $newPolicy.id -Action 'Failed' -Status $statusMessage
                 }
-                $prepGroup = $prepGroups | Select-Object -First 1
 
-                if ($prepGroup) {
-                    # Set the enrollment time device membership target
-                    $targetBody = @{
-                        enrollmentTimeDeviceMembershipTargets = @(
-                            @{
-                                targetType = "staticSecurityGroup"
-                                targetId   = $prepGroup.id
-                            }
-                        )
-                    }
-                    Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/configurationPolicies('$($newPolicy.id)')/setEnrollmentTimeDeviceMembershipTarget" -Body $targetBody -ErrorAction Stop
-                    Write-HydrationLog -Message "    Assigned group: $groupName" -Level Info
-                } else {
-                    Write-HydrationLog -Message "    Warning: Group '$groupName' not found - skipping group assignment" -Level Warning
+                $assignResult = Set-DevicePreparationGroupTarget -PolicyId $newPolicy.id -GroupId $prepGroup.id -GroupName $groupName
+                if (-not $assignResult.Success) {
+                    $statusMessage = "Policy created, but $($assignResult.Reason)"
+                    Write-HydrationLog -Message "    Failed to assign group: $statusMessage" -Level Warning
+                    return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $newPolicy.id -Action 'Failed' -Status $statusMessage
                 }
+
+                Write-HydrationLog -Message "    Assigned group: $groupName" -Level Info
             } catch {
-                $errMessage = Get-GraphErrorMessage -ErrorRecord $_
-                Write-HydrationLog -Message "    Failed to assign group: $errMessage" -Level Warning
+                $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
+                $statusMessage = "Policy created, but failed to assign group '$groupName': $($errorDetail.Message)"
+                Write-HydrationLog -Message "    Failed to assign group: $($errorDetail.Message)" -Level Warning
+                return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'AutopilotDevicePreparation' -Id $newPolicy.id -Action 'Failed' -Status $statusMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
             }
         }
 

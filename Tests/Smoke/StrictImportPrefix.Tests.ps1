@@ -282,9 +282,14 @@ BeforeAll {
             SeedExtra = {
                 param($Tenant)
                 $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'deviceManagement/depOnboardingSettings' -Object @{ id = 'token-1'; displayName = 'Hostile DEP token' }
-                $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'groups' -Object @{ displayName = '[IHD] Windows Autopilot device preparation'; description = $script:SeedMarker; securityEnabled = $true } -Seeded
+                $ihdPrepGroupId = Add-HostileTenantObject -Tenant $Tenant -Collection 'groups' -Object @{ displayName = '[IHD] Windows Autopilot device preparation'; description = $script:SeedMarker; securityEnabled = $true } -Seeded
                 $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'groups' -Object @{ displayName = 'Windows Autopilot device preparation'; description = $script:SeedMarker; securityEnabled = $true } -Seeded
                 $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'groups' -Object @{ id = 'smoke-device-preparation-group'; displayName = '[smokeps] Windows Autopilot device preparation'; description = $script:SeedMarker; securityEnabled = $true }
+                foreach ($policy in @($Tenant.Collections['deviceManagement/configurationPolicies'])) {
+                    if ($policy['name'] -eq '[IHD] Windows Autopilot device preparation - User Driven') {
+                        $policy['enrollmentTimeDeviceMembershipTargets'] = @(@{ targetType = 'staticSecurityGroup'; targetId = $ihdPrepGroupId })
+                    }
+                }
             }
             Write     = {
                 param($Root)
@@ -335,7 +340,7 @@ Describe 'Import prefix against a hostile tenant: <TypeName>' -ForEach @(
                 $result.Action | Should -BeExactly 'Skipped' -Because "'$($result.Name)' already exists in the tenant"
                 $result.Status | Should -BeLike '*already exists*'
             }
-            @($script:Run.Create.Requests | Where-Object Method -NE 'GET') | Should -HaveCount 0
+            @($script:Run.Create.Requests | Where-Object { $_.Method -ne 'GET' -and $_.Path -notlike '*/retrieveEnrollmentTimeDeviceMembershipTarget' }) | Should -HaveCount 0
         }
 
         It 'Should plan to delete the [IHD] objects and only the bare objects that carry the marker' {
