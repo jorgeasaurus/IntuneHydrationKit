@@ -423,7 +423,7 @@ Describe 'Architecture Contracts' {
             $LASTEXITCODE | Should -Be 0
         }
 
-        It 'Should not call .NET 5+ HashData APIs in module source files to preserve PowerShell 7.0 compatibility' {
+        It 'Should not call .NET 5+ APIs in module source files to preserve PowerShell 7.0 compatibility' {
             $sourceFiles = @(
                 Get-ChildItem -Path (Join-Path $script:RepoRoot 'Public') -Filter '*.ps1' -File -Recurse
                 Get-ChildItem -Path (Join-Path $script:RepoRoot 'Private') -Filter '*.ps1' -File -Recurse
@@ -431,19 +431,29 @@ Describe 'Architecture Contracts' {
                 Get-Item -Path (Join-Path $script:RepoRoot 'Invoke-IntuneHydration.ps1')
             )
 
+            $bannedStaticMembers = @('HashData', 'ThrowIfNull', 'ToHexString', 'FromHexString', 'Chunk', 'DistinctBy')
+            $bannedInstanceMethods = @('ReplaceLineEndings', 'WaitAsync', 'Chunk', 'DistinctBy')
+
             $violations = [System.Collections.Generic.List[string]]::new()
             foreach ($file in $sourceFiles) {
                 $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
                 $calls = $ast.FindAll({
                         param($node)
-                        $node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
-                        $node.Static -and
-                        $node.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
-                        $node.Member.Value -eq 'HashData'
+                        if ($node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                            $node.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+                            if ($node.Static -and $node.Member.Value -in $bannedStaticMembers) { return $true }
+                            if (-not $node.Static -and $node.Member.Value -in $bannedInstanceMethods) { return $true }
+                        }
+                        if ($node -is [System.Management.Automation.Language.MemberExpressionAst] -and
+                            $node.Static -and
+                            $node.Extent.Text -match 'Random\]::Shared$') {
+                            return $true
+                        }
+                        return $false
                     }, $true)
                 foreach ($call in $calls) {
                     $relPath = [System.IO.Path]::GetRelativePath($script:RepoRoot, $file.FullName)
-                    $violations.Add("$($relPath):$($call.Extent.StartLineNumber) calls static HashData()")
+                    $violations.Add("$($relPath):$($call.Extent.StartLineNumber) uses .NET 5+ API '$($call.Extent.Text)'")
                 }
             }
 
@@ -543,6 +553,159 @@ Describe 'Architecture Contracts' {
             }
 
             $violations | Should -BeNullOrEmpty
+        }
+
+        It 'Should generate Windows PowerShell 5.1 compatible device-side scripts for IME execution' {
+            Import-Module (Join-Path $script:RepoRoot 'IntuneHydrationKit.psd1') -Force
+            $module = Get-Module -Name IntuneHydrationKit
+            $scriptsToValidate = [ordered]@{}
+
+            $scriptsToValidate['WinGet-Install-System'] = & $module {
+                Get-WinGetWrapperScriptContent `
+                    -WingetCommand 'winget install --id Microsoft.Edge --exact --silent --scope machine --accept-package-agreements --accept-source-agreements' `
+                    -PackageIdentifier 'Microsoft.Edge' `
+                    -Operation Install
+            }
+            $scriptsToValidate['WinGet-Uninstall-System'] = & $module {
+                Get-WinGetWrapperScriptContent `
+                    -WingetCommand 'winget uninstall --id Microsoft.Edge --exact --silent --scope machine --accept-source-agreements' `
+                    -PackageIdentifier 'Microsoft.Edge' `
+                    -Operation Uninstall
+            }
+            $scriptsToValidate['WinGet-Detection'] = & $module {
+                Get-WinGetDetectionScriptContent `
+                    -PackageIdentifier 'Microsoft.Edge' `
+                    -DisplayName 'Microsoft Edge' `
+                    -Publisher 'Microsoft'
+            }
+            foreach ($scope in @('system', 'user')) {
+                foreach ($scriptType in @('Detection', 'Remediation')) {
+                    $scriptsToValidate["WinGet-Remediation-$scope-$scriptType"] = & $module {
+                        param($s, $st) New-WinGetRemediationScriptContent -PackageIdentifiers @('Microsoft.Edge', 'Anthropic.Claude') -Scope $s -ScriptType $st
+                    } $scope $scriptType
+                }
+            }
+
+            $customCompliance = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'Templates/Compliance/Windows-Custom-Compliance.json') -Raw | ConvertFrom-Json -Depth 100
+            $scriptsToValidate['Windows-Custom-Compliance'] = [System.Text.Encoding]::UTF8.GetString(
+                [Convert]::FromBase64String([string]$customCompliance.deviceCompliancePolicyScriptDefinition.detectionScriptContentBase64)
+            )
+
+            $violations = [System.Collections.Generic.List[string]]::new()
+            $ps7OnlyTokenKinds = @(
+                [System.Management.Automation.Language.TokenKind]::QuestionQuestion
+                [System.Management.Automation.Language.TokenKind]::QuestionQuestionEquals
+                [System.Management.Automation.Language.TokenKind]::AndAnd
+                [System.Management.Automation.Language.TokenKind]::OrOr
+            )
+
+            foreach ($entry in $scriptsToValidate.GetEnumerator()) {
+                $tokens = $null
+                $parseErrors = $null
+                $ast = [System.Management.Automation.Language.Parser]::ParseInput($entry.Value, [ref]$tokens, [ref]$parseErrors)
+
+                if (@($parseErrors).Count -gt 0) {
+                    $violations.Add("$($entry.Key): parse error(s): $((@($parseErrors) | ForEach-Object { $_.Message }) -join '; ')")
+                    continue
+                }
+
+                $ternaryNodes = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.TernaryExpressionAst] }, $true)
+                if ($ternaryNodes.Count -gt 0) {
+                    $violations.Add("$($entry.Key): uses PowerShell 7-only ternary operator (?:)")
+                }
+
+                $ps7Tokens = @($tokens | Where-Object { $_.Kind -in $ps7OnlyTokenKinds })
+                if ($ps7Tokens.Count -gt 0) {
+                    $violations.Add("$($entry.Key): uses PowerShell 7-only token(s): $(($ps7Tokens.Kind | Select-Object -Unique) -join ', ')")
+                }
+
+                if ($entry.Value -match 'ProgramData\\Microsoft\\DesktopAppInstaller') {
+                    $violations.Add("$($entry.Key): references user-writable ProgramData DesktopAppInstaller path")
+                }
+            }
+
+            $violations | Should -BeNullOrEmpty
+        }
+
+        It 'Should URL-encode dynamic OData $filter expressions in Public/ and Private/' {
+            $sourceFiles = @(
+                Get-ChildItem -Path (Join-Path $script:RepoRoot 'Public') -Filter '*.ps1' -File -Recurse
+                Get-ChildItem -Path (Join-Path $script:RepoRoot 'Private') -Filter '*.ps1' -File -Recurse
+            )
+
+            # Static enum/GUID filter interpolations with no user/template string values
+            $allowedStaticFilterVars = @('intuneProvisioningClientAppId', 'typeFilter')
+
+            $violations = [System.Collections.Generic.List[string]]::new()
+            foreach ($file in $sourceFiles) {
+                $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+                $filterStrings = $ast.FindAll({
+                        param($node)
+                        $node -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and
+                        $node.Value -match '\$filter=\$'
+                    }, $true)
+
+                foreach ($strNode in $filterStrings) {
+                    $match = [regex]::Match($strNode.Value, '\$filter=\$([A-Za-z_][A-Za-z0-9_]*)')
+                    if (-not $match.Success) { continue }
+                    $varName = $match.Groups[1].Value
+                    if ($varName -in $allowedStaticFilterVars) { continue }
+
+                    $enclosingFn = $strNode.Parent
+                    while ($null -ne $enclosingFn -and $enclosingFn -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                        $enclosingFn = $enclosingFn.Parent
+                    }
+                    $scopeAst = if ($null -ne $enclosingFn) { $enclosingFn.Body } else { $ast }
+                    $escapeCalls = $scopeAst.FindAll({
+                            param($n)
+                            $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                            $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                            $n.Member.Value -eq 'EscapeDataString'
+                        }, $true)
+
+                    if ($escapeCalls.Count -eq 0) {
+                        $relPath = [System.IO.Path]::GetRelativePath($script:RepoRoot, $file.FullName)
+                        $violations.Add("$($relPath):$($strNode.Extent.StartLineNumber) interpolates `$$varName into `$filter= without EscapeDataString")
+                    }
+                }
+            }
+
+            $violations | Should -BeNullOrEmpty
+        }
+
+        It 'Should enforce a strict PSScriptAnalyzer warning ratchet on Public/ and Private/' {
+            $settingsPath = Join-Path $script:RepoRoot 'PSScriptAnalyzerSettings.psd1'
+            $results = @(
+                Get-ChildItem -Path (Join-Path $script:RepoRoot 'Public'), (Join-Path $script:RepoRoot 'Private') -Filter '*.ps1' -File -Recurse |
+                    ForEach-Object { Invoke-ScriptAnalyzer -Path $_.FullName -Settings $settingsPath }
+            )
+
+            $errors = @($results | Where-Object { $_.Severity -eq 'Error' })
+            $errors | Should -BeNullOrEmpty
+
+            $allowedWarningCeilings = @{
+                PSUseSingularNouns            = 34
+                PSUseBOMForUnicodeEncodedFile = 6
+            }
+
+            $disallowed = @($results | Where-Object { $_.Severity -eq 'Warning' -and -not $allowedWarningCeilings.ContainsKey($_.RuleName) })
+            $disallowed | Should -BeNullOrEmpty -Because 'No new PSScriptAnalyzer warning rules may be introduced into Public/ or Private/'
+
+            foreach ($rule in $allowedWarningCeilings.Keys) {
+                $count = @($results | Where-Object { $_.RuleName -eq $rule }).Count
+                $count | Should -BeLessOrEqual $allowedWarningCeilings[$rule] -Because "$rule count in Public/ and Private/ must not increase above $($allowedWarningCeilings[$rule])"
+            }
+        }
+
+        It 'Should keep settings.example.json valid against settings.schema.json and default omitted imports to false' {
+            Import-Module (Join-Path $script:RepoRoot 'IntuneHydrationKit.psd1') -Force
+            $schema = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'settings.schema.json') -Raw | ConvertFrom-Json -Depth 50
+            foreach ($importProp in $schema.properties.imports.properties.PSObject.Properties) {
+                $importProp.Value.default | Should -BeFalse -Because "settings.schema.json imports.$($importProp.Name) must default to false"
+            }
+
+            $examplePath = Join-Path $script:RepoRoot 'settings.example.json'
+            { Import-HydrationSettings -Path $examplePath } | Should -Not -Throw
         }
     }
 }
