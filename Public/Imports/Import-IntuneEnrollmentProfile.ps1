@@ -121,7 +121,12 @@ function Import-IntuneEnrollmentProfile {
 
                 $deleteCandidates = @(Get-HydrationDeleteCandidates @candidateParams)
                 foreach ($failure in $listFailures) {
-                    $results += New-HydrationLookupFailedResult -Name $target.Label -Type $target.Type -Delete -ErrorRecord $failure.ErrorRecord
+                    if ($failure.PSObject.Properties['IsVerificationFailure'] -and $failure.IsVerificationFailure) {
+                        $errorDetail = Get-GraphErrorDetail -ErrorRecord $failure.ErrorRecord
+                        $results += New-HydrationResult -Name $failure.Endpoint -Id $failure.Id -Type $target.Type -Action 'Failed' -Status $failure.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+                    } else {
+                        $results += New-HydrationLookupFailedResult -Name $target.Label -Type $target.Type -Delete -ErrorRecord $failure.ErrorRecord
+                    }
                 }
 
                 if ($deleteCandidates.Count -eq 0) {
@@ -164,7 +169,12 @@ function Import-IntuneEnrollmentProfile {
                 $depListFailures = [System.Collections.Generic.List[object]]::new()
                 $depDeleteCandidates = @(Get-HydrationDeleteCandidates -InputObject $depProfileObjects -KnownTemplateNames $macOSKnownTemplateNames -ListFailures $depListFailures)
                 foreach ($failure in $depListFailures) {
-                    $results += New-HydrationLookupFailedResult -Name $failure.Endpoint -Type 'MacOSDEPEnrollmentProfile' -Delete -ErrorRecord $failure.ErrorRecord
+                    if ($failure.PSObject.Properties['IsVerificationFailure'] -and $failure.IsVerificationFailure) {
+                        $errorDetail = Get-GraphErrorDetail -ErrorRecord $failure.ErrorRecord
+                        $results += New-HydrationResult -Name $failure.Endpoint -Id $failure.Id -Type 'MacOSDEPEnrollmentProfile' -Action 'Failed' -Status $failure.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+                    } else {
+                        $results += New-HydrationLookupFailedResult -Name $failure.Endpoint -Type 'MacOSDEPEnrollmentProfile' -Delete -ErrorRecord $failure.ErrorRecord
+                    }
                 }
                 $results += Invoke-HydrationDeleteCandidates -Candidates $depDeleteCandidates -ResultType 'MacOSDEPEnrollmentProfile' -Label 'macOS DEP enrollment profiles'
             } catch {

@@ -1222,6 +1222,30 @@ Describe 'Import-IntuneEnrollmentProfile' {
             $skippedProfiles[0].Status | Should -BeLike '*No macOS enrollment templates found*'
             Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0
         }
+
+        It 'Should preserve object name and ID when Windows enrollment marker verification fails during delete' {
+            Mock Get-GraphPagedResults {
+                param($Uri)
+                if ($Uri -like '*windowsAutopilotDeploymentProfiles*') {
+                    return @([PSCustomObject]@{ id = 'ap-unverified-1'; displayName = '[IHD] Profile 1' })
+                }
+                return @()
+            } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                $ex = [System.Exception]::new('Too many requests')
+                $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 429 -Force
+                throw [System.Management.Automation.ErrorRecord]::new($ex, 'Throttle', 'LimitsExceeded', $null)
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform Windows -RemoveExisting -WarningAction SilentlyContinue)
+
+            $failed = @($result | Where-Object { $_.Action -eq 'Failed' -and $_.Type -eq 'AutopilotDeploymentProfile' })
+            $failed | Should -HaveCount 1
+            $failed[0].Name | Should -Be '[IHD] Profile 1'
+            $failed[0].Id | Should -Be 'ap-unverified-1'
+            $failed[0].HttpStatus | Should -Be 429
+            $failed[0].Status | Should -BeLike '*Could not verify ownership; not deleted*'
+        }
     }
 
     Context 'Error Handling' {

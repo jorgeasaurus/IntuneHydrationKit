@@ -111,7 +111,12 @@ function Import-IntuneBaseline {
         $listFailures = [System.Collections.Generic.List[object]]::new()
         $policiesToDelete = @(Get-HydrationDeleteCandidates -Endpoint $deleteEndpoints -KnownTemplateNames $knownTemplateNames -ListFailures $listFailures)
         foreach ($failure in $listFailures) {
-            $results += New-HydrationLookupFailedResult -Name $failure.Endpoint -Type 'BaselinePolicy' -Delete -ErrorRecord $failure.ErrorRecord
+            if ($failure.PSObject.Properties['IsVerificationFailure'] -and $failure.IsVerificationFailure) {
+                $errorDetail = Get-GraphErrorDetail -ErrorRecord $failure.ErrorRecord
+                $results += New-HydrationResult -Name $failure.Endpoint -Id $failure.Id -Type 'BaselinePolicy' -Action 'Failed' -Status $failure.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+            } else {
+                $results += New-HydrationLookupFailedResult -Name $failure.Endpoint -Type 'BaselinePolicy' -Delete -ErrorRecord $failure.ErrorRecord
+            }
         }
 
         if ($policiesToDelete.Count -eq 0) {
