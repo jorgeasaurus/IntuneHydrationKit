@@ -789,7 +789,7 @@ Describe 'Architecture Contracts' {
                         param($node)
                         $node -is [System.Management.Automation.Language.BinaryExpressionAst] -and
                         $node.Operator -eq [System.Management.Automation.Language.TokenKind]::Format -and
-                        $node.Left.Extent.Text -match '(?i)(?:`\$|\$)filter='
+                        $node.Extent.Text -match '(?i)(?:`\$|\$)filter='
                     }, $true)
 
                 foreach ($fmtNode in $formatBinaries) {
@@ -854,7 +854,7 @@ Describe 'Architecture Contracts' {
                         } elseif ($operand -is [System.Management.Automation.Language.BinaryExpressionAst] -and
                                   $operand.Operator -eq [System.Management.Automation.Language.TokenKind]::Format) {
                             # Format operands are already checked in step 2
-                            $inFilter = & $updateFilterStateFromText $operand.Left.Extent.Text $inFilter
+                            $inFilter = & $updateFilterStateFromText $operand.Extent.Text $inFilter
                         } elseif ($operand.Extent.Text -match '(?i)(?:`\$|\$)filter=') {
                             if (-not (& $isSafeFilterExpr $operand $scopeAst)) {
                                 $violations.Add("$($relPath):$($binNode.Extent.StartLineNumber) embeds unencoded `$filter= operand '$($operand.Extent.Text)' in 'Plus' chain")
