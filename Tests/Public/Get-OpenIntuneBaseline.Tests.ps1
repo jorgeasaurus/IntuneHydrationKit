@@ -446,18 +446,16 @@ Describe 'Get-OpenIntuneBaseline' {
     }
 
     Context 'Default Temp Destination Handling' {
-        It 'Should use temp directory and refresh it without requiring -Force when DestinationPath is omitted' {
-            $expectedDefault = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath 'OpenIntuneBaseline'
-            $savedBackup = $null
-            if (Test-Path -LiteralPath $expectedDefault) {
-                $savedBackup = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ("OIB-TestBackup-" + [guid]::NewGuid().ToString('N'))
-                [System.IO.Directory]::Move($expectedDefault, $savedBackup)
-            }
+        It 'Should use a unique per-run temp directory without reusing a pre-existing shared OpenIntuneBaseline directory' {
+            $sharedDefault = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath 'OpenIntuneBaseline'
+            $createdShared = $false
+            $result = $null
 
             try {
-                [System.IO.Directory]::CreateDirectory($expectedDefault) | Out-Null
-                $staleFile = Join-Path -Path $expectedDefault -ChildPath 'stale.txt'
-                [System.IO.File]::WriteAllText($staleFile, 'old temp cache')
+                if (-not (Test-Path -LiteralPath $sharedDefault)) {
+                    [System.IO.Directory]::CreateDirectory($sharedDefault) | Out-Null
+                    $createdShared = $true
+                }
 
                 $script:DefaultFixtureZip = New-TestBaselineZip -WorkRoot $TestDrive
                 Mock Invoke-WebRequest {
@@ -466,15 +464,15 @@ Describe 'Get-OpenIntuneBaseline' {
 
                 $result = Get-OpenIntuneBaseline
 
-                $result | Should -Be $expectedDefault
-                [System.IO.File]::Exists($staleFile) | Should -BeFalse
-                [System.IO.File]::Exists((Join-Path -Path $expectedDefault -ChildPath 'WINDOWS/SettingsCatalog/sample-policy.json')) | Should -BeTrue
+                $result | Should -Not -Be $sharedDefault
+                $result | Should -BeLike "$(Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath 'OpenIntuneBaseline-*')"
+                [System.IO.File]::Exists((Join-Path -Path $result -ChildPath 'WINDOWS/SettingsCatalog/sample-policy.json')) | Should -BeTrue
             } finally {
-                if (Test-Path -LiteralPath $expectedDefault) {
-                    Remove-Item -LiteralPath $expectedDefault -Recurse -Force -ErrorAction SilentlyContinue
+                if ($result -and (Test-Path -LiteralPath $result)) {
+                    Remove-Item -LiteralPath $result -Recurse -Force -ErrorAction SilentlyContinue
                 }
-                if ($savedBackup -and (Test-Path -LiteralPath $savedBackup)) {
-                    [System.IO.Directory]::Move($savedBackup, $expectedDefault)
+                if ($createdShared -and (Test-Path -LiteralPath $sharedDefault)) {
+                    Remove-Item -LiteralPath $sharedDefault -Recurse -Force -ErrorAction SilentlyContinue
                 }
             }
         }

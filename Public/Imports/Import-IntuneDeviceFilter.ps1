@@ -122,7 +122,12 @@ function Import-IntuneDeviceFilter {
                 -KnownTemplateNames $knownTemplateNames `
                 -FullObjectUri "beta/deviceManagement/assignmentFilters/$($filterInfo.Id)"
             if (-not $deleteDecision.IsMatch) {
-                Write-Verbose "Skipping '$filterName' - $($deleteDecision.Message)"
+                if ($deleteDecision.PSObject.Properties['VerificationFailed'] -and $deleteDecision.VerificationFailed) {
+                    Write-HydrationLog -Message "  Failed: $filterName - $($deleteDecision.Message)" -Level Warning
+                    $results += New-HydrationResult -Name $filterName -Id $filterInfo.Id -Type 'DeviceFilter' -Action 'Failed' -Status $deleteDecision.Message
+                } else {
+                    Write-Verbose "Skipping '$filterName' - $($deleteDecision.Message)"
+                }
                 continue
             }
 

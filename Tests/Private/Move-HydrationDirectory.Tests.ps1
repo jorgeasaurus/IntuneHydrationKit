@@ -24,24 +24,40 @@ Describe 'Move-HydrationDirectory' {
         [System.IO.Directory]::Exists((Join-Path -Path $sibling -ChildPath 'OpenIntuneBaseline-main')) | Should -BeFalse
     }
 
-    It 'Should copy contents directly without nesting when Directory.Move hits an existing target' {
-        $workRoot = Join-Path -Path $TestDrive -ChildPath ("move-fallback-" + [guid]::NewGuid().ToString('N'))
+    It 'Should throw and preserve existing destination contents when DestinationPath already exists' {
+        $workRoot = Join-Path -Path $TestDrive -ChildPath ("move-existing-" + [guid]::NewGuid().ToString('N'))
         $src = Join-Path -Path $workRoot -ChildPath 'OpenIntuneBaseline-main'
-        $dest = Join-Path -Path $workRoot -ChildPath '[IHD] ExistingPartial'
+        $dest = Join-Path -Path $workRoot -ChildPath '[IHD] ExistingTarget'
 
         [System.IO.Directory]::CreateDirectory((Join-Path -Path $src -ChildPath 'WINDOWS/SettingsCatalog')) | Out-Null
         [System.IO.File]::WriteAllText((Join-Path -Path $src -ChildPath 'WINDOWS/SettingsCatalog/policy.json'), '{"nested":false}')
 
-        # Pre-create destination so [System.IO.Directory]::Move throws IOException and exercises the fallback path
         [System.IO.Directory]::CreateDirectory($dest) | Out-Null
-        [System.IO.File]::WriteAllText((Join-Path -Path $dest -ChildPath 'stale-partial.txt'), 'partial')
+        $existingFile = Join-Path -Path $dest -ChildPath 'keep-me.txt'
+        [System.IO.File]::WriteAllText($existingFile, 'preserve')
 
-        InModuleScope IntuneHydrationKit -Parameters @{ Src = $src; Dst = $dest } {
-            Move-HydrationDirectory -SourcePath $Src -DestinationPath $Dst
-        }
+        {
+            InModuleScope IntuneHydrationKit -Parameters @{ Src = $src; Dst = $dest } {
+                Move-HydrationDirectory -SourcePath $Src -DestinationPath $Dst
+            }
+        } | Should -Throw
 
-        [System.IO.File]::Exists((Join-Path -Path $dest -ChildPath 'WINDOWS/SettingsCatalog/policy.json')) | Should -BeTrue
-        [System.IO.File]::Exists((Join-Path -Path $dest -ChildPath 'stale-partial.txt')) | Should -BeFalse
-        [System.IO.Directory]::Exists((Join-Path -Path $dest -ChildPath 'OpenIntuneBaseline-main')) | Should -BeFalse
+        [System.IO.File]::Exists($existingFile) | Should -BeTrue
+        [System.IO.File]::ReadAllText($existingFile) | Should -Be 'preserve'
+        [System.IO.File]::Exists((Join-Path -Path $src -ChildPath 'WINDOWS/SettingsCatalog/policy.json')) | Should -BeTrue
+    }
+
+    It 'Should throw when SourcePath does not exist' {
+        $workRoot = Join-Path -Path $TestDrive -ChildPath ("move-missing-" + [guid]::NewGuid().ToString('N'))
+        $src = Join-Path -Path $workRoot -ChildPath 'MissingSource'
+        $dest = Join-Path -Path $workRoot -ChildPath '[IHD] Dest'
+
+        {
+            InModuleScope IntuneHydrationKit -Parameters @{ Src = $src; Dst = $dest } {
+                Move-HydrationDirectory -SourcePath $Src -DestinationPath $Dst
+            }
+        } | Should -Throw
+
+        [System.IO.Directory]::Exists($dest) | Should -BeFalse
     }
 }

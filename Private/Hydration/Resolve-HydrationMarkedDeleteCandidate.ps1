@@ -46,7 +46,26 @@ function Resolve-HydrationMarkedDeleteCandidate {
             -KnownTemplateNames $KnownTemplateNames `
             -MobileAppName:$MobileAppName
     } catch {
-        Write-Verbose "Could not verify hydration marker for '$Name' from $FullObjectUri`: $_"
-        return $deleteDecision
+        $isNotFound = (Get-Command -Name 'Test-GraphResourceNotFound' -ErrorAction SilentlyContinue) -and (Test-GraphResourceNotFound -ErrorRecord $_)
+        if ($isNotFound) {
+            Write-Verbose "Object '$Name' ($FullObjectUri) was not found while verifying hydration marker; skipping."
+            return $deleteDecision
+        }
+
+        $errorMessage = if (Get-Command -Name 'Get-GraphErrorMessage' -ErrorAction SilentlyContinue) {
+            Get-GraphErrorMessage -ErrorRecord $_
+        } else {
+            $_.Exception.Message
+        }
+        Write-Warning "Could not verify hydration marker for '$Name' from $FullObjectUri`: $errorMessage"
+        return [pscustomobject]@{
+            IsMatch             = $false
+            NeedsFullObject     = $true
+            Reason              = 'MarkerVerificationFailed'
+            Message             = "Could not verify ownership; not deleted: $errorMessage"
+            MatchesTemplateName = $deleteDecision.MatchesTemplateName
+            VerificationFailed  = $true
+            ErrorRecord         = $_
+        }
     }
 }

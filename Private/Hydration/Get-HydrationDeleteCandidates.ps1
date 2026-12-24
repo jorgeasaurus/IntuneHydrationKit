@@ -96,7 +96,19 @@ function Get-HydrationDeleteCandidates {
             -FullObjectUri $fullObjectUri
 
         if (-not $deleteDecision.IsMatch) {
-            Write-Verbose "Skipping '$objectName' - $($deleteDecision.Message)"
+            if ($deleteDecision.PSObject.Properties['VerificationFailed'] -and $deleteDecision.VerificationFailed) {
+                if ($null -ne $ListFailures) {
+                    $null = $ListFailures.Add([pscustomobject]@{
+                            Endpoint              = $objectName
+                            Id                    = $GraphObject.id
+                            ErrorRecord           = $deleteDecision.ErrorRecord
+                            IsVerificationFailure = $true
+                            Message               = $deleteDecision.Message
+                        })
+                }
+            } else {
+                Write-Verbose "Skipping '$objectName' - $($deleteDecision.Message)"
+            }
             return $null
         }
 

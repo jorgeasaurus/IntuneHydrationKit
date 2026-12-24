@@ -128,7 +128,12 @@ function Import-IntuneAppProtectionPolicy {
                 -KnownTemplateNames $knownTemplateNames `
                 -FullObjectUri "$($policyInfo.Endpoint)/$($policyInfo.Id)"
             if (-not $deleteDecision.IsMatch) {
-                Write-Verbose "Skipping '$policyName' - $($deleteDecision.Message)"
+                if ($deleteDecision.PSObject.Properties['VerificationFailed'] -and $deleteDecision.VerificationFailed) {
+                    Write-HydrationLog -Message "  Failed: $policyName - $($deleteDecision.Message)" -Level Warning
+                    $results += New-HydrationResult -Name $policyName -Id $policyInfo.Id -Type 'AppProtection' -Action 'Failed' -Status $deleteDecision.Message
+                } else {
+                    Write-Verbose "Skipping '$policyName' - $($deleteDecision.Message)"
+                }
                 continue
             }
 

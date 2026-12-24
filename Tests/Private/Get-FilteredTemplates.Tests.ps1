@@ -668,5 +668,21 @@ Describe 'Get-FilteredTemplates' {
             $result | Should -HaveCount 1
             $result.Name | Should -Be 'WinReal.json'
         }
+
+        It 'Should emit a warning when a non-All platform filter excludes all templates under Path' {
+            $platformSubfolderPath = '/mock/baseline/WINDOWS'
+            $mockTemplates = @(
+                New-MockFileInfo -Name 'WinPolicy.json' -DirectoryName "$platformSubfolderPath/IntuneManagement/SettingsCatalog"
+            )
+
+            Mock Get-HydrationTemplates { return $mockTemplates }
+
+            $warnings = $null
+            $result = Get-FilteredTemplates -Path $platformSubfolderPath -Platform 'Windows' -FilterMode 'Folder' -WarningVariable warnings -WarningAction SilentlyContinue
+
+            $result | Should -BeNullOrEmpty
+            @($warnings).Count | Should -BeGreaterThan 0
+            ($warnings -join ' ') | Should -BeLike '*matched 0 of 1*'
+        }
     }
 }
