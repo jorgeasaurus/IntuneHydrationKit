@@ -1304,4 +1304,63 @@ Describe 'Import-CISBaseline placeholder substitution and skip guards' {
         $script:DeletedItems.Count | Should -Be 1
         $deleteResults[0].Action | Should -Be 'Deleted'
     }
+
+    It 'Queues only one policy when a baseline folder contains duplicate template names' {
+        $testRoot = Join-Path 'TestDrive:' 'CISDuplicateInRun'
+        $catA = Join-Path $testRoot 'CategoryA'
+        $catB = Join-Path $testRoot 'CategoryB'
+        New-Item -Path $catA, $catB -ItemType Directory -Force | Out-Null
+
+        $policyJson = @{
+            '@odata.type' = '#microsoft.graph.deviceManagementConfigurationPolicy'
+            name          = 'Baseline - Duplicate Policy'
+            description   = ''
+            platforms     = 'windows10'
+            technologies  = 'mdm'
+            settings      = @()
+        } | ConvertTo-Json -Depth 10
+
+        Set-Content -Path (Join-Path $catA 'CopyA.json') -Value $policyJson -Encoding utf8
+        Set-Content -Path (Join-Path $catB 'CopyB.json') -Value $policyJson -Encoding utf8
+
+        $results = @(Import-CISBaseline -BaselinePath $testRoot -TenantId $script:PlaceholderTenantId)
+
+        $script:PostedItems.Count | Should -Be 1
+        @($results | Where-Object { $_.Action -eq 'Created' }).Count | Should -Be 1
+        $skipped = @($results | Where-Object { $_.Action -eq 'Skipped' })
+        $skipped.Count | Should -Be 1
+        $skipped[0].Status | Should -Be 'Duplicate template name already queued'
+    }
+
+    It 'Treats case-differing template names as distinct when StrictImportPrefix is enabled' {
+        $testRoot = Join-Path 'TestDrive:' 'CISStrictCaseDuplicate'
+        $catDir = Join-Path $testRoot 'CategoryA'
+        New-Item -Path $catDir -ItemType Directory -Force | Out-Null
+
+        foreach ($pair in @(
+                @{ File = 'Lower.json'; Name = 'Baseline - Case Policy' }
+                @{ File = 'Upper.json'; Name = 'Baseline - CASE Policy' }
+            )) {
+            @{
+                '@odata.type' = '#microsoft.graph.deviceManagementConfigurationPolicy'
+                name          = $pair.Name
+                description   = ''
+                platforms     = 'windows10'
+                technologies  = 'mdm'
+                settings      = @()
+            } | ConvertTo-Json -Depth 10 | Set-Content -Path (Join-Path $catDir $pair.File) -Encoding utf8
+        }
+
+        $mod = Get-Module IntuneHydrationKit
+        $priorStrict = & $mod { $script:StrictImportPrefix }
+        try {
+            & $mod { $script:StrictImportPrefix = $true }
+            $results = @(Import-CISBaseline -BaselinePath $testRoot -TenantId $script:PlaceholderTenantId)
+        } finally {
+            & $mod { param($v) $script:StrictImportPrefix = $v } $priorStrict
+        }
+
+        $script:PostedItems.Count | Should -Be 2
+        @($results | Where-Object { $_.Action -eq 'Created' }).Count | Should -Be 2
+    }
 }

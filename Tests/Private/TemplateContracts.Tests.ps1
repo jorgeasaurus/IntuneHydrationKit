@@ -635,4 +635,23 @@ Describe 'Bundled template @odata.bind contract' {
         # Known CIS templates requiring org-specific customization (logon banner, Wi-Fi recovery, domains, extension IDs, etc.)
         @($remainingPlaceholderTemplates).Count | Should -Be 26
     }
+
+    It 'Should keep bundled CIS baseline template names unique' {
+        $seen = @{}
+        $duplicates = [System.Collections.Generic.List[string]]::new()
+
+        foreach ($templateFile in $script:CisTemplates) {
+            $raw = (Get-Content -LiteralPath $templateFile.FullName -Raw).TrimStart([char]0xFEFF)
+            $parsed = $raw | ConvertFrom-Json -Depth 100
+            $name = if ($parsed.displayName) { [string]$parsed.displayName } elseif ($parsed.name) { [string]$parsed.name } else { [System.IO.Path]::GetFileNameWithoutExtension($templateFile.Name) }
+            $key = $name.Trim().ToLowerInvariant()
+            if ($seen.ContainsKey($key)) {
+                $duplicates.Add("$name ($($seen[$key]) <-> $($templateFile.FullName))")
+            } else {
+                $seen[$key] = $templateFile.FullName
+            }
+        }
+
+        @($duplicates) | Should -BeNullOrEmpty
+    }
 }

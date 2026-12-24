@@ -213,6 +213,7 @@ function Import-CISBaseline {
     Write-HydrationLog @logParams
 
     $policiesToCreate = @()
+    $queuedPoliciesByEndpoint = @{}
     # Graph host of the connected cloud, resolved by the first body that carries a commercial @odata.bind reference
     $graphBaseUri = $null
 
@@ -387,6 +388,16 @@ function Import-CISBaseline {
                 continue
             }
 
+            if (-not $queuedPoliciesByEndpoint.ContainsKey($typeEndpoint)) {
+                $queuedPoliciesByEndpoint[$typeEndpoint] = New-HydrationNameTable
+            }
+            $queuedNameKey = if ($script:StrictImportPrefix -eq $true) { $displayName } else { $displayName.Trim() }
+            if ($queuedPoliciesByEndpoint[$typeEndpoint].ContainsKey($queuedNameKey)) {
+                Write-HydrationLog -Message "  Skipped: $displayName - duplicate template name already queued for $typeEndpoint" -Level Warning
+                $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "CISBaseline/$category" -Action 'Skipped' -Status 'Duplicate template name already queued'
+                continue
+            }
+
             # Prepare import body using canonical baseline payload builder
             $importBody = ConvertTo-HydrationBaselinePayload `
                 -PolicyContent $policyContent `
@@ -409,6 +420,7 @@ function Import-CISBaseline {
                 }
             }
 
+            $queuedPoliciesByEndpoint[$typeEndpoint][$queuedNameKey] = $true
             $policiesToCreate += @{
                 Name     = $displayName
                 Path     = $jsonFile.FullName
