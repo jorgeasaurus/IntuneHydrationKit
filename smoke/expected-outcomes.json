@@ -168,6 +168,448 @@
       },
       "reason": "No macOS enrollment template ships, so the module skips the DEP profile delete instead of an unscoped delete.",
       "added": "2026-12-07"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - iOS -  Default Applications - Calling",
+      "templatePath": "CISBaselines/2.0 - Apple Benchmarks/Apple iOS Benchmarks/Baseline - iOS -  Default Applications - Calling.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURID>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - iOS -  Default Applications - Messaging",
+      "templatePath": "CISBaselines/2.0 - Apple Benchmarks/Apple iOS Benchmarks/Baseline - iOS -  Default Applications - Messaging.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURID>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - iOS - Allowed Camera Restriction Bundle IDs",
+      "templatePath": "CISBaselines/2.0 - Apple Benchmarks/Apple iOS Benchmarks/Baseline - iOS - Allowed Camera Restriction Bundle IDs.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURID>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - iOS - Denied ICCIDs For iMessage And FaceTime",
+      "templatePath": "CISBaselines/2.0 - Apple Benchmarks/Apple iOS Benchmarks/Baseline - iOS - Denied ICCIDs For iMessage And FaceTime.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (YOUR ICCID); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - iOS - Denied ICCIDs For RCS",
+      "templatePath": "CISBaselines/2.0 - Apple Benchmarks/Apple iOS Benchmarks/Baseline - iOS - Denied ICCIDs For RCS.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (YOUR ICCID); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - iOS - Safari Extension Identifier",
+      "templatePath": "CISBaselines/2.0 - Apple Benchmarks/Apple iOS Benchmarks/Baseline - iOS - Safari Extension Identifier.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURIDENTIFIER>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - iOS - Safari Homepage URL",
+      "templatePath": "CISBaselines/2.0 - Apple Benchmarks/Apple iOS Benchmarks/Baseline - iOS - Safari Homepage URL.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURHOMEPAGE>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - macOS - Allow Platform SSO Auth Fallback",
+      "templatePath": "CISBaselines/2.0 - Apple Benchmarks/Apple MacOS for Intune/Baseline - macOS - Allow Platform SSO Auth Fallback.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (YOURKERBEROSREALM); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - macOS - Safari Extension Identifier",
+      "templatePath": "CISBaselines/2.0 - Apple Benchmarks/Apple MacOS for Intune/Baseline - macOS - Safari Extension Identifier.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (YOURREALM); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - macOS - Safari Homepage URL",
+      "templatePath": "CISBaselines/2.0 - Apple Benchmarks/Apple MacOS for Intune/Baseline - macOS - Safari Homepage URL.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (YOURHOMEPAGEURL); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - Chrome - Configure extension installation allow list",
+      "templatePath": "CISBaselines/3.0 - Browser Benchmarks/Google Chrome/Baseline - Chrome - Configure extension installation allow list.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUREXTENTIONID>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - Chrome - Enable Site Isolation for specified origins",
+      "templatePath": "CISBaselines/3.0 - Browser Benchmarks/Google Chrome/Baseline - Chrome - Enable Site Isolation for specified origins.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURSITE>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - Edge - Specify extensions users must allow in order to navigate using InPrivate mode",
+      "templatePath": "CISBaselines/3.0 - Browser Benchmarks/Microsoft Edge/Baseline - Edge - Extensions required for InPrivate mode navigation_2025-09-01T08_16_28.644Z.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUR EXTENSION>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "CISv1 - VS Code - L2 -  Ensure AllowedExtensions is configured",
+      "templatePath": "CISBaselines/4.0 - CIS Benchmarks/CIS - Visual Studio Code/CISv1 - VS Code - L2 -  Ensure AllowedExtensions is configured.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURALLOWEDEXTENTIONS>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "CISv4 - WIN - L1 - Access Credential Manager As Trusted Caller",
+      "templatePath": "CISBaselines/4.0 - CIS Benchmarks/Intune Win11/CISv4 - WIN - L1 - Access Credential Manager As Trusted Caller.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURTRUSTEDCALLER>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "CISv4 - WIN - L1 - Act As Part Of The Operating System",
+      "templatePath": "CISBaselines/4.0 - CIS Benchmarks/Intune Win11/CISv4 - WIN - L1 - Act As Part Of The Operating System.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURACT>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "CISv4 - WIN - L1 - Create Permanent Shared Objects",
+      "templatePath": "CISBaselines/4.0 - CIS Benchmarks/Intune Win11/CISv4 - WIN - L1 - Create Permanent Shared Objects.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUROBJECT>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "CISv4 - WIN - L1 - Create Token",
+      "templatePath": "CISBaselines/4.0 - CIS Benchmarks/Intune Win11/CISv4 - WIN - L1 - Create Token.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUROWNTOKEN>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "CISv4 - WIN - L1 - Enable Delegation",
+      "templatePath": "CISBaselines/4.0 - CIS Benchmarks/Intune Win11/CISv4 - WIN - L1 - Enable Delegation.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURDELEGATION>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "CISv4 - WIN - L1 - Interactive logon: Message text for users  attempting to log on",
+      "templatePath": "CISBaselines/4.0 - CIS Benchmarks/Intune Win11/CISv4 - WIN - L1 - Interactive logon Message text for users  attempting to log on.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUROWENTEXT>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "CISv4 - WIN - L1 - Interactive logon: Message title for users  attempting to log on",
+      "templatePath": "CISBaselines/4.0 - CIS Benchmarks/Intune Win11/CISv4 - WIN - L1 - Interactive logon Message title for users  attempting to log on.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURTITLE>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "CISv4 - WIN - L1 - Lock Memory",
+      "templatePath": "CISBaselines/4.0 - CIS Benchmarks/Intune Win11/CISv4 - WIN - L1 - Lock Memory.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURCDATA>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "CISv4 - WIN - L1 - Modify Object Label",
+      "templatePath": "CISBaselines/4.0 - CIS Benchmarks/Intune Win11/CISv4 - WIN - L1 - Modify Object Label.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUROBJECT>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - Visual Studio - Allow only company domain accounts",
+      "templatePath": "CISBaselines/7.0 - Visual Studio Benchmarks/Baseline - Visual Studio - Allow only company domain accounts.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (YOURDOMAIN); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - Cloud Remediation / quick machine recovery",
+      "templatePath": "CISBaselines/8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Cloud Remediation  quick machine recovery.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUR WIFI NETWORK>, <YOUR WIFI PASSWORD>, <YOUR SSID>); the module skips it until customized.",
+      "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - One Drive management settings",
+      "templatePath": "CISBaselines/8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - One Drive management settings.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "created"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (FolderName, FolderID); the module skips it until customized.",
+      "added": "2026-12-23"
     }
   ]
 }
