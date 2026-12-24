@@ -354,7 +354,7 @@ function Invoke-HostileTenantCall {
                 $statuses = @(foreach ($t in @($requestBody['enrollmentTimeDeviceMembershipTargets'])) {
                         @{ targetId = $t['targetId']; validationSucceeded = $true; targetValidationErrorCode = 'none' }
                     })
-                return @{ Status = 200; Body = @{ validationSucceeded = $true; enrollmentTimeDeviceMembershipTargetValidationStatuses = $statuses } }
+                return @{ Status = 200; Body = @{ value = @{ validationSucceeded = $true; enrollmentTimeDeviceMembershipTargetValidationStatuses = $statuses } } }
             }
             if ($target.Action -eq 'retrieveEnrollmentTimeDeviceMembershipTarget') {
                 $policyItem = @($items | Where-Object { $_['id'] -eq $target.Id })[0]
@@ -362,7 +362,7 @@ function Invoke-HostileTenantCall {
                 $statuses = @(foreach ($t in $targets) {
                         @{ targetId = $t['targetId']; validationSucceeded = $true; targetValidationErrorCode = 'none' }
                     })
-                return @{ Status = 200; Body = @{ validationSucceeded = $true; enrollmentTimeDeviceMembershipTargetValidationStatuses = $statuses } }
+                return @{ Status = 200; Body = @{ value = @{ validationSucceeded = $true; enrollmentTimeDeviceMembershipTargetValidationStatuses = $statuses } } }
             }
             return @{ Status = 204; Body = $null }
         }

@@ -48,6 +48,20 @@ function Import-HydrationDevicePreparationPolicy {
         return $null -ne $Target.PSObject.Properties[$PropertyName]
     }
 
+    function Resolve-DevicePreparationTargetPayload {
+        param([object]$Response)
+
+        if ($null -eq $Response) {
+            return $null
+        }
+
+        if ((Test-HasDictionaryOrObjectProperty -Target $Response -PropertyName 'value') -and $null -ne $Response.value) {
+            return $Response.value
+        }
+
+        return $Response
+    }
+
     function Test-HasValidDevicePreparationTarget {
         param(
             [Parameter(Mandatory)]
@@ -55,15 +69,25 @@ function Import-HydrationDevicePreparationPolicy {
         )
 
         $targetResult = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/configurationPolicies('$PolicyId')/retrieveEnrollmentTimeDeviceMembershipTarget" -Body @{} -ErrorAction Stop
-        if ($null -eq $targetResult) {
+        $payload = Resolve-DevicePreparationTargetPayload -Response $targetResult
+        if ($null -eq $payload) {
             return $false
         }
 
-        if ((Test-HasDictionaryOrObjectProperty -Target $targetResult -PropertyName 'validationSucceeded') -and $targetResult.validationSucceeded -eq $false) {
+        if ($payload -is [System.Collections.IEnumerable] -and $payload -isnot [string] -and $payload -isnot [System.Collections.IDictionary]) {
+            $items = @($payload)
+            if (@($items | Where-Object { $_.validationSucceeded -eq $false }).Count -gt 0) {
+                return $false
+            }
+            $validItems = @($items | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_.targetId) -and $_.validationSucceeded -ne $false })
+            return $validItems.Count -gt 0
+        }
+
+        if ((Test-HasDictionaryOrObjectProperty -Target $payload -PropertyName 'validationSucceeded') -and $payload.validationSucceeded -eq $false) {
             return $false
         }
 
-        $statuses = @($targetResult.enrollmentTimeDeviceMembershipTargetValidationStatuses)
+        $statuses = @($payload.enrollmentTimeDeviceMembershipTargetValidationStatuses)
         if ($statuses.Count -gt 0) {
             $validStatuses = @($statuses | Where-Object {
                     -not [string]::IsNullOrWhiteSpace([string]$_.targetId) -and $_.validationSucceeded -ne $false
@@ -71,7 +95,7 @@ function Import-HydrationDevicePreparationPolicy {
             return $validStatuses.Count -gt 0
         }
 
-        $targets = @($targetResult.enrollmentTimeDeviceMembershipTargets)
+        $targets = @($payload.enrollmentTimeDeviceMembershipTargets)
         if ($targets.Count -gt 0) {
             $validTargets = @($targets | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_.targetId) })
             return $validTargets.Count -gt 0
@@ -118,11 +142,12 @@ function Import-HydrationDevicePreparationPolicy {
         }
 
         $setResponse = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/configurationPolicies('$PolicyId')/setEnrollmentTimeDeviceMembershipTarget" -Body $targetBody -ErrorAction Stop
-        if ($null -ne $setResponse) {
-            $hasValidationProp = Test-HasDictionaryOrObjectProperty -Target $setResponse -PropertyName 'validationSucceeded'
-            $statuses = @($setResponse.enrollmentTimeDeviceMembershipTargetValidationStatuses)
+        $payload = Resolve-DevicePreparationTargetPayload -Response $setResponse
+        if ($null -ne $payload) {
+            $hasValidationProp = Test-HasDictionaryOrObjectProperty -Target $payload -PropertyName 'validationSucceeded'
+            $statuses = @($payload.enrollmentTimeDeviceMembershipTargetValidationStatuses)
             $failedStatuses = @($statuses | Where-Object { $_.validationSucceeded -eq $false })
-            if (($hasValidationProp -and $setResponse.validationSucceeded -eq $false) -or $failedStatuses.Count -gt 0) {
+            if (($hasValidationProp -and $payload.validationSucceeded -eq $false) -or $failedStatuses.Count -gt 0) {
                 $errorCodes = @($failedStatuses | ForEach-Object { [string]$_.targetValidationErrorCode } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
                 $detail = if ($errorCodes.Count -gt 0) { $errorCodes -join ', ' } else { 'target validation failed' }
                 return @{

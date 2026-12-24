@@ -662,14 +662,16 @@ Describe 'Import-IntuneEnrollmentProfile' {
                 }
                 if ($Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*') {
                     return @{
-                        validationSucceeded                                  = $false
-                        enrollmentTimeDeviceMembershipTargetValidationStatuses = @(
-                            @{
-                                targetId                  = 'group-id'
-                                validationSucceeded       = $false
-                                targetValidationErrorCode = 'missingIntuneProvisioningClientOwner'
-                            }
-                        )
+                        value = @{
+                            validationSucceeded                                  = $false
+                            enrollmentTimeDeviceMembershipTargetValidationStatuses = @(
+                                @{
+                                    targetId                  = 'group-id'
+                                    validationSucceeded       = $false
+                                    targetValidationErrorCode = 'missingIntuneProvisioningClientOwner'
+                                }
+                            )
+                        }
                     }
                 }
                 if ($Method -eq 'POST' -and $Uri -like '*configurationPolicies*') {
@@ -768,10 +770,12 @@ Describe 'Import-IntuneEnrollmentProfile' {
                 }
                 if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
                     return @{
-                        validationSucceeded                                  = $false
-                        enrollmentTimeDeviceMembershipTargetValidationStatuses = @(
-                            @{ targetId = 'deleted-group-id'; validationSucceeded = $false; targetValidationErrorCode = 'securityGroupNotFound' }
-                        )
+                        value = @{
+                            validationSucceeded                                  = $false
+                            enrollmentTimeDeviceMembershipTargetValidationStatuses = @(
+                                @{ targetId = 'deleted-group-id'; validationSucceeded = $false; targetValidationErrorCode = 'securityGroupNotFound' }
+                            )
+                        }
                     }
                 }
                 if ($Method -eq 'GET' -and $Uri -like '*groups*') {
@@ -808,10 +812,12 @@ Describe 'Import-IntuneEnrollmentProfile' {
                 }
                 if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
                     return @{
-                        validationSucceeded                                  = $true
-                        enrollmentTimeDeviceMembershipTargetValidationStatuses = @(
-                            @{ targetId = 'custom-admin-group-id'; validationSucceeded = $true; targetValidationErrorCode = 'none' }
-                        )
+                        value = @{
+                            validationSucceeded                                  = $true
+                            enrollmentTimeDeviceMembershipTargetValidationStatuses = @(
+                                @{ targetId = 'custom-admin-group-id'; validationSucceeded = $true; targetValidationErrorCode = 'none' }
+                            )
+                        }
                     }
                 }
             } -ModuleName IntuneHydrationKit
