@@ -333,15 +333,8 @@ function Import-CISBaseline {
                 "$($script:ImportPrefix)$policyName"
             }
 
-            $unfilledPlaceholders = @(Get-HydrationTemplatePlaceholder -PolicyContent $policyContent)
-            if ($unfilledPlaceholders.Count -gt 0) {
-                $placeholderList = $unfilledPlaceholders -join ', '
-                Write-HydrationLog -Message "  Skipped: $displayName - requires customization (unfilled placeholder: $placeholderList)" -Level Warning
-                $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "CISBaseline/$category" -Action 'Skipped' -Status "Requires customization: unfilled placeholder(s): $placeholderList"
-                continue
-            }
-
             # Check if policy exists using pre-fetched cache (prefixed name only in strict prefix mode)
+            # Runs before placeholder gating so reruns report already-customized tenant policies as 'Already exists'.
             $unprefixedName = if ($policyContent.displayName) { $policyContent.displayName } elseif ($policyContent.name) { $policyContent.name } else { $policyName }
             $lookupNames = @($displayName)
             if ($script:StrictImportPrefix -ne $true -and $unprefixedName -ne $displayName) {
@@ -393,6 +386,14 @@ function Import-CISBaseline {
 
             if ($lookupFailed -and -not $existingPolicy) {
                 $results += New-HydrationLookupFailedResult -Name $displayName -Path $jsonFile.FullName -Type "CISBaseline/$category"
+                continue
+            }
+
+            $unfilledPlaceholders = @(Get-HydrationTemplatePlaceholder -PolicyContent $policyContent)
+            if ($unfilledPlaceholders.Count -gt 0) {
+                $placeholderList = $unfilledPlaceholders -join ', '
+                Write-HydrationLog -Message "  Skipped: $displayName - requires customization (unfilled placeholder: $placeholderList)" -Level Warning
+                $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "CISBaseline/$category" -Action 'Skipped' -Status "Requires customization: unfilled placeholder(s): $placeholderList"
                 continue
             }
 
