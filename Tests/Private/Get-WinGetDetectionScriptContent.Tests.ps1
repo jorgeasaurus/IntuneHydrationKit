@@ -95,6 +95,7 @@ Describe 'Get-WinGetDetectionScriptContent' {
         @{ DisplayName = 'WinSCP'; Publisher = 'Martin Prikryl'; Installed = 'WinSCP 6.3.6'; Expected = $true }
         @{ DisplayName = 'Contoso App'; Publisher = 'Contoso'; Installed = 'Contoso App - x64'; Expected = $true }
         @{ DisplayName = 'Contoso App'; Publisher = 'Contoso'; Installed = 'Contoso App ARM64'; Expected = $true }
+        @{ DisplayName = 'Microsoft Edge'; Publisher = 'Microsoft Corporation'; Installed = 'Microsoft Edge   '; Expected = $true }
     ) {
         $scriptContent = Get-WinGetDetectionScriptContent -PackageIdentifier 'Test.Package' -DisplayName $DisplayName -Publisher $Publisher
         $helperDefinitions = [regex]::Match($scriptContent, '(?ms)^function Test-InstalledApplicationRegistry \{.*?^\}')

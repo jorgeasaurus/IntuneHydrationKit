@@ -74,17 +74,21 @@ function Test-InstalledApplicationRegistry {
             `$namePatterns += `$DisplayName
         }
 
+        `$normalizedInstalledName = `$InstalledDisplayName.Trim()
+
         foreach (`$namePattern in `$namePatterns) {
             if ([string]::IsNullOrWhiteSpace(`$namePattern)) {
                 continue
             }
 
-            if (`$InstalledDisplayName.Equals(`$namePattern, [System.StringComparison]::OrdinalIgnoreCase)) {
+            `$normalizedPattern = `$namePattern.Trim()
+
+            if (`$normalizedInstalledName.Equals(`$normalizedPattern, [System.StringComparison]::OrdinalIgnoreCase)) {
                 return `$true
             }
 
-            if (`$InstalledDisplayName.StartsWith(`$namePattern, [System.StringComparison]::OrdinalIgnoreCase)) {
-                `$suffix = `$InstalledDisplayName.Substring(`$namePattern.Length)
+            if (`$normalizedInstalledName.StartsWith(`$normalizedPattern, [System.StringComparison]::OrdinalIgnoreCase)) {
+                `$suffix = `$normalizedInstalledName.Substring(`$normalizedPattern.Length)
                 if (`$suffix -match '^(?:\s+\(|\s+(?:v|ver(?:sion)?|release)?\s*\d|\s+-\s+(?:v?\d|x64|x86|arm64|64-bit|32-bit)\b|\s+(?:x64|x86|arm64|64-bit|32-bit)\s*`$)') {
                     return `$true
                 }
