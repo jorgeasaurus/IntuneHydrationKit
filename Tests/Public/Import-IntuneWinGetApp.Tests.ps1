@@ -974,18 +974,20 @@ Describe 'Import-IntuneWinGetApp incomplete app recovery' {
         }
     }
 
-    It 'Should delete and recreate an incomplete owned WinGet app left behind by an interrupted upload' {
+    It 'Should delete and recreate a stale incomplete owned WinGet app left behind by an interrupted upload' {
+        $script:staleTimestamp = [System.DateTimeOffset]::UtcNow.AddMinutes(-30).ToString('o')
         Mock Invoke-HydrationGraphRequest {
             param($Method, $Uri)
             if ($Method -eq 'GET' -and $Uri.StartsWith('beta/deviceAppManagement/mobileApps?')) {
                 return @{
                     value             = @(
                         @{
-                            id              = 'broken-app-1'
-                            displayName     = 'Contoso App - [IHD]'
-                            description     = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
-                            notes           = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
-                            publishingState = 'notPublished'
+                            id                   = 'broken-app-1'
+                            displayName          = 'Contoso App - [IHD]'
+                            description          = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                            notes                = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                            publishingState      = 'notPublished'
+                            lastModifiedDateTime = $script:staleTimestamp
                         }
                     )
                     '@odata.nextLink' = $null
@@ -1000,6 +1002,7 @@ Describe 'Import-IntuneWinGetApp incomplete app recovery' {
                     notes                   = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
                     publishingState         = 'notPublished'
                     committedContentVersion = $null
+                    lastModifiedDateTime    = $script:staleTimestamp
                 }
             }
             if ($Method -eq 'DELETE') {
@@ -1016,6 +1019,53 @@ Describe 'Import-IntuneWinGetApp incomplete app recovery' {
         $script:deletedIncompleteUris | Should -Contain 'beta/deviceAppManagement/mobileApps/broken-app-1'
         Should -Invoke Wait-IntuneWin32AppRemoval -Exactly 1 -ModuleName IntuneHydrationKit -ParameterFilter { $AppId -eq 'broken-app-1' }
         Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 1 -ModuleName IntuneHydrationKit
+    }
+
+    It 'Should not delete a recently modified incomplete owned app that may still be uploading and should report Failed instead of Already exists' {
+        $script:recentTimestamp = [System.DateTimeOffset]::UtcNow.AddMinutes(-2).ToString('o')
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri)
+            if ($Method -eq 'GET' -and $Uri.StartsWith('beta/deviceAppManagement/mobileApps?')) {
+                return @{
+                    value             = @(
+                        @{
+                            id                   = 'uploading-app-1'
+                            displayName          = 'Contoso App - [IHD]'
+                            description          = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                            notes                = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                            publishingState      = 'notPublished'
+                            lastModifiedDateTime = $script:recentTimestamp
+                        }
+                    )
+                    '@odata.nextLink' = $null
+                }
+            }
+            if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceAppManagement/mobileApps/uploading-app-1') {
+                return @{
+                    '@odata.type'           = '#microsoft.graph.win32LobApp'
+                    id                      = 'uploading-app-1'
+                    displayName             = 'Contoso App - [IHD]'
+                    description             = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                    notes                   = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                    publishingState         = 'notPublished'
+                    committedContentVersion = $null
+                    lastModifiedDateTime    = $script:recentTimestamp
+                }
+            }
+            if ($Method -eq 'DELETE') {
+                $script:deletedIncompleteUris.Add($Uri)
+                return @{}
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot)
+
+        $result | Should -HaveCount 1
+        $result[0].Action | Should -Be 'Failed'
+        $result[0].Id | Should -Be 'uploading-app-1'
+        $result[0].Status | Should -BeLike '*may still be uploading*'
+        $script:deletedIncompleteUris | Should -BeNullOrEmpty
+        Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 0 -ModuleName IntuneHydrationKit
     }
 
     It 'Should report WouldCreate without deleting an incomplete owned app in WhatIf mode' {

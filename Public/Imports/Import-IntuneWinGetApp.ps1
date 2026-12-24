@@ -123,6 +123,18 @@ function Import-IntuneWinGetApp {
         }
 
         $incompleteOwnedApps = @($matchingOwnedApps | Where-Object { $_.IsIncomplete })
+        $incompleteAppStaleThreshold = [TimeSpan]::FromMinutes(15)
+        $recentIncompleteApp = $incompleteOwnedApps | Where-Object {
+            $null -ne $_.LastModifiedDateTime -and ([System.DateTimeOffset]::UtcNow - $_.LastModifiedDateTime) -lt $incompleteAppStaleThreshold
+        } | Select-Object -First 1
+
+        if ($recentIncompleteApp) {
+            $message = "Incomplete WinGet app '$($recentIncompleteApp.Id)' has no committed content and was recently modified ($($recentIncompleteApp.LastModifiedDateTime.ToString('o'))); it may still be uploading. Wait and rerun, or delete it with -RemoveExisting."
+            Write-HydrationLog -Message "  Failed: $displayName - $message" -Level Warning
+            $results += New-HydrationResult -Name $displayName -Id $recentIncompleteApp.Id -Path $template.TemplatePath -Type 'WinGetWin32App' -Action 'Failed' -Status $message
+            continue
+        }
+
         $shouldProcessAction = if ($incompleteOwnedApps.Count -gt 0) {
             'Replace incomplete WinGet Win32 app'
         } else {

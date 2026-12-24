@@ -26,7 +26,7 @@ function Get-ExistingWinGetApps {
 
     $apps = [System.Collections.Generic.List[object]]::new()
     $appLookup = New-HydrationNameTable
-    $listUri = "beta/deviceAppManagement/mobileApps?`$select=id,displayName,description,notes,publishingState"
+    $listUri = "beta/deviceAppManagement/mobileApps?`$select=id,displayName,description,notes,publishingState,createdDateTime,lastModifiedDateTime"
     $visitedUris = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $pageCount = 0
     $maxPages = 1000
@@ -104,13 +104,44 @@ function Get-ExistingWinGetApps {
                 }
             }
 
+            $lastModifiedUtc = $null
+            foreach ($timestampCandidate in @($appToEvaluate.lastModifiedDateTime, $appToEvaluate.createdDateTime, $existingApp.lastModifiedDateTime, $existingApp.createdDateTime)) {
+                if ($null -eq $timestampCandidate) {
+                    continue
+                }
+                if ($timestampCandidate -is [System.DateTimeOffset]) {
+                    $lastModifiedUtc = $timestampCandidate.ToUniversalTime()
+                    break
+                }
+                if ($timestampCandidate -is [System.DateTime]) {
+                    $utcDateTime = if ($timestampCandidate.Kind -eq [System.DateTimeKind]::Unspecified) {
+                        [System.DateTime]::SpecifyKind($timestampCandidate, [System.DateTimeKind]::Utc)
+                    } else {
+                        $timestampCandidate.ToUniversalTime()
+                    }
+                    $lastModifiedUtc = [System.DateTimeOffset]::new($utcDateTime)
+                    break
+                }
+                $parsedTimestamp = [System.DateTimeOffset]::MinValue
+                if ([System.DateTimeOffset]::TryParse(
+                        [string]$timestampCandidate,
+                        [System.Globalization.CultureInfo]::InvariantCulture,
+                        ([System.Globalization.DateTimeStyles]::AssumeUniversal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal),
+                        [ref]$parsedTimestamp
+                    )) {
+                    $lastModifiedUtc = $parsedTimestamp
+                    break
+                }
+            }
+
             $appRecord = [PSCustomObject]@{
-                Id           = $appToEvaluate.id
-                DisplayName  = $appName
-                Description  = [string]$appToEvaluate.description
-                Notes        = [string]$appToEvaluate.notes
-                IsOwned      = $isOwned
-                IsIncomplete = $isIncomplete
+                Id                   = $appToEvaluate.id
+                DisplayName          = $appName
+                Description          = [string]$appToEvaluate.description
+                Notes                = [string]$appToEvaluate.notes
+                IsOwned              = $isOwned
+                IsIncomplete         = $isIncomplete
+                LastModifiedDateTime = $lastModifiedUtc
             }
 
             $apps.Add($appRecord)
