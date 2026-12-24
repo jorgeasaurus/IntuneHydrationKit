@@ -274,6 +274,10 @@ function Import-CISBaseline {
         try {
             $jsonContent = Get-Content -LiteralPath $jsonFile.FullName -Raw -Encoding utf8
             $jsonContent = $jsonContent.TrimStart([char]0xFEFF)
+            if (-not [string]::IsNullOrWhiteSpace($TenantId) -and $jsonContent.IndexOf('%OrganizationId%', [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                Write-Verbose "Replacing %OrganizationId% with tenant ID in $policyName"
+                $jsonContent = $jsonContent.Replace('%OrganizationId%', $TenantId, [System.StringComparison]::OrdinalIgnoreCase)
+            }
             $policyContent = $jsonContent | ConvertFrom-Json
             $odataType = $policyContent.'@odata.type'
             $odataContext = $policyContent.'@odata.context'
@@ -321,6 +325,14 @@ function Import-CISBaseline {
                 "$($script:ImportPrefix)$($policyContent.name)"
             } else {
                 "$($script:ImportPrefix)$policyName"
+            }
+
+            $unfilledPlaceholders = @(Get-HydrationTemplatePlaceholder -PolicyContent $policyContent)
+            if ($unfilledPlaceholders.Count -gt 0) {
+                $placeholderList = $unfilledPlaceholders -join ', '
+                Write-HydrationLog -Message "  Skipped: $displayName - requires customization (unfilled placeholder: $placeholderList)" -Level Warning
+                $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "CISBaseline/$category" -Action 'Skipped' -Status "Requires customization: unfilled placeholder(s): $placeholderList"
+                continue
             }
 
             # Check if policy exists using pre-fetched cache (prefixed name only in strict prefix mode)

@@ -576,12 +576,40 @@ Describe 'Bundled template @odata.bind contract' {
             }
         } -ModuleName IntuneHydrationKit
 
-        $null = Import-CISBaseline -BaselinePath $sweepRoot -TenantId '00000000-0000-0000-0000-000000000001'
+        $sweepResults = @(Import-CISBaseline -BaselinePath $sweepRoot -TenantId '00000000-0000-0000-0000-000000000001')
+        $skippedPlaceholderTemplates = @($sweepResults | Where-Object { $_.Action -eq 'Skipped' -and $_.Status -like 'Requires customization:*' })
 
-        $script:PostedItems.Count | Should -Be $cisBindTemplates.Count
+        ($script:PostedItems.Count + $skippedPlaceholderTemplates.Count) | Should -Be $cisBindTemplates.Count
+        $script:PostedItems.Count | Should -BeGreaterThan 0
         $sentBinds = @($script:PostedItems | ForEach-Object { Get-TestODataBindValue -Node ($_.BodyJson | ConvertFrom-Json -Depth 100 -AsHashtable) })
         @($sentBinds | Where-Object { $_ -match 'graph\.microsoft\.com' }) | Should -BeNullOrEmpty
-        $sentBinds.Count | Should -Be $scannedBinds.Count
-        @($sentBinds | Where-Object { $_ -like 'https://graph.microsoft.us/*' }).Count | Should -Be $commercialBindCount
+        $sentBinds.Count | Should -BeGreaterThan 0
+        @($sentBinds | Where-Object { $_ -like 'https://graph.microsoft.us/*' }).Count | Should -Be $sentBinds.Count
+    }
+
+    It 'Should use %OrganizationId% (not raw YOURTENANTID tokens) for CIS tenant-ID placeholders and guard remaining placeholders' {
+        $rawTenantTokenOffenders = foreach ($templateFile in $script:CisTemplates) {
+            $raw = (Get-Content -LiteralPath $templateFile.FullName -Raw).TrimStart([char]0xFEFF)
+            if ($raw -match '(?i)(YOURTENANTID|YourOwnTenantID)') {
+                $templateFile.FullName
+            }
+        }
+        @($rawTenantTokenOffenders) | Should -BeNullOrEmpty
+
+        $remainingPlaceholderTemplates = & $script:HydrationModule {
+            param($TemplateFiles)
+            foreach ($templateFile in $TemplateFiles) {
+                $raw = (Get-Content -LiteralPath $templateFile.FullName -Raw).TrimStart([char]0xFEFF)
+                $substituted = $raw.Replace('%OrganizationId%', '00000000-0000-0000-0000-000000000001', [System.StringComparison]::OrdinalIgnoreCase)
+                $parsed = $substituted | ConvertFrom-Json -Depth 100
+                $placeholders = @(Get-HydrationTemplatePlaceholder -PolicyContent $parsed)
+                if ($placeholders.Count -gt 0) {
+                    $templateFile.Name
+                }
+            }
+        } $script:CisTemplates
+
+        # Known CIS templates requiring org-specific customization (logon banner, Wi-Fi recovery, domains, extension IDs, etc.)
+        @($remainingPlaceholderTemplates).Count | Should -Be 26
     }
 }
