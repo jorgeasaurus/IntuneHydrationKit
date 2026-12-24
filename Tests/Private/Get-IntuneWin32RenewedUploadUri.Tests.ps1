@@ -177,4 +177,40 @@ Describe 'Get-IntuneWin32RenewedUploadUri' {
         Invoke-Renewal | Should -BeExactly $script:NewUri
         $script:renewPosts | Should -Be 2
     }
+
+    It 'Should throw IntuneWin32UploadRenewalFailed when 5xx reveals a terminal renewal state' {
+        Mock Invoke-HydrationGraphRequest {
+            if ($Method -eq 'POST' -and $Uri -like '*/renewUpload') {
+                throw (New-GraphError -Status 503 -Message 'Service unavailable')
+            }
+            return [pscustomobject]@{ uploadState = 'azureStorageUriRenewalFailed'; azureStorageUri = $script:RejectedUri }
+        }
+
+        $thrown = Get-RenewalError
+
+        $thrown.FullyQualifiedErrorId | Should -BeLike 'IntuneWin32UploadRenewalFailed*'
+        $thrown.TargetObject | Should -BeExactly 'azureStorageUriRenewalFailed'
+    }
+
+    It 'Should inspect uploadState after a 5xx on the retry attempt too and wait if renewal started' {
+        $script:renewPosts = 0
+        $script:stateReads = [System.Collections.Generic.Queue[hashtable]]::new()
+        $script:stateReads.Enqueue(@{ uploadState = 'azureStorageUriRequestSuccess'; azureStorageUri = $script:RejectedUri })
+        $script:stateReads.Enqueue(@{ uploadState = 'azureStorageUriRenewalPending'; azureStorageUri = $script:RejectedUri })
+        $script:stateReads.Enqueue(@{ uploadState = 'azureStorageUriRenewalSuccess'; azureStorageUri = $script:NewUri })
+
+        Mock Invoke-HydrationGraphRequest {
+            if ($Method -eq 'POST' -and $Uri -like '*/renewUpload') {
+                $script:renewPosts++
+                throw (New-GraphError -Status 503 -Message 'Service unavailable')
+            }
+            if ($script:stateReads.Count -gt 0) {
+                $script:lastRead = $script:stateReads.Dequeue()
+            }
+            return [pscustomobject]$script:lastRead
+        }
+
+        Invoke-Renewal | Should -BeExactly $script:NewUri
+        $script:renewPosts | Should -Be 2
+    }
 }

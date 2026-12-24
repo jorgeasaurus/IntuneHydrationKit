@@ -222,6 +222,33 @@ Describe 'Publish-IntuneWin32AppContent' {
         $result.ContentFileId | Should -Be 'file-1'
         $script:commitPosts | Should -Be 2
     }
+
+    It 'Should inspect uploadState after a 5xx on the retry commit attempt and succeed when server entered commitFilePending' {
+        $script:commitPosts = 0
+        $script:commitReads = [System.Collections.Generic.Queue[string]]::new()
+        $script:commitReads.Enqueue('azureStorageUriRequestSuccess')
+        $script:commitReads.Enqueue('commitFilePending')
+
+        Mock Invoke-HydrationGraphRequest {
+            if ($Method -eq 'POST' -and $Uri -like '*/contentVersions') { return @{ id = 'content-version-1' } }
+            if ($Method -eq 'POST' -and $Uri -like '*/files') { return @{ id = 'file-1' } }
+            if ($Method -eq 'POST' -and $Uri -like '*/commit') {
+                $script:commitPosts++
+                $ex = [System.Exception]::new('Service unavailable')
+                $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 503 -Force
+                throw [System.Management.Automation.ErrorRecord]::new($ex, 'ServerError', 'InvalidOperation', $null)
+            }
+            if ($Method -eq 'GET' -and $Uri -like '*/files/file-1') {
+                return [pscustomobject]@{ uploadState = $script:commitReads.Dequeue() }
+            }
+            return @{}
+        }
+
+        $result = Publish-IntuneWin32AppContent -AppId 'app-123' -IntuneWinPath './fake.intunewin' -WorkingDirectory $script:artifactRoot
+
+        $result.ContentFileId | Should -Be 'file-1'
+        $script:commitPosts | Should -Be 2
+    }
 }
 
 Describe 'Publish-IntuneWin32AppContent single content version' {

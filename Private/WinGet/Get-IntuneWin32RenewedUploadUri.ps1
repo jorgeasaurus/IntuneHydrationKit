@@ -69,35 +69,48 @@ function Get-IntuneWin32RenewedUploadUri {
         }
     }
 
-    try {
-        & $invokeRenewPost
-    } catch {
-        $originalError = $_
-        $detail = Get-GraphErrorDetail -ErrorRecord $originalError
-        if ($null -eq $detail.HttpStatus -or $detail.HttpStatus -lt 500 -or $detail.HttpStatus -ge 600) {
-            throw
-        }
-
-        # Check server-side uploadState after an indeterminate 5xx: if the first renewal already
-        # started or finished, wait for it instead of posting again and triggering renewalRefused.
-        $currentFile = $null
+    for ($postAttempt = 0; $postAttempt -lt 2; $postAttempt++) {
         try {
-            $currentFile = Invoke-HydrationGraphRequest -Method GET -Uri $fileUri
-        } catch {
-            Write-Debug "Could not inspect content file '$ContentFileId' after renewUpload HTTP $($detail.HttpStatus): $($_.Exception.Message)"
-        }
-
-        $currentState = if ($currentFile) { [string]$currentFile.uploadState } else { '' }
-        $currentUri = if ($currentFile) { [string]$currentFile.azureStorageUri } else { '' }
-
-        if ($currentState -eq 'azureStorageUriRenewalPending' -or
-            ($currentState -eq 'azureStorageUriRenewalSuccess' -and -not [string]::IsNullOrWhiteSpace($currentUri) -and $currentUri -cne $RejectedUploadUri)) {
-            Write-Verbose "renewUpload returned HTTP $($detail.HttpStatus) for '$ContentFileId', but uploadState is already '$currentState'; waiting for completion."
-        } elseif ($currentState -eq 'azureStorageUriRequestSuccess' -or
-            ($currentState -eq 'azureStorageUriRenewalSuccess' -and $currentUri -ceq $RejectedUploadUri)) {
-            Write-Verbose "renewUpload returned HTTP $($detail.HttpStatus) for '$ContentFileId' and uploadState is still '$currentState'; retrying renewUpload once."
             & $invokeRenewPost
-        } else {
+            break
+        } catch {
+            $originalError = $_
+            $detail = Get-GraphErrorDetail -ErrorRecord $originalError
+            if ($null -eq $detail.HttpStatus -or $detail.HttpStatus -lt 500 -or $detail.HttpStatus -ge 600) {
+                throw
+            }
+
+            # Check server-side uploadState after an indeterminate 5xx: if the renewal already
+            # started or finished, wait for it instead of posting again and triggering renewalRefused.
+            $currentFile = $null
+            try {
+                $currentFile = Invoke-HydrationGraphRequest -Method GET -Uri $fileUri
+            } catch {
+                Write-Debug "Could not inspect content file '$ContentFileId' after renewUpload HTTP $($detail.HttpStatus): $($_.Exception.Message)"
+            }
+
+            $currentState = if ($currentFile) { [string]$currentFile.uploadState } else { '' }
+            $currentUri = if ($currentFile) { [string]$currentFile.azureStorageUri } else { '' }
+
+            if ($currentState -eq 'azureStorageUriRenewalPending' -or
+                ($currentState -eq 'azureStorageUriRenewalSuccess' -and -not [string]::IsNullOrWhiteSpace($currentUri) -and $currentUri -cne $RejectedUploadUri)) {
+                Write-Verbose "renewUpload returned HTTP $($detail.HttpStatus) for '$ContentFileId', but uploadState is already '$currentState'; waiting for completion."
+                break
+            }
+
+            if (@($policy.terminalStateSuffixes | Where-Object { $currentState -like "*$_" }).Count -gt 0) {
+                $PSCmdlet.ThrowTerminatingError((& $newRenewalFailed $currentState "Intune content file '$ContentFileId' entered terminal state '$currentState' after renewUpload HTTP $($detail.HttpStatus)."))
+            }
+
+            $canRetry = $postAttempt -eq 0 -and (
+                $currentState -eq 'azureStorageUriRequestSuccess' -or
+                ($currentState -eq 'azureStorageUriRenewalSuccess' -and $currentUri -ceq $RejectedUploadUri)
+            )
+            if ($canRetry) {
+                Write-Verbose "renewUpload returned HTTP $($detail.HttpStatus) for '$ContentFileId' and uploadState is still '$currentState'; retrying renewUpload once."
+                continue
+            }
+
             throw $originalError
         }
     }

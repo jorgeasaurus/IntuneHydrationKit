@@ -89,29 +89,35 @@ function Publish-IntuneWin32AppContent {
                 fileDigestAlgorithm  = $Metadata.FileDigestAlgorithm
             }
         }
-        try {
-            Invoke-HydrationGraphRequest -Method POST -Uri "$contentFileUri/$contentFileId/commit" -Body $commitBody | Out-Null
-        } catch {
-            $originalCommitError = $_
-            $commitDetail = Get-GraphErrorDetail -ErrorRecord $originalCommitError
-            if ($null -eq $commitDetail.HttpStatus -or $commitDetail.HttpStatus -lt 500 -or $commitDetail.HttpStatus -ge 600) {
-                throw
-            }
-
-            $currentFile = $null
+        for ($commitAttempt = 0; $commitAttempt -lt 2; $commitAttempt++) {
             try {
-                $currentFile = Invoke-HydrationGraphRequest -Method GET -Uri "$contentFileUri/$contentFileId"
-            } catch {
-                Write-Debug "Could not inspect content file '$contentFileId' after commit HTTP $($commitDetail.HttpStatus): $($_.Exception.Message)"
-            }
-
-            $currentState = if ($currentFile) { [string]$currentFile.uploadState } else { '' }
-            if ($currentState -in @('commitFilePending', 'commitFileSuccess')) {
-                Write-Verbose "commit returned HTTP $($commitDetail.HttpStatus) for '$contentFileId', but uploadState is already '$currentState'; waiting for commit completion."
-            } elseif ($currentState -in @('azureStorageUriRequestSuccess', 'azureStorageUriRenewalSuccess')) {
-                Write-Verbose "commit returned HTTP $($commitDetail.HttpStatus) for '$contentFileId' and uploadState is still '$currentState'; retrying commit once."
                 Invoke-HydrationGraphRequest -Method POST -Uri "$contentFileUri/$contentFileId/commit" -Body $commitBody | Out-Null
-            } else {
+                break
+            } catch {
+                $originalCommitError = $_
+                $commitDetail = Get-GraphErrorDetail -ErrorRecord $originalCommitError
+                if ($null -eq $commitDetail.HttpStatus -or $commitDetail.HttpStatus -lt 500 -or $commitDetail.HttpStatus -ge 600) {
+                    throw
+                }
+
+                $currentFile = $null
+                try {
+                    $currentFile = Invoke-HydrationGraphRequest -Method GET -Uri "$contentFileUri/$contentFileId"
+                } catch {
+                    Write-Debug "Could not inspect content file '$contentFileId' after commit HTTP $($commitDetail.HttpStatus): $($_.Exception.Message)"
+                }
+
+                $currentState = if ($currentFile) { [string]$currentFile.uploadState } else { '' }
+                if ($currentState -in @('commitFilePending', 'commitFileSuccess')) {
+                    Write-Verbose "commit returned HTTP $($commitDetail.HttpStatus) for '$contentFileId', but uploadState is already '$currentState'; waiting for commit completion."
+                    break
+                }
+
+                if ($commitAttempt -eq 0 -and $currentState -in @('azureStorageUriRequestSuccess', 'azureStorageUriRenewalSuccess')) {
+                    Write-Verbose "commit returned HTTP $($commitDetail.HttpStatus) for '$contentFileId' and uploadState is still '$currentState'; retrying commit once."
+                    continue
+                }
+
                 throw $originalCommitError
             }
         }
