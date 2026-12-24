@@ -499,4 +499,135 @@ Describe 'Sync-IntuneWinGetProactiveRemediation' {
         @($script:postedRemediationBodies).Count | Should -Be 0
         $script:patchedRemediationUri | Should -BeNullOrEmpty
     }
+
+    It 'Should return a failed result instead of throwing when the availability probe throws an unexpected error' {
+        Mock Get-IntuneProactiveRemediationAvailability {
+            $ex = [System.Exception]::new('HTTP 503 Service Unavailable')
+            $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 503 -Force
+            throw $ex
+        } -ModuleName IntuneHydrationKit
+
+        $result = & $script:TestModule {
+            param([object[]]$Templates)
+            Sync-IntuneWinGetProactiveRemediation -Templates $Templates
+        } $script:testTemplates
+
+        $result | Should -HaveCount 1
+        $result[0].Name | Should -Be 'WinGet proactive remediations'
+        $result[0].Type | Should -Be 'WinGetRemediation'
+        $result[0].Action | Should -Be 'Failed'
+        $result[0].HttpStatus | Should -Be 503
+    }
+
+    It 'Should record a failed result and continue syncing the remaining scope when POST fails' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri, $Body)
+
+            switch ($Method) {
+                'GET' { return @{ value = @() } }
+                'POST' {
+                    if ($Body.displayName -like '*System*') {
+                        $ex = [System.Exception]::new('Internal server error creating system remediation')
+                        $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 500 -Force
+                        throw $ex
+                    }
+                    $script:postedRemediationBodies += $Body
+                    return @{ id = 'user-remediation-id' }
+                }
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = & $script:TestModule {
+            param([object[]]$Templates)
+            Sync-IntuneWinGetProactiveRemediation -Templates $Templates
+        } $script:testTemplates
+
+        $result | Should -HaveCount 2
+        $systemResult = $result | Where-Object { $_.Name -eq 'WinGet App Updates (System)' }
+        $userResult = $result | Where-Object { $_.Name -eq 'WinGet App Updates (User)' }
+        $systemResult.Action | Should -Be 'Failed'
+        $systemResult.HttpStatus | Should -Be 500
+        $userResult.Action | Should -Be 'Created'
+        $userResult.Id | Should -Be 'user-remediation-id'
+    }
+
+    It 'Should record a failed result with existing Id and continue syncing when PATCH fails' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri, $Body)
+
+            switch ($Method) {
+                'GET' {
+                    if ($Uri -like '*System*') {
+                        return @{
+                            value = @(
+                                @{
+                                    id          = 'existing-system-id'
+                                    displayName = 'WinGet App Updates (System)'
+                                    description = "Imported by Intune Hydration Kit`nImported from WinGet`nWinGetRemediationScope: system`nWinGetPackageFingerprint: OLDHASH"
+                                }
+                            )
+                        }
+                    }
+                    return @{ value = @() }
+                }
+                'PATCH' {
+                    $ex = [System.Exception]::new('Patch failed with 502')
+                    $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 502 -Force
+                    throw $ex
+                }
+                'POST' {
+                    $script:postedRemediationBodies += $Body
+                    return @{ id = 'user-remediation-id' }
+                }
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = & $script:TestModule {
+            param([object[]]$Templates)
+            Sync-IntuneWinGetProactiveRemediation -Templates $Templates
+        } $script:testTemplates
+
+        $result | Should -HaveCount 2
+        $systemResult = $result | Where-Object { $_.Name -eq 'WinGet App Updates (System)' }
+        $userResult = $result | Where-Object { $_.Name -eq 'WinGet App Updates (User)' }
+        $systemResult.Action | Should -Be 'Failed'
+        $systemResult.Id | Should -Be 'existing-system-id'
+        $systemResult.HttpStatus | Should -Be 502
+        $userResult.Action | Should -Be 'Created'
+        $userResult.Id | Should -Be 'user-remediation-id'
+    }
+
+    It 'Should record a failed result and continue syncing when listing existing remediations fails for one scope' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri, $Body)
+
+            switch ($Method) {
+                'GET' {
+                    if ($Uri -like '*System*') {
+                        $ex = [System.Exception]::new('Lookup failed with 503')
+                        $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 503 -Force
+                        throw $ex
+                    }
+                    return @{ value = @() }
+                }
+                'POST' {
+                    $script:postedRemediationBodies += $Body
+                    return @{ id = 'user-remediation-id' }
+                }
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = & $script:TestModule {
+            param([object[]]$Templates)
+            Sync-IntuneWinGetProactiveRemediation -Templates $Templates
+        } $script:testTemplates
+
+        $result | Should -HaveCount 2
+        $systemResult = $result | Where-Object { $_.Name -eq 'WinGet App Updates (System)' }
+        $userResult = $result | Where-Object { $_.Name -eq 'WinGet App Updates (User)' }
+        $systemResult.Action | Should -Be 'Failed'
+        $systemResult.HttpStatus | Should -Be 503
+        $userResult.Action | Should -Be 'Created'
+        $userResult.Id | Should -Be 'user-remediation-id'
+    }
 }
