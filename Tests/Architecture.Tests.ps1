@@ -422,5 +422,32 @@ Describe 'Architecture Contracts' {
             & pwsh -NoLogo -NoProfile -File $manifestScript -CheckOnly
             $LASTEXITCODE | Should -Be 0
         }
+
+        It 'Should not call .NET 5+ HashData APIs in module source files to preserve PowerShell 7.0 compatibility' {
+            $sourceFiles = @(
+                Get-ChildItem -Path (Join-Path $script:RepoRoot 'Public') -Filter '*.ps1' -File -Recurse
+                Get-ChildItem -Path (Join-Path $script:RepoRoot 'Private') -Filter '*.ps1' -File -Recurse
+                Get-Item -Path (Join-Path $script:RepoRoot 'IntuneHydrationKit.psm1')
+                Get-Item -Path (Join-Path $script:RepoRoot 'Invoke-IntuneHydration.ps1')
+            )
+
+            $violations = [System.Collections.Generic.List[string]]::new()
+            foreach ($file in $sourceFiles) {
+                $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+                $calls = $ast.FindAll({
+                        param($node)
+                        $node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                        $node.Static -and
+                        $node.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                        $node.Member.Value -eq 'HashData'
+                    }, $true)
+                foreach ($call in $calls) {
+                    $relPath = [System.IO.Path]::GetRelativePath($script:RepoRoot, $file.FullName)
+                    $violations.Add("$($relPath):$($call.Extent.StartLineNumber) calls static HashData()")
+                }
+            }
+
+            $violations | Should -BeNullOrEmpty
+        }
     }
 }
