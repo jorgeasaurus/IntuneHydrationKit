@@ -78,7 +78,7 @@ function Publish-IntuneWin32AppContent {
         $uploadResult = Send-IntuneWinAzureStorageChunkedUpload -FilePath $encryptedContentPath -UploadUri $fileInfo.azureStorageUri -RenewUploadUri $renewUploadUri
         Write-Debug "Uploaded encrypted content for app '$AppId' using $($uploadResult.ChunkCount) chunk(s)."
 
-        Invoke-HydrationGraphRequest -Method POST -Uri "$contentFileUri/$contentFileId/commit" -Body @{
+        Invoke-HydrationGraphRequest -Method POST -Uri "$contentFileUri/$contentFileId/commit" -RetryOnServerError -Body @{
             fileEncryptionInfo = @{
                 encryptionKey        = $Metadata.EncryptionKey
                 macKey               = $Metadata.MacKey

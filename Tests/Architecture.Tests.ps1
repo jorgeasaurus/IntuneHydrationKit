@@ -489,7 +489,7 @@ Describe 'Architecture Contracts' {
             $violations | Should -BeNullOrEmpty
         }
 
-        It 'Should check interactive token refresh in every module file that calls Invoke-MgGraphRequest' {
+        It 'Should check interactive token refresh in every function that calls Invoke-MgGraphRequest' {
             $sourceFiles = @(
                 Get-ChildItem -Path (Join-Path $script:RepoRoot 'Public') -Filter '*.ps1' -File -Recurse
                 Get-ChildItem -Path (Join-Path $script:RepoRoot 'Private') -Filter '*.ps1' -File -Recurse
@@ -504,19 +504,41 @@ Describe 'Architecture Contracts' {
                         $node.GetCommandName() -eq 'Invoke-MgGraphRequest'
                     }, $true)
 
-                if ($graphCalls.Count -eq 0) {
-                    continue
-                }
+                foreach ($graphCall in $graphCalls) {
+                    $enclosingFn = $graphCall.Parent
+                    while ($null -ne $enclosingFn -and $enclosingFn -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                        $enclosingFn = $enclosingFn.Parent
+                    }
 
-                $refreshCalls = $ast.FindAll({
-                        param($node)
-                        $node -is [System.Management.Automation.Language.CommandAst] -and
-                        $node.GetCommandName() -eq 'Update-HydrationGraphTokenIfNeeded'
-                    }, $true)
+                    $scopeAst = if ($null -ne $enclosingFn) { $enclosingFn.Body } else { $ast }
+                    $scopeName = if ($null -ne $enclosingFn) { $enclosingFn.Name } else { '<top-level>' }
+                    $refreshCalls = $scopeAst.FindAll({
+                            param($node)
+                            $node -is [System.Management.Automation.Language.CommandAst] -and
+                            $node.GetCommandName() -eq 'Update-HydrationGraphTokenIfNeeded'
+                        }, $false)
 
-                if ($refreshCalls.Count -eq 0) {
-                    $relPath = [System.IO.Path]::GetRelativePath($script:RepoRoot, $file.FullName)
-                    $violations.Add("$relPath invokes Invoke-MgGraphRequest without calling Update-HydrationGraphTokenIfNeeded")
+                    # Also search nested control blocks inside this function (but not nested inner function definitions)
+                    $refreshCallsInScope = $scopeAst.FindAll({
+                            param($node)
+                            if ($node -isnot [System.Management.Automation.Language.CommandAst] -or
+                                $node.GetCommandName() -ne 'Update-HydrationGraphTokenIfNeeded') {
+                                return $false
+                            }
+                            $cursor = $node.Parent
+                            while ($null -ne $cursor -and $cursor -ne $scopeAst) {
+                                if ($cursor -is [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                                    return $false
+                                }
+                                $cursor = $cursor.Parent
+                            }
+                            return $true
+                        }, $true)
+
+                    if ($refreshCalls.Count -eq 0 -and $refreshCallsInScope.Count -eq 0) {
+                        $relPath = [System.IO.Path]::GetRelativePath($script:RepoRoot, $file.FullName)
+                        $violations.Add("$($relPath):$($graphCall.Extent.StartLineNumber) ($scopeName) invokes Invoke-MgGraphRequest without calling Update-HydrationGraphTokenIfNeeded in the same function")
+                    }
                 }
             }
 

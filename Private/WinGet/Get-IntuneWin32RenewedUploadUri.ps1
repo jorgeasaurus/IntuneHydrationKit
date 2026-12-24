@@ -58,7 +58,7 @@ function Get-IntuneWin32RenewedUploadUri {
 
     Write-Debug "Renewing Azure Storage upload URI for content file '$ContentFileId'."
     try {
-        Invoke-HydrationGraphRequest -Method POST -Uri "$fileUri/renewUpload" -Body @{} | Out-Null
+        Invoke-HydrationGraphRequest -Method POST -Uri "$fileUri/renewUpload" -Body @{} -RetryOnServerError | Out-Null
     } catch {
         $detail = Get-GraphErrorDetail -ErrorRecord $_
         if ($detail.HttpStatus -ne 400 -or "$($_.ErrorDetails.Message) $($_.Exception.Message) $($detail.Message)" -notlike "*$($policy.renewalRefusedMessage)*") {

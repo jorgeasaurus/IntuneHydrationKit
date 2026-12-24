@@ -25,6 +25,9 @@ BeforeAll {
     if (-not (Get-Command Disconnect-MgGraph -ErrorAction SilentlyContinue)) {
         function Disconnect-MgGraph { }
     }
+    if (-not (Get-Command Get-MgContext -ErrorAction SilentlyContinue)) {
+        function Get-MgContext { }
+    }
     if (-not (Get-Command Format-HydrationDisplayMessage -ErrorAction SilentlyContinue)) {
         function Format-HydrationDisplayMessage {
             param([string]$Message)
@@ -310,6 +313,13 @@ Describe 'Browser authentication helpers' {
         BeforeEach {
             Mock Disconnect-MgGraph { }
             Mock Connect-MgGraph { }
+            Mock Get-MgContext {
+                [pscustomobject]@{
+                    TenantId    = '12345678-1234-1234-1234-123456789abc'
+                    AuthType    = 'UserProvidedAccessToken'
+                    Environment = 'Global'
+                }
+            }
             $script:HydrationState = @{
                 Connected              = $true
                 TenantId               = '12345678-1234-1234-1234-123456789abc'
@@ -426,6 +436,24 @@ Describe 'Browser authentication helpers' {
             $refreshed = Update-HydrationGraphTokenIfNeeded -BufferSeconds 300 -WarningAction SilentlyContinue
 
             $refreshed | Should -BeFalse
+            Should -Invoke Connect-MgGraph -Times 0
+        }
+
+        It 'Should clear refresh state and skip refresh when live Graph context is missing or points to another tenant/auth type (<Case>)' -ForEach @(
+            @{ Case = 'disconnected context'; Context = $null }
+            @{ Case = 'different tenant'; Context = [pscustomobject]@{ TenantId = '99999999-9999-9999-9999-999999999999'; AuthType = 'UserProvidedAccessToken' } }
+            @{ Case = 'different auth type'; Context = [pscustomobject]@{ TenantId = '12345678-1234-1234-1234-123456789abc'; AuthType = 'AppOnly' } }
+        ) {
+            $script:HydrationState.TokenExpiresAt = [DateTimeOffset]::UtcNow.AddMinutes(2)
+            Mock Get-MgContext { $Context }
+            Mock Invoke-HydrationOAuthTokenRequest { throw 'Should not be called' }
+
+            $refreshed = Update-HydrationGraphTokenIfNeeded -BufferSeconds 300
+
+            $refreshed | Should -BeFalse
+            $script:HydrationState.RefreshToken | Should -BeNullOrEmpty
+            $script:HydrationState.TokenExpiresAt | Should -BeNullOrEmpty
+            Should -Invoke Invoke-HydrationOAuthTokenRequest -Times 0
             Should -Invoke Connect-MgGraph -Times 0
         }
 

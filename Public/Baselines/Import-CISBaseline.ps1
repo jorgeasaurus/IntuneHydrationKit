@@ -351,7 +351,7 @@ function Import-CISBaseline {
                 # Single quotes in the name are escaped by doubling them, which is the correct OData string escape.
                 $nameField = Get-CISNameProperty -Endpoint $typeEndpoint
                 foreach ($lookupName in $lookupNames) {
-                    $odataFilter = "$nameField eq '$($lookupName -replace "'", "''")'"
+                    $odataFilter = [System.Uri]::EscapeDataString("$nameField eq '$($lookupName -replace "'", "''")'")
                     try {
                         if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                             $null = Update-HydrationGraphTokenIfNeeded
