@@ -1331,4 +1331,36 @@ Describe 'Import-CISBaseline placeholder substitution and skip guards' {
         $skipped.Count | Should -Be 1
         $skipped[0].Status | Should -Be 'Duplicate template name already queued'
     }
+
+    It 'Treats case-differing template names as distinct when StrictImportPrefix is enabled' {
+        $testRoot = Join-Path 'TestDrive:' 'CISStrictCaseDuplicate'
+        $catDir = Join-Path $testRoot 'CategoryA'
+        New-Item -Path $catDir -ItemType Directory -Force | Out-Null
+
+        foreach ($pair in @(
+                @{ File = 'Lower.json'; Name = 'Baseline - Case Policy' }
+                @{ File = 'Upper.json'; Name = 'Baseline - CASE Policy' }
+            )) {
+            @{
+                '@odata.type' = '#microsoft.graph.deviceManagementConfigurationPolicy'
+                name          = $pair.Name
+                description   = ''
+                platforms     = 'windows10'
+                technologies  = 'mdm'
+                settings      = @()
+            } | ConvertTo-Json -Depth 10 | Set-Content -Path (Join-Path $catDir $pair.File) -Encoding utf8
+        }
+
+        $mod = Get-Module IntuneHydrationKit
+        $priorStrict = & $mod { $script:StrictImportPrefix }
+        try {
+            & $mod { $script:StrictImportPrefix = $true }
+            $results = @(Import-CISBaseline -BaselinePath $testRoot -TenantId $script:PlaceholderTenantId)
+        } finally {
+            & $mod { param($v) $script:StrictImportPrefix = $v } $priorStrict
+        }
+
+        $script:PostedItems.Count | Should -Be 2
+        @($results | Where-Object { $_.Action -eq 'Created' }).Count | Should -Be 2
+    }
 }
