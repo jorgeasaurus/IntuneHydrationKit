@@ -307,6 +307,9 @@ function Invoke-GraphBatchOperation {
                 $batchBody = @{ requests = @($batchEntries | ForEach-Object { $_.Request }) }
 
                 try {
+                    if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                        $null = Update-HydrationGraphTokenIfNeeded
+                    }
                     $batchResponse = Invoke-MgGraphRequest -Method POST -Uri "beta/`$batch" -Body $batchBody -ErrorAction Stop
                     Write-Verbose "Batch DELETE response received with $($batchResponse.responses.Count) responses"
                 } catch {
@@ -379,6 +382,9 @@ function Invoke-GraphBatchOperation {
                 $batchBodyJson = @{ requests = @($batchEntries | ForEach-Object { $_.Request }) } | ConvertTo-Json -Depth 100 -Compress
 
                 try {
+                    if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                        $null = Update-HydrationGraphTokenIfNeeded
+                    }
                     $batchResponse = Invoke-MgGraphRequest -Method POST -Uri "beta/`$batch" -Body $batchBodyJson -ContentType 'application/json' -ErrorAction Stop
                 } catch {
                     $statusCode = Get-GraphStatusCode -ErrorRecord $_

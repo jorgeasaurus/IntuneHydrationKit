@@ -61,6 +61,9 @@ function Import-IntuneDeviceFilter {
         $seenFilterIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $listUri = "beta/deviceManagement/assignmentFilters?`$select=id,displayName,description"
         do {
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
             $existingFiltersResponse = Invoke-MgGraphRequest -Method GET -Uri $listUri -ErrorAction Stop
             foreach ($existingFilter in $existingFiltersResponse.value) {
                 if ($existingFilter.displayName) {

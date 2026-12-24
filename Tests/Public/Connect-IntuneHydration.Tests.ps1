@@ -264,6 +264,38 @@ Describe 'Connect-IntuneHydration' {
             $state = Get-ModuleVariable -Name 'HydrationState'
             $state.Connected | Should -Be $false
         }
+
+        It 'Should clear prior interactive refresh state when a later reconnect fails' {
+            $priorTokenValue = 'prior-refresh-token'
+            $priorRefreshToken = ConvertTo-SecureString -String $priorTokenValue -AsPlainText -Force
+            Set-ModuleVariable -Name 'HydrationState' -Value @{
+                Connected              = $true
+                TenantId               = '12345678-1234-1234-1234-123456789abc'
+                Environment            = 'Global'
+                AccessToken            = $false
+                AccessTokenAppOnly     = $false
+                AccessTokenScopes      = @()
+                RefreshToken           = $priorRefreshToken
+                TokenExpiresAt         = [DateTimeOffset]::UtcNow.AddMinutes(2)
+                TokenRefreshRetryAfter = $null
+                TokenAuthorityHost     = 'https://login.microsoftonline.com'
+                TokenClientId          = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
+                TokenScopes            = @('https://graph.microsoft.com/User.Read', 'offline_access')
+            }
+
+            Mock Connect-HydrationGraphViaBrowser { throw 'Browser sign-in cancelled' } -ModuleName IntuneHydrationKit
+
+            { Connect-IntuneHydration -TenantId '12345678-1234-1234-1234-123456789abc' -Interactive } |
+                Should -Throw
+
+            $state = Get-ModuleVariable -Name 'HydrationState'
+            $state.Connected | Should -Be $false
+            $state.RefreshToken | Should -BeNullOrEmpty
+            $state.TokenExpiresAt | Should -BeNullOrEmpty
+            $state.TokenAuthorityHost | Should -BeNullOrEmpty
+            $state.TokenClientId | Should -BeNullOrEmpty
+            $state.TokenScopes | Should -BeNullOrEmpty
+        }
     }
 
     Context 'Required Scopes' {

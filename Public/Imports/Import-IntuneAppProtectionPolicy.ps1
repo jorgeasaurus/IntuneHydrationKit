@@ -63,6 +63,9 @@ function Import-IntuneAppProtectionPolicy {
         try {
             $listUri = $endpoint
             do {
+                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                    $null = Update-HydrationGraphTokenIfNeeded
+                }
                 $existing = Invoke-MgGraphRequest -Method GET -Uri $listUri -ErrorAction Stop
                 foreach ($policy in $existing.value) {
                     if ($policy.displayName) {

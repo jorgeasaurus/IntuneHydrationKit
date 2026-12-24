@@ -65,6 +65,9 @@ function Import-IntuneCompliancePolicy {
         $listUri = "$($ep.Uri)`?`$select=$($ep.Select)"
         try {
             do {
+                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                    $null = Update-HydrationGraphTokenIfNeeded
+                }
                 $existingResponse = Invoke-MgGraphRequest -Method GET -Uri $listUri -ErrorAction Stop
                 foreach ($policy in $existingResponse.value) {
                     $policyName = if ($policy.displayName) { $policy.displayName } elseif ($policy.name) { $policy.name } else { $null }
@@ -381,6 +384,9 @@ function Import-IntuneCompliancePolicy {
                     runAsAccount           = if ($scriptDefinition.runAsAccount) { $scriptDefinition.runAsAccount } else { "system" }
                 }
 
+                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                    $null = Update-HydrationGraphTokenIfNeeded
+                }
                 $newScript = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/deviceComplianceScripts" -Body ($scriptBody | ConvertTo-Json -Depth 10) -ContentType "application/json" -ErrorAction Stop
                 $scriptId = $newScript.id
                 $existingComplianceScripts[$scriptDisplayName] = $scriptId
@@ -413,6 +419,9 @@ function Import-IntuneCompliancePolicy {
                 $null = $importBody.PSObject.Properties.Remove('deviceCompliancePolicyScriptDefinition')
             }
 
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
             $null = Invoke-MgGraphRequest -Method POST -Uri $endpoint -Body ($importBody | ConvertTo-Json -Depth 100) -ContentType 'application/json' -ErrorAction Stop
             Write-HydrationLog -Message "  Created: $displayName" -Level Info
             $results += New-HydrationResult -Name $displayName -Path $templateFile.FullName -Type 'CompliancePolicy' -Action 'Created' -Status 'Success'

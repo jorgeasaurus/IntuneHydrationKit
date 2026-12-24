@@ -17,6 +17,12 @@ $script:HydrationState = @{
     AccessToken        = $false
     AccessTokenAppOnly = $false
     AccessTokenScopes  = @()
+    RefreshToken           = $null
+    TokenExpiresAt         = $null
+    TokenRefreshRetryAfter = $null
+    TokenAuthorityHost     = $null
+    TokenClientId          = $null
+    TokenScopes            = @()
 }
 
 # Module-level state for logging and generated artifacts
