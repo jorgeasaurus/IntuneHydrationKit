@@ -784,84 +784,28 @@ Describe 'Architecture Contracts' {
                     }
                 }
 
-                # 2. Check every -f (Format) expression building a $filter= URI (even when nested inside +)
-                $formatBinaries = $ast.FindAll({
+                # 2. Forbid building $filter= URIs via string concatenation (+) or format (-f);
+                #    require expandable strings with a direct EscapeDataString variable validated in step 1.
+                $filterBinaries = $ast.FindAll({
                         param($node)
-                        $node -is [System.Management.Automation.Language.BinaryExpressionAst] -and
-                        $node.Operator -eq [System.Management.Automation.Language.TokenKind]::Format -and
-                        $node.Extent.Text -match '(?i)(?:`\$|\$)filter='
-                    }, $true)
-
-                foreach ($fmtNode in $formatBinaries) {
-                    $scopeAst = & $getEnclosingScope $fmtNode $ast
-                    if (-not (& $isSafeFilterExpr $fmtNode.Right $scopeAst)) {
-                        $violations.Add("$($relPath):$($fmtNode.Extent.StartLineNumber) constructs `$filter= via 'Format' without EscapeDataString")
-                    }
-                }
-
-                # 3. Check top-level string concatenation (+) chains containing $filter=
-                $flattenPlusOperands = $null
-                $flattenPlusOperands = {
-                    param($expr)
-                    $u = & $unwrapExpression $expr
-                    if ($u -is [System.Management.Automation.Language.BinaryExpressionAst] -and
-                        $u.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus) {
-                        return @(& $flattenPlusOperands $u.Left) + @(& $flattenPlusOperands $u.Right)
-                    }
-                    return @($u)
-                }
-
-                $updateFilterStateFromText = {
-                    param([string]$text, [bool]$currentState)
-                    $matches = [regex]::Matches($text, '(?i)(?:`\$|\$)filter=')
-                    if ($matches.Count -gt 0) {
-                        $last = $matches[$matches.Count - 1]
-                        $afterLast = $text.Substring($last.Index + $last.Length)
-                        return ($afterLast -notmatch '&')
-                    }
-                    if ($currentState -and $text -match '&') {
-                        return $false
-                    }
-                    return $currentState
-                }
-
-                $plusBinaries = $ast.FindAll({
-                        param($node)
-                        $node -is [System.Management.Automation.Language.BinaryExpressionAst] -and
-                        $node.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus -and
-                        $node.Extent.Text -match '(?i)(?:`\$|\$)filter=' -and
-                        -not ($node.Parent -is [System.Management.Automation.Language.BinaryExpressionAst] -and
-                              $node.Parent.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus)
-                    }, $true)
-
-                foreach ($binNode in $plusBinaries) {
-                    $scopeAst = & $getEnclosingScope $binNode $ast
-                    $operands = @(& $flattenPlusOperands $binNode)
-                    $inFilter = $false
-                    foreach ($operand in $operands) {
-                        if ($operand -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
-                            $inFilter = & $updateFilterStateFromText $operand.Value $inFilter
-                            continue
+                        if ($node -isnot [System.Management.Automation.Language.BinaryExpressionAst]) { return $false }
+                        if ($node.Operator -ne [System.Management.Automation.Language.TokenKind]::Plus -and
+                            $node.Operator -ne [System.Management.Automation.Language.TokenKind]::Format) {
+                            return $false
                         }
-
-                        if ($inFilter -and -not (& $isSafeFilterExpr $operand $scopeAst)) {
-                            $violations.Add("$($relPath):$($binNode.Extent.StartLineNumber) constructs `$filter= via 'Plus' with unencoded operand '$($operand.Extent.Text)'")
-                        }
-
-                        if ($operand -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) {
-                            # Embedded expressions inside ExpandableStringExpressionAst are already checked in step 1
-                            $inFilter = & $updateFilterStateFromText $operand.Extent.Text $inFilter
-                        } elseif ($operand -is [System.Management.Automation.Language.BinaryExpressionAst] -and
-                                  $operand.Operator -eq [System.Management.Automation.Language.TokenKind]::Format) {
-                            # Format operands are already checked in step 2
-                            $inFilter = & $updateFilterStateFromText $operand.Extent.Text $inFilter
-                        } elseif ($operand.Extent.Text -match '(?i)(?:`\$|\$)filter=') {
-                            if (-not (& $isSafeFilterExpr $operand $scopeAst)) {
-                                $violations.Add("$($relPath):$($binNode.Extent.StartLineNumber) embeds unencoded `$filter= operand '$($operand.Extent.Text)' in 'Plus' chain")
+                        foreach ($side in @($node.Left, $node.Right)) {
+                            $u = & $unwrapExpression $side
+                            if (($u -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
+                                 $u -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and
+                                $u.Extent.Text -match '(?i)(?:`\$|\$)filter=') {
+                                return $true
                             }
-                            $inFilter = & $updateFilterStateFromText $operand.Extent.Text $inFilter
                         }
-                    }
+                        return $false
+                    }, $true)
+
+                foreach ($binNode in $filterBinaries) {
+                    $violations.Add("$($relPath):$($binNode.Extent.StartLineNumber) constructs OData `$filter= via '$($binNode.Operator)'; use an expandable string with [System.Uri]::EscapeDataString(...) instead")
                 }
             }
 
