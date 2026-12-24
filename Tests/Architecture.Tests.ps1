@@ -793,15 +793,17 @@ Describe 'Architecture Contracts' {
                             $node.Operator -ne [System.Management.Automation.Language.TokenKind]::Format) {
                             return $false
                         }
-                        foreach ($side in @($node.Left, $node.Right)) {
-                            $u = & $unwrapExpression $side
-                            if (($u -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
-                                 $u -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and
-                                $u.Extent.Text -match '(?i)(?:`\$|\$)filter=') {
-                                return $true
-                            }
+                        if ($node.Parent -is [System.Management.Automation.Language.BinaryExpressionAst] -and
+                            ($node.Parent.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus -or
+                             $node.Parent.Operator -eq [System.Management.Automation.Language.TokenKind]::Format)) {
+                            return $false
                         }
-                        return $false
+                        return $node.FindAll({
+                                param($n)
+                                ($n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
+                                 $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and
+                                $n.Extent.Text -match '(?i)(?:`\$|\$)filter='
+                            }, $true).Count -gt 0
                     }, $true)
 
                 foreach ($binNode in $filterBinaries) {
