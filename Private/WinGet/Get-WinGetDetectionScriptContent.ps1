@@ -125,9 +125,20 @@ function Test-InstalledApplicationRegistry {
     return `$false
 }
 
-`$Winget = Get-WinGetExecutablePath
-`$installed = & `$Winget list --id "`$PackageIdentifier" --exact --accept-source-agreements 2>&1
-if (`$LASTEXITCODE -eq 0 -and (`$installed -match "(?:^|\s)`$PackageIdentifierPattern(?:\s|`$)")) {
+`$wingetDetected = `$false
+try {
+    `$Winget = Get-WinGetExecutablePath
+    if (-not [string]::IsNullOrWhiteSpace(`$Winget)) {
+        `$installed = & `$Winget list --id "`$PackageIdentifier" --exact --accept-source-agreements 2>&1
+        if (`$LASTEXITCODE -eq 0 -and (`$installed -match "(?:^|\s)`$PackageIdentifierPattern(?:\s|`$)")) {
+            `$wingetDetected = `$true
+        }
+    }
+} catch {
+    Write-WinGetDetectionLog -Message "WinGet detection unavailable (`$(`$_.Exception.Message)); falling back to uninstall registry." -Level 'WARN'
+}
+
+if (`$wingetDetected) {
     Write-Output "`$PackageIdentifier is installed"
     exit 0
 } elseif (Test-InstalledApplicationRegistry) {
