@@ -431,7 +431,7 @@ Describe 'Architecture Contracts' {
                 Get-Item -Path (Join-Path $script:RepoRoot 'Invoke-IntuneHydration.ps1')
             )
 
-            $bannedStaticMembers = @('HashData', 'ThrowIfNull', 'ToHexString', 'FromHexString')
+            $bannedStaticMembers = @('HashData', 'ThrowIfNull', 'ToHexString', 'FromHexString', 'Chunk', 'DistinctBy')
             $bannedInstanceMethods = @('ReplaceLineEndings', 'WaitAsync', 'Chunk', 'DistinctBy')
 
             $violations = [System.Collections.Generic.List[string]]::new()
