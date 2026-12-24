@@ -1290,6 +1290,48 @@ Describe 'Import-CISBaseline placeholder substitution and skip guards' {
         $script:PostedItems[0].BodyJson | Should -Match 'Your Organization Security Notice'
     }
 
+    It 'Reports Already exists on rerun when a customized policy already exists even if the template has a placeholder' {
+        $testRoot = Join-Path 'TestDrive:' 'CISPlaceholderExisting'
+        $catDir = Join-Path $testRoot '4.0 - CIS Benchmarks'
+        New-Item -Path $catDir -ItemType Directory -Force | Out-Null
+
+        @{
+            '@odata.type' = '#microsoft.graph.deviceManagementConfigurationPolicy'
+            name          = 'CISv4 - WIN - L1 - Logon Banner Title'
+            description   = ''
+            platforms     = 'windows10'
+            technologies  = 'mdm'
+            settings      = @(
+                @{
+                    '@odata.type'   = '#microsoft.graph.deviceManagementConfigurationSetting'
+                    settingInstance = @{
+                        '@odata.type'       = '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance'
+                        settingDefinitionId = 'device_vendor_msft_policy_config_localpoliciessecurityoptions_interactivelogon_messagetitleforusersattemptingtologon'
+                        simpleSettingValue  = @{
+                            '@odata.type' = '#microsoft.graph.deviceManagementConfigurationStringSettingValue'
+                            value         = '<YOURTITLE>'
+                        }
+                    }
+                }
+            )
+        } | ConvertTo-Json -Depth 10 | Set-Content -Path (Join-Path $catDir 'LogonBanner.json') -Encoding utf8
+
+        Mock Get-GraphPagedResults {
+            param($Uri, $ProcessItems)
+            if ($ProcessItems -and $Uri -like '*configurationPolicies*') {
+                & $ProcessItems @(@{ id = 'existing-banner-1'; name = '[IHD] CISv4 - WIN - L1 - Logon Banner Title'; description = 'Imported by Intune Hydration Kit' })
+            }
+            return @()
+        } -ModuleName IntuneHydrationKit
+        Mock Test-GraphResourceExists { return $true } -ModuleName IntuneHydrationKit
+
+        $rerunResults = @(Import-CISBaseline -BaselinePath $testRoot -TenantId $script:PlaceholderTenantId)
+        $rerunResults.Count | Should -Be 1
+        $rerunResults[0].Action | Should -Be 'Skipped'
+        $rerunResults[0].Status | Should -Be 'Already exists'
+        $script:PostedItems.Count | Should -Be 0
+    }
+
     It 'Still deletes previously-imported placeholder policies in RemoveExisting mode' {
         $testRoot = Join-Path 'TestDrive:' 'CISPlaceholderDelete'
         $catDir = Join-Path $testRoot '4.0 - CIS Benchmarks'

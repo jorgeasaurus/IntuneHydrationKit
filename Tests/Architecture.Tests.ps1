@@ -439,14 +439,21 @@ Describe 'Architecture Contracts' {
                 $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
                 $calls = $ast.FindAll({
                         param($node)
-                        if ($node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
-                            $node.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
-                            if ($node.Static -and $node.Member.Value -in $bannedStaticMembers) { return $true }
-                            if (-not $node.Static -and $node.Member.Value -in $bannedInstanceMethods) { return $true }
+                        if ($node -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) {
+                            if ($node.Static -and $node.Expression.Extent.Text -match '[\[\.]OperatingSystem\]$') {
+                                return $true
+                            }
+                            if ($node.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+                                if ($node.Static -and $node.Member.Value -in $bannedStaticMembers) { return $true }
+                                if (-not $node.Static -and $node.Member.Value -in $bannedInstanceMethods) { return $true }
+                                if ($node.Static -and $node.Member.Value -eq 'GetBytes' -and $node.Expression.Extent.Text -match '[\[\.]RandomNumberGenerator\]$') {
+                                    return $true
+                                }
+                            }
                         }
                         if ($node -is [System.Management.Automation.Language.MemberExpressionAst] -and
                             $node.Static -and
-                            $node.Extent.Text -match 'Random\]::Shared$') {
+                            $node.Extent.Text -match '[\[\.](?:Random\]::Shared|Environment\]::ProcessId|Encoding\]::Latin1)$') {
                             return $true
                         }
                         return $false
@@ -614,6 +621,16 @@ Describe 'Architecture Contracts' {
                     $violations.Add("$($entry.Key): uses PowerShell 7-only ternary operator (?:)")
                 }
 
+                $nullConditionalNodes = $ast.FindAll({
+                        param($n)
+                        ($n -is [System.Management.Automation.Language.MemberExpressionAst] -or
+                         $n -is [System.Management.Automation.Language.IndexExpressionAst]) -and
+                        $n.NullConditional
+                    }, $true)
+                if ($nullConditionalNodes.Count -gt 0) {
+                    $violations.Add("$($entry.Key): uses PowerShell 7-only null-conditional operator (?./?[)")
+                }
+
                 $ps7Tokens = @($tokens | Where-Object { $_.Kind -in $ps7OnlyTokenKinds })
                 if ($ps7Tokens.Count -gt 0) {
                     $violations.Add("$($entry.Key): uses PowerShell 7-only token(s): $(($ps7Tokens.Kind | Select-Object -Unique) -join ', ')")
@@ -636,37 +653,161 @@ Describe 'Architecture Contracts' {
             # Static enum/GUID filter interpolations with no user/template string values
             $allowedStaticFilterVars = @('intuneProvisioningClientAppId', 'typeFilter')
 
+            $unwrapExpression = {
+                param($node)
+                $current = $node
+                while ($null -ne $current) {
+                    if ($current -is [System.Management.Automation.Language.PipelineAst] -and $current.PipelineElements.Count -eq 1) {
+                        $current = $current.PipelineElements[0]
+                        continue
+                    }
+                    if ($current -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                        $current = $current.Expression
+                        continue
+                    }
+                    if ($current -is [System.Management.Automation.Language.ParenExpressionAst]) {
+                        $current = $current.Pipeline
+                        continue
+                    }
+                    if ($current -is [System.Management.Automation.Language.SubExpressionAst] -and
+                        $current.SubExpression.Statements.Count -eq 1) {
+                        $current = $current.SubExpression.Statements[0]
+                        continue
+                    }
+                    break
+                }
+                return $current
+            }
+
+            $isDirectEscapeCall = {
+                param($node)
+                $expr = & $unwrapExpression $node
+                return (
+                    $expr -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                    $expr.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                    $expr.Member.Value -eq 'EscapeDataString'
+                )
+            }
+
+            $isEncodedFilterVar = {
+                param($varName, $scopeAst)
+                if ($varName -in $allowedStaticFilterVars) { return $true }
+
+                $assignments = $scopeAst.FindAll({
+                        param($n)
+                        if ($n -isnot [System.Management.Automation.Language.AssignmentStatementAst]) { return $false }
+                        if ($n.Left -isnot [System.Management.Automation.Language.VariableExpressionAst]) { return $false }
+                        if ($n.Left.VariablePath.UserPath -ne $varName) { return $false }
+                        # Ignore assignments inside nested inner function definitions
+                        $cursor = $n.Parent
+                        while ($null -ne $cursor -and $cursor -ne $scopeAst) {
+                            if ($cursor -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return $false }
+                            $cursor = $cursor.Parent
+                        }
+                        return $true
+                    }, $true)
+
+                if ($assignments.Count -eq 0) { return $false }
+                foreach ($assignment in $assignments) {
+                    if (-not (& $isDirectEscapeCall $assignment.Right)) {
+                        return $false
+                    }
+                }
+                return $true
+            }
+
+            $isSafeFilterExpr = $null
+            $isSafeFilterExpr = {
+                param($node, $scopeAst)
+                $expr = & $unwrapExpression $node
+                if ($null -eq $expr) { return $false }
+                if ($expr -is [System.Management.Automation.Language.ConstantExpressionAst]) { return $true }
+                if (& $isDirectEscapeCall $expr) { return $true }
+                if ($expr -is [System.Management.Automation.Language.VariableExpressionAst]) {
+                    return (& $isEncodedFilterVar $expr.VariablePath.UserPath $scopeAst)
+                }
+                if ($expr -is [System.Management.Automation.Language.BinaryExpressionAst] -and
+                    $expr.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus) {
+                    return (& $isSafeFilterExpr $expr.Left $scopeAst) -and (& $isSafeFilterExpr $expr.Right $scopeAst)
+                }
+                if ($expr -is [System.Management.Automation.Language.ArrayLiteralAst]) {
+                    foreach ($elem in $expr.Elements) {
+                        if (-not (& $isSafeFilterExpr $elem $scopeAst)) { return $false }
+                    }
+                    return $true
+                }
+                if ($expr -is [System.Management.Automation.Language.ArrayExpressionAst]) {
+                    foreach ($stmt in $expr.SubExpression.Statements) {
+                        if (-not (& $isSafeFilterExpr $stmt $scopeAst)) { return $false }
+                    }
+                    return $true
+                }
+                return $false
+            }
+
+            $getEnclosingScope = {
+                param($node, $rootAst)
+                $enclosingFn = $node.Parent
+                while ($null -ne $enclosingFn -and $enclosingFn -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                    $enclosingFn = $enclosingFn.Parent
+                }
+                if ($null -ne $enclosingFn) { return $enclosingFn.Body }
+                return $rootAst
+            }
+
             $violations = [System.Collections.Generic.List[string]]::new()
             foreach ($file in $sourceFiles) {
                 $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+                $relPath = [System.IO.Path]::GetRelativePath($script:RepoRoot, $file.FullName)
+
+                # 1. Check every expandable string containing $filter= (inspecting every embedded expression inside the $filter= parameter)
                 $filterStrings = $ast.FindAll({
                         param($node)
                         $node -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and
-                        $node.Value -match '\$filter=\$'
+                        $node.Extent.Text -match '(?i)(?:`\$|\$)filter='
                     }, $true)
 
                 foreach ($strNode in $filterStrings) {
-                    $match = [regex]::Match($strNode.Value, '\$filter=\$([A-Za-z_][A-Za-z0-9_]*)')
-                    if (-not $match.Success) { continue }
-                    $varName = $match.Groups[1].Value
-                    if ($varName -in $allowedStaticFilterVars) { continue }
+                    $scopeAst = & $getEnclosingScope $strNode $ast
+                    foreach ($filterMatch in [regex]::Matches($strNode.Extent.Text, '(?i)(?:`\$|\$)filter=([^&"]*)')) {
+                        $segmentStart = $strNode.Extent.StartOffset + $filterMatch.Index
+                        $segmentEnd = $segmentStart + $filterMatch.Length
+                        $embeddedInFilter = @($strNode.NestedExpressions | Where-Object {
+                                $_.Extent.StartOffset -ge $segmentStart -and $_.Extent.StartOffset -lt $segmentEnd
+                            })
 
-                    $enclosingFn = $strNode.Parent
-                    while ($null -ne $enclosingFn -and $enclosingFn -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) {
-                        $enclosingFn = $enclosingFn.Parent
+                        foreach ($nested in $embeddedInFilter) {
+                            if (-not (& $isSafeFilterExpr $nested $scopeAst)) {
+                                $violations.Add("$($relPath):$($strNode.Extent.StartLineNumber) embeds unencoded expression '$($nested.Extent.Text)' into `$filter=")
+                            }
+                        }
                     }
-                    $scopeAst = if ($null -ne $enclosingFn) { $enclosingFn.Body } else { $ast }
-                    $escapeCalls = $scopeAst.FindAll({
-                            param($n)
-                            $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
-                            $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
-                            $n.Member.Value -eq 'EscapeDataString'
-                        }, $true)
+                }
 
-                    if ($escapeCalls.Count -eq 0) {
-                        $relPath = [System.IO.Path]::GetRelativePath($script:RepoRoot, $file.FullName)
-                        $violations.Add("$($relPath):$($strNode.Extent.StartLineNumber) interpolates `$$varName into `$filter= without EscapeDataString")
-                    }
+                # 2. Forbid building $filter= URIs via string concatenation (+) or format (-f);
+                #    require expandable strings with a direct EscapeDataString variable validated in step 1.
+                $filterBinaries = $ast.FindAll({
+                        param($node)
+                        if ($node -isnot [System.Management.Automation.Language.BinaryExpressionAst]) { return $false }
+                        if ($node.Operator -ne [System.Management.Automation.Language.TokenKind]::Plus -and
+                            $node.Operator -ne [System.Management.Automation.Language.TokenKind]::Format) {
+                            return $false
+                        }
+                        if ($node.Parent -is [System.Management.Automation.Language.BinaryExpressionAst] -and
+                            ($node.Parent.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus -or
+                             $node.Parent.Operator -eq [System.Management.Automation.Language.TokenKind]::Format)) {
+                            return $false
+                        }
+                        return $node.FindAll({
+                                param($n)
+                                ($n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
+                                 $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and
+                                $n.Extent.Text -match '(?i)(?:`\$|\$)filter='
+                            }, $true).Count -gt 0
+                    }, $true)
+
+                foreach ($binNode in $filterBinaries) {
+                    $violations.Add("$($relPath):$($binNode.Extent.StartLineNumber) constructs OData `$filter= via '$($binNode.Operator)'; use an expandable string with [System.Uri]::EscapeDataString(...) instead")
                 }
             }
 
@@ -701,7 +842,8 @@ Describe 'Architecture Contracts' {
             Import-Module (Join-Path $script:RepoRoot 'IntuneHydrationKit.psd1') -Force
             $schema = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'settings.schema.json') -Raw | ConvertFrom-Json -Depth 50
             foreach ($importProp in $schema.properties.imports.properties.PSObject.Properties) {
-                $importProp.Value.default | Should -BeFalse -Because "settings.schema.json imports.$($importProp.Name) must default to false"
+                $importProp.Value.PSObject.Properties['default'] | Should -Not -BeNullOrEmpty -Because "settings.schema.json imports.$($importProp.Name) must explicitly declare default: false"
+                $importProp.Value.default | Should -BeExactly $false -Because "settings.schema.json imports.$($importProp.Name) must default to false"
             }
 
             $examplePath = Join-Path $script:RepoRoot 'settings.example.json'
