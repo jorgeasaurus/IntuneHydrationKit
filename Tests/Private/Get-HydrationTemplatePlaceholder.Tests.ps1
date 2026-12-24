@@ -136,4 +136,32 @@ Describe 'Get-HydrationTemplatePlaceholder' {
         $found = & $script:HydrationModule { param($p) Get-HydrationTemplatePlaceholder -PolicyContent $p } $policy
         @($found) | Should -BeNullOrEmpty
     }
+
+    It 'Evaluates long non-matching YOUR-prefixed values in linear time without backtracking stalls' {
+        $policy = [PSCustomObject]@{
+            settings = @(
+                [PSCustomObject]@{
+                    settingInstance = [PSCustomObject]@{
+                        simpleSettingValue = [PSCustomObject]@{
+                            value = 'YOUR_ORGANIZATION_SUPPORT_EMAIL_ADDRESS_GOES_HERE.'
+                        }
+                    }
+                }
+                [PSCustomObject]@{
+                    settingInstance = [PSCustomObject]@{
+                        simpleSettingValue = [PSCustomObject]@{
+                            value = 'YOUR_ORGANIZATION_SUPPORT_EMAIL_ADDRESS'
+                        }
+                    }
+                }
+            )
+        }
+
+        $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+        $found = & $script:HydrationModule { param($p) Get-HydrationTemplatePlaceholder -PolicyContent $p } $policy
+        $stopwatch.Stop()
+
+        $stopwatch.ElapsedMilliseconds | Should -BeLessThan 1000
+        @($found) | Should -Be @('YOUR_ORGANIZATION_SUPPORT_EMAIL_ADDRESS')
+    }
 }

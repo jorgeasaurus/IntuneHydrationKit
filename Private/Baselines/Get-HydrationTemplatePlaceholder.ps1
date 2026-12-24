@@ -63,7 +63,7 @@ function Get-HydrationTemplatePlaceholder {
             return $true
         }
 
-        if ($Value -cmatch '^\s*YOUR([ _-]?[A-Z0-9]+)+\s*$') {
+        if ($Value -cmatch '^\s*YOUR(?:[ _-]?[A-Z0-9])+\s*$') {
             return $true
         }
 
