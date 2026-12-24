@@ -37,4 +37,91 @@ Describe 'Get-WinGetDetectionScriptContent' {
 
         $successOutput | Should -BeNullOrEmpty
     }
+
+    It 'Does not count WebView2 or other companion products as the target app in registry fallback' {
+        $scriptContent = Get-WinGetDetectionScriptContent -PackageIdentifier 'Microsoft.Edge' -DisplayName 'Microsoft Edge' -Publisher 'Microsoft Corporation'
+        $helperDefinitions = [regex]::Match($scriptContent, '(?ms)^function Test-InstalledApplicationRegistry \{.*?^\}')
+        $helperDefinitions.Success | Should -BeTrue
+
+        $DisplayName = 'Microsoft Edge'
+        $PackageIdentifier = 'Microsoft.Edge'
+        $Publisher = 'Microsoft Corporation'
+        function Write-WinGetDetectionLog { param([string]$Message, [string]$Level = 'INFO') }
+        . ([scriptblock]::Create($helperDefinitions.Value))
+
+        # Only WebView2 Runtime and Edge Update present -> must NOT detect Edge
+        Mock Get-ItemProperty {
+            param($Path)
+            if ($Path -like 'HKLM:\SOFTWARE\WOW6432Node\*') {
+                return @(
+                    [PSCustomObject]@{ DisplayName = 'Microsoft Edge WebView2 Runtime'; Publisher = 'Microsoft Corporation' }
+                    [PSCustomObject]@{ DisplayName = 'Microsoft Edge Update'; Publisher = 'Microsoft Corporation' }
+                    [PSCustomObject]@{ DisplayName = 'Microsoft Edge Beta'; Publisher = 'Microsoft Corporation' }
+                )
+            }
+            return @()
+        }
+
+        Test-InstalledApplicationRegistry | Should -BeFalse
+
+        # Actual Microsoft Edge present -> must detect Edge
+        Mock Get-ItemProperty {
+            param($Path)
+            if ($Path -like 'HKLM:\SOFTWARE\WOW6432Node\*') {
+                return @(
+                    [PSCustomObject]@{ DisplayName = 'Microsoft Edge WebView2 Runtime'; Publisher = 'Microsoft Corporation' }
+                    [PSCustomObject]@{ DisplayName = 'Microsoft Edge'; Publisher = 'Microsoft Corporation' }
+                )
+            }
+            return @()
+        }
+
+        Test-InstalledApplicationRegistry | Should -BeTrue
+    }
+
+    It 'Rejects companion apps while accepting version, release, parenthetical, and architecture suffixes' -ForEach @(
+        @{ DisplayName = 'GitHub Desktop'; Publisher = 'GitHub, Inc.'; Installed = 'GitHub Desktop Deployment Tool'; Expected = $false }
+        @{ DisplayName = 'Microsoft Teams'; Publisher = 'Microsoft'; Installed = 'Microsoft Teams Meeting Add-in for Microsoft Office'; Expected = $false }
+        @{ DisplayName = 'Claude'; Publisher = 'Anthropic'; Installed = 'Claude Code'; Expected = $false }
+        @{ DisplayName = 'Visual Studio Code'; Publisher = 'Microsoft Corporation'; Installed = 'Visual Studio Code Insiders'; Expected = $false }
+        @{ DisplayName = '7-Zip'; Publisher = 'Igor Pavlov'; Installed = '7-Zip 24.09 (x64)'; Expected = $true }
+        @{ DisplayName = 'Everything'; Publisher = 'voidtools'; Installed = 'Everything (ARM64 portable)'; Expected = $true }
+        @{ DisplayName = 'Mozilla Firefox'; Publisher = 'Mozilla'; Installed = 'Mozilla Firefox (AArch64 en-US)'; Expected = $true }
+        @{ DisplayName = 'Notepad++'; Publisher = 'Notepad++'; Installed = 'Notepad++ (ARM 64-bit)'; Expected = $true }
+        @{ DisplayName = 'PowerToys'; Publisher = 'Microsoft Corporation'; Installed = 'PowerToys (Preview) ARM64'; Expected = $true }
+        @{ DisplayName = 'PuTTY'; Publisher = 'Simon Tatham'; Installed = 'PuTTY release 0.85 (64-bit Arm)'; Expected = $true }
+        @{ DisplayName = 'TreeSize Free'; Publisher = 'JAM Software'; Installed = 'TreeSize Free V4.8.1'; Expected = $true }
+        @{ DisplayName = 'Zoom Workplace'; Publisher = 'Zoom'; Installed = 'Zoom Workplace (ARM64)'; Expected = $true }
+        @{ DisplayName = 'WinSCP'; Publisher = 'Martin Prikryl'; Installed = 'WinSCP 6.3.6'; Expected = $true }
+        @{ DisplayName = 'Contoso App'; Publisher = 'Contoso'; Installed = 'Contoso App - x64'; Expected = $true }
+        @{ DisplayName = 'Contoso App'; Publisher = 'Contoso'; Installed = 'Contoso App ARM64'; Expected = $true }
+        @{ DisplayName = 'Microsoft Edge'; Publisher = 'Microsoft Corporation'; Installed = 'Microsoft Edge   '; Expected = $true }
+    ) {
+        $scriptContent = Get-WinGetDetectionScriptContent -PackageIdentifier 'Test.Package' -DisplayName $DisplayName -Publisher $Publisher
+        $helperDefinitions = [regex]::Match($scriptContent, '(?ms)^function Test-InstalledApplicationRegistry \{.*?^\}')
+        $helperDefinitions.Success | Should -BeTrue
+
+        $PackageIdentifier = 'Test.Package'
+        function Write-WinGetDetectionLog { param([string]$Message, [string]$Level = 'INFO') }
+        . ([scriptblock]::Create($helperDefinitions.Value))
+
+        Mock Get-ItemProperty {
+            param($Path)
+            if ($Path -like 'HKLM:\SOFTWARE\Microsoft\*') {
+                return @([PSCustomObject]@{ DisplayName = $Installed; Publisher = $Publisher })
+            }
+            return @()
+        }
+
+        Test-InstalledApplicationRegistry | Should -Be $Expected
+    }
+
+    It 'Requires whitespace token boundaries when matching winget list output' {
+        $scriptContent = Get-WinGetDetectionScriptContent -PackageIdentifier 'Microsoft.Edge' -DisplayName 'Microsoft Edge' -Publisher 'Microsoft Corporation'
+        $scriptContent | Should -Match ([regex]::Escape('if ($LASTEXITCODE -eq 0 -and ($installed -match "(?:^|\s)$PackageIdentifierPattern(?:\s|$)"))'))
+
+        $pattern = '(?:^|\s)' + [regex]::Escape('Microsoft.Edge') + '(?:\s|$)'
+        ('Microsoft Edge WebView2 Runtime Microsoft.EdgeWebView2Runtime 130.0 winget' -match $pattern) | Should -BeFalse
+        ('Microsoft Edge Microsoft.Edge 130.0 winget' -match $pattern) | Should -BeTrue
+    }
 }

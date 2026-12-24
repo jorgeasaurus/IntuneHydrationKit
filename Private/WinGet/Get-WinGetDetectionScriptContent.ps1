@@ -74,17 +74,24 @@ function Test-InstalledApplicationRegistry {
             `$namePatterns += `$DisplayName
         }
 
+        `$normalizedInstalledName = `$InstalledDisplayName.Trim()
+
         foreach (`$namePattern in `$namePatterns) {
             if ([string]::IsNullOrWhiteSpace(`$namePattern)) {
                 continue
             }
 
-            if (`$InstalledDisplayName.Equals(`$namePattern, [System.StringComparison]::OrdinalIgnoreCase)) {
+            `$normalizedPattern = `$namePattern.Trim()
+
+            if (`$normalizedInstalledName.Equals(`$normalizedPattern, [System.StringComparison]::OrdinalIgnoreCase)) {
                 return `$true
             }
 
-            if (`$InstalledDisplayName.StartsWith(`$namePattern, [System.StringComparison]::OrdinalIgnoreCase)) {
-                return `$true
+            if (`$normalizedInstalledName.StartsWith(`$normalizedPattern, [System.StringComparison]::OrdinalIgnoreCase)) {
+                `$suffix = `$normalizedInstalledName.Substring(`$normalizedPattern.Length)
+                if (`$suffix -match '^(?:\s+\(|\s+(?:v|ver(?:sion)?|release)?\s*\d|\s+-\s+(?:v?\d|x64|x86|arm64|64-bit|32-bit)\b|\s+(?:x64|x86|arm64|64-bit|32-bit)\s*`$)') {
+                    return `$true
+                }
             }
         }
 
@@ -120,7 +127,7 @@ function Test-InstalledApplicationRegistry {
 
 `$Winget = Get-WinGetExecutablePath
 `$installed = & `$Winget list --id "`$PackageIdentifier" --exact --accept-source-agreements 2>&1
-if (`$installed -match `$PackageIdentifierPattern) {
+if (`$LASTEXITCODE -eq 0 -and (`$installed -match "(?:^|\s)`$PackageIdentifierPattern(?:\s|`$)")) {
     Write-Output "`$PackageIdentifier is installed"
     exit 0
 } elseif (Test-InstalledApplicationRegistry) {
