@@ -308,12 +308,7 @@ function Import-IntuneBaseline {
                 try {
                     # Read JSON content and replace %OrganizationId% placeholder with actual tenant ID
                     $jsonContent = Get-Content -LiteralPath $jsonFile.FullName -Raw
-                    if ($jsonContent -match '%OrganizationId%') {
-                        if ($TenantId -notmatch '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$') {
-                            Write-HydrationLog -Message "  Skipped: $policyName - needs the tenant ID as a GUID" -Level Warning
-                            $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status 'Requires the tenant ID as a GUID to fill in %OrganizationId%'
-                            continue
-                        }
+                    if ($jsonContent -match '%OrganizationId%' -and $TenantId -match '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$') {
                         Write-Verbose "Replacing %OrganizationId% with tenant ID in $policyName"
                         $jsonContent = $jsonContent -replace '%OrganizationId%', $TenantId
                     }
@@ -376,6 +371,13 @@ function Import-IntuneBaseline {
                         continue
                     }
 
+                    # Still there when TenantId is a domain. These settings need the GUID.
+                    if ($jsonContent -match '%OrganizationId%') {
+                        Write-HydrationLog -Message "  Skipped: $displayName - needs the tenant ID as a GUID" -Level Warning
+                        $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status 'Requires the tenant ID as a GUID to fill in %OrganizationId%'
+                        continue
+                    }
+
                     # Prepare import body using canonical baseline payload builder
                     $importBody = ConvertTo-HydrationBaselinePayload -PolicyContent $policyContent -DisplayName $displayName -Endpoint $typeEndpoint
 
@@ -432,12 +434,7 @@ function Import-IntuneBaseline {
             try {
                 # Read JSON content and replace %OrganizationId% placeholder with actual tenant ID
                 $jsonContent = Get-Content -LiteralPath $jsonFile.FullName -Raw
-                if ($jsonContent -match '%OrganizationId%') {
-                    if ($TenantId -notmatch '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$') {
-                        Write-HydrationLog -Message "  Skipped: $policyName - needs the tenant ID as a GUID" -Level Warning
-                        $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status 'Requires the tenant ID as a GUID to fill in %OrganizationId%'
-                        continue
-                    }
+                if ($jsonContent -match '%OrganizationId%' -and $TenantId -match '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$') {
                     Write-Verbose "Replacing %OrganizationId% with tenant ID in $policyName"
                     $jsonContent = $jsonContent -replace '%OrganizationId%', $TenantId
                 }
@@ -473,6 +470,13 @@ function Import-IntuneBaseline {
 
                 if ($existingListFailed) {
                     $results += New-HydrationLookupFailedResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName"
+                    continue
+                }
+
+                # Still there when TenantId is a domain. These settings need the GUID.
+                if ($jsonContent -match '%OrganizationId%') {
+                    Write-HydrationLog -Message "  Skipped: $displayName - needs the tenant ID as a GUID" -Level Warning
+                    $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status 'Requires the tenant ID as a GUID to fill in %OrganizationId%'
                     continue
                 }
 

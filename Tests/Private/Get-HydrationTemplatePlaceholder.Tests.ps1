@@ -190,6 +190,8 @@ Describe 'Get-HydrationTemplatePlaceholder' {
         @{ Value = 'YOUR-DOMAIN' }
         @{ Value = 'YOUR ICCID' }
         @{ Value = 'YOUR TENANT ID' }
+        @{ Value = 'YOUR WIFI NETWORK' }
+        @{ Value = 'YOUR DEVICE' }
         @{ Value = 'https://<YourTenant>.sharepoint.com' }
         @{ Value = 'YourGroupId' }
         @{ Value = 'REPLACE_TENANT' }

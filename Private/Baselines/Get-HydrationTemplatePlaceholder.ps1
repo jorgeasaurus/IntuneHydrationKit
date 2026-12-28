@@ -65,10 +65,12 @@ function Get-HydrationTemplatePlaceholder {
             return $true
         }
 
-        # 'YOURDOMAIN', 'YOUR-DOMAIN', 'YOUR ICCID' and 'YOUR TENANT ID' are tokens. Longer text, such as 'YOUR DEVICE IS MANAGED', is not.
-        if ($Value -cmatch '^\s*YOUR(?!(?:S|SELF|-PC)\s*$)[A-Z0-9_-]+\s*$' -or
-            $Value -cmatch '^\s*YOUR (?!(?:ORGANI[SZ]ATION|COMPANY|DEVICE|COMPUTER|PHONE|PC)\s*$)[A-Z0-9_-]+\s*$' -or
-            $Value -cmatch '^\s*YOUR(?: [A-Z0-9_-]+)+ (?:ID|NAME|DOMAIN|URL|KEY|TOKEN|PASSWORD|SSID)\s*$') {
+        # An all-caps value that starts with YOUR is a token, unless it is a known real value or reads as a sentence,
+        # such as 'YOUR DEVICE IS MANAGED'.
+        $trimmedValue = $Value.Trim()
+        if ($trimmedValue -cmatch '^YOUR[A-Z0-9 _-]+$' -and
+            $trimmedValue -cnotmatch '^YOUR(?:S|SELF|-PC| ORGANI[SZ]ATION)$' -and
+            $trimmedValue -cnotmatch ' (?:IS|ARE|WAS|HAS|HAVE|WILL|MUST|MAY|CAN|SHOULD) ') {
             return $true
         }
 

@@ -123,6 +123,16 @@ Describe 'Import-IntuneBaseline' {
             $results[0].Action | Should -Be 'Skipped'
             $results[0].Status | Should -BeLike '*tenant ID as a GUID*'
             Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+
+            # A policy that is already there needs no GUID
+            Mock Get-GraphPagedResults {
+                param($Uri, $ProcessItems)
+                $items = @(@{ id = 'p-1'; name = '[IHD] Needs GUID'; displayName = '[IHD] Needs GUID'; description = 'Imported by Intune Hydration Kit' })
+                if ($ProcessItems) { & $ProcessItems $items } else { $items }
+            } -ModuleName IntuneHydrationKit
+            $rerun = @(Import-IntuneBaseline -BaselinePath $root -TenantId 'contoso.onmicrosoft.com' -Confirm:$false)
+            $rerun | Should -HaveCount 1
+            $rerun[0].Status | Should -Be 'Already exists'
         }
 
         It 'Should import and delete end-to-end when an explicit BaselinePath contains literal brackets' {
