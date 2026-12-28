@@ -45,7 +45,8 @@ function Get-HydrationTokenViaBrowser {
 
     try {
         Write-Information (Format-HydrationDisplayMessage -Message "Opening browser for Microsoft Graph sign-in" -Style 'Info') -InformationAction Continue
-        Start-Process $authUri | Out-Null
+        # Always launch the browser regardless of -WhatIf/-Confirm (sign-in is required even for dry-run queries)
+        Start-Process -FilePath $authUri -WhatIf:$false -Confirm:$false | Out-Null
 
         $contextTask = $listener.GetContextAsync()
         if (-not $contextTask.Wait([TimeSpan]::FromMinutes(5))) {

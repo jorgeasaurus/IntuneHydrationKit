@@ -212,6 +212,42 @@ Describe 'Browser authentication helpers' {
         }
     }
 
+    Context 'Get-HydrationTokenViaBrowser' {
+        It 'Should launch the browser with WhatIf and Confirm disabled even when WhatIfPreference is active' {
+            $script:capturedStartProcessParams = @{}
+            Mock Start-Process {
+                foreach ($key in $PesterBoundParameters.Keys) {
+                    $script:capturedStartProcessParams[$key] = $PesterBoundParameters[$key]
+                }
+                throw 'browser-launch-verified'
+            }
+
+            $originalWhatIfPreference = $WhatIfPreference
+            $originalConfirmPreference = $ConfirmPreference
+            try {
+                $WhatIfPreference = $true
+                $ConfirmPreference = 'Low'
+
+                {
+                    Get-HydrationTokenViaBrowser `
+                        -ClientId '14d82eec-204b-4c2f-b7e8-296a70dab67e' `
+                        -TenantId 'organizations' `
+                        -AuthorityHost 'https://login.microsoftonline.com' `
+                        -Scopes @('https://graph.microsoft.com/User.Read')
+                } | Should -Throw '*browser-launch-verified*'
+            } finally {
+                $WhatIfPreference = $originalWhatIfPreference
+                $ConfirmPreference = $originalConfirmPreference
+            }
+
+            $script:capturedStartProcessParams['FilePath'] | Should -Match '^https://login\.microsoftonline\.com/organizations/oauth2/v2\.0/authorize\?'
+            $script:capturedStartProcessParams.ContainsKey('WhatIf') | Should -BeTrue
+            [bool]$script:capturedStartProcessParams['WhatIf'] | Should -BeFalse
+            $script:capturedStartProcessParams.ContainsKey('Confirm') | Should -BeTrue
+            [bool]$script:capturedStartProcessParams['Confirm'] | Should -BeFalse
+        }
+    }
+
     Context 'Connect-HydrationGraphViaBrowser' {
         BeforeEach {
             Mock Get-HydrationGraphEnvironmentInfo {
