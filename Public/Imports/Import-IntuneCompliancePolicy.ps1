@@ -393,7 +393,7 @@ function Import-IntuneCompliancePolicy {
                 if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                     $null = Update-HydrationGraphTokenIfNeeded
                 }
-                $newScript = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/deviceComplianceScripts" -Body ($scriptBody | ConvertTo-Json -Depth 10) -ContentType "application/json" -ErrorAction Stop
+                $newScript = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/deviceComplianceScripts" -Body ($scriptBody | ConvertTo-Json -Depth 10) -ContentType "application/json" -ErrorAction Stop
                 $scriptId = $newScript.id
                 $existingComplianceScripts[$scriptDisplayName] = $scriptId
             } else {
@@ -428,7 +428,7 @@ function Import-IntuneCompliancePolicy {
             if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                 $null = Update-HydrationGraphTokenIfNeeded
             }
-            $null = Invoke-MgGraphRequest -Method POST -Uri $endpoint -Body ($importBody | ConvertTo-Json -Depth 100) -ContentType 'application/json' -ErrorAction Stop
+            $null = Invoke-HydrationGraphPost -Uri $endpoint -Body ($importBody | ConvertTo-Json -Depth 100) -ContentType 'application/json' -ErrorAction Stop
             Write-HydrationLog -Message "  Created: $displayName" -Level Info
             $results += New-HydrationResult -Name $displayName -Path $templateFile.FullName -Type 'CompliancePolicy' -Action 'Created' -Status 'Success'
         } catch {

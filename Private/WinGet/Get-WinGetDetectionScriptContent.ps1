@@ -9,13 +9,19 @@ function Get-WinGetDetectionScriptContent {
         [string]$DisplayName,
 
         [Parameter()]
-        [string]$Publisher
+        [string]$Publisher,
+
+        # Names in the uninstall registry, for an app that installs under another name than DisplayName
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [string[]]$RegistryDisplayNames = @()
     )
 
     $escapedPackageIdentifier = $PackageIdentifier -replace "'", "''"
     $escapedPackageIdentifierPattern = [regex]::Escape($PackageIdentifier) -replace "'", "''"
     $escapedDisplayName = $DisplayName -replace "'", "''"
     $escapedPublisher = $Publisher -replace "'", "''"
+    $registryNameList = @($RegistryDisplayNames | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { "'$($_ -replace "'", "''")'" }) -join ', '
     $bootstrapFragment = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-WinGetDetectionLog' -BootstrapMessage 'Bootstrapping WinGet for detection.'
 
     return @"
@@ -23,6 +29,7 @@ function Get-WinGetDetectionScriptContent {
 `$PackageIdentifierPattern = '$escapedPackageIdentifierPattern'
 `$DisplayName = '$escapedDisplayName'
 `$Publisher = '$escapedPublisher'
+`$RegistryDisplayNames = @($registryNameList)
 
 function Write-WinGetDetectionLog {
     [CmdletBinding()]
@@ -73,6 +80,7 @@ function Test-InstalledApplicationRegistry {
         if (-not [string]::IsNullOrWhiteSpace(`$DisplayName)) {
             `$namePatterns += `$DisplayName
         }
+        `$namePatterns += `$RegistryDisplayNames
 
         `$normalizedInstalledName = `$InstalledDisplayName.Trim()
 

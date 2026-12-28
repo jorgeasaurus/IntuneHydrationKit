@@ -57,7 +57,7 @@
                     # Create the service principal
                     Write-Verbose "Service principal not found, creating..."
                     if ($PSCmdlet.ShouldProcess("Intune Provisioning Client", "Create service principal")) {
-                        $newSP = Invoke-MgGraphRequest -Method POST -Uri "v1.0/servicePrincipals" -Body @{ appId = $intuneProvisioningClientAppId } -ErrorAction Stop
+                        $newSP = Invoke-HydrationGraphPost -Uri "v1.0/servicePrincipals" -Body @{ appId = $intuneProvisioningClientAppId } -ErrorAction Stop
                         $servicePrincipalId = $newSP.id
                         Write-Verbose "Created service principal: $servicePrincipalId"
                     }
@@ -150,7 +150,7 @@
             if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                 $null = Update-HydrationGraphTokenIfNeeded
             }
-            $newGroup = Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop
+            $newGroup = Invoke-HydrationGraphPost -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop
 
             # Add service principal as owner if required
             if ($RequiresServicePrincipalOwner -and $servicePrincipalId) {

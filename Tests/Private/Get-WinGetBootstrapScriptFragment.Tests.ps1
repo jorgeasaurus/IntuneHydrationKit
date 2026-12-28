@@ -24,6 +24,13 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
         $result | Should -Not -Match '7zip|7za|Install-WingetWith7Zip'
     }
 
+    It 'Should recognize SYSTEM without its localized account name' {
+        $result = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
+
+        $result.Contains('$isSystem = [System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem') | Should -BeTrue
+        $result | Should -Not -Match 'NT AUTHORITY'
+    }
+
     It 'Should not run or stage executables in folders where standard users can create files' {
         $result = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
 
@@ -34,7 +41,7 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
     It 'Should ignore a winget.exe planted under ProgramData and use the Program Files copy as SYSTEM' {
         $fragment = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
         # The tests do not run as SYSTEM, and the stub files are not real executables.
-        $fragment = $fragment.Replace("[System.Security.Principal.WindowsIdentity]::GetCurrent().Name -eq 'NT AUTHORITY\SYSTEM'", '$true')
+        $fragment = $fragment.Replace("[System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem", '$true')
         $fragment = $fragment.Replace('$versionOutput = & $Path --version 2>&1', '$global:LASTEXITCODE = 0; $versionOutput = ''v1.0''')
         . ([scriptblock]::Create($fragment))
 
@@ -58,7 +65,7 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
 
     It 'Should return only the winget.exe path even when the bootstrap logger writes to stdout' {
         $fragment = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-StdoutLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
-        $fragment = $fragment.Replace("[System.Security.Principal.WindowsIdentity]::GetCurrent().Name -eq 'NT AUTHORITY\SYSTEM'", '$true')
+        $fragment = $fragment.Replace("[System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem", '$true')
         $fragment = $fragment.Replace('$versionOutput = & $Path --version 2>&1', '$global:LASTEXITCODE = 0; $versionOutput = ''v1.0''')
 
         $script:BootstrapLogEntries = [System.Collections.Generic.List[string]]::new()

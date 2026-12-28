@@ -214,5 +214,10 @@ Describe 'Delete mode when existing objects cannot be listed' {
 
         $tokenFailure = @(Import-IntuneEnrollmentProfile -TemplatePath $macTemplateDir -Platform @('macOS') -RemoveExisting -Confirm:$false -WarningAction SilentlyContinue)
         @($tokenFailure | Where-Object { $_.Action -eq 'Failed' }).Name | Should -Contain 'macOS DEP enrollment profiles (ABM Token 1)'
+
+        # Case 3: create mode does not read the failed list as "no profile exists"
+        $createFailure = @(Import-IntuneEnrollmentProfile -TemplatePath $macTemplateDir -Platform @('macOS') -Confirm:$false -WarningAction SilentlyContinue)
+        @($createFailure | Where-Object { $_.Action -eq 'Failed' }) | Should -HaveCount 1
+        Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0 -Exactly -ParameterFilter { $Method -eq 'POST' }
     }
 }

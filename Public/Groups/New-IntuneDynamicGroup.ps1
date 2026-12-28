@@ -88,7 +88,7 @@ function New-IntuneDynamicGroup {
             if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                 $null = Update-HydrationGraphTokenIfNeeded
             }
-            $newGroup = Invoke-MgGraphRequest -Method POST -Uri "beta/groups" -Body $groupBody -ErrorAction Stop
+            $newGroup = Invoke-HydrationGraphPost -Uri "beta/groups" -Body $groupBody -ErrorAction Stop
 
             return New-HydrationResult -Name $newGroup.displayName -Id $newGroup.id -Type 'DynamicGroup' -Action 'Created' -Status 'New group created'
         } else {

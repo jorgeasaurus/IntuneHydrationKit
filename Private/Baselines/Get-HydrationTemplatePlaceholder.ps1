@@ -55,7 +55,8 @@ function Get-HydrationTemplatePlaceholder {
             return $false
         }
 
-        if ($Value -match '(?i)<YOUR[^<>]+>') {
+        # A token is the whole value, or all caps inside a longer value. <YourPhone .../> in XML is not one.
+        if ($Value -match '^\s*<YOUR[^<>/=]+>\s*$' -or $Value -cmatch '<YOUR[A-Z0-9 _-]+>') {
             return $true
         }
 
@@ -63,15 +64,16 @@ function Get-HydrationTemplatePlaceholder {
             return $true
         }
 
-        if ($Value -cmatch '^\s*YOUR(?:[ _-]?[A-Z0-9])+\s*$') {
+        # Text with spaces, such as 'YOUR DEVICE IS MANAGED', is a real value. 'YOUR ICCID' is the one bundled token with a space.
+        if ($Value -cmatch '^\s*(?:YOUR[A-Z0-9_]{3,}|YOUR ICCID)\s*$') {
             return $true
         }
 
-        if ($Value -cmatch '^\s*Your(?:Own)?[A-Z][A-Za-z0-9]*(?:ID|Id|Domain|Tenant|Realm|Site|Url|URL|Title|Text|Token|Password|Network|Ssid|SSID)\s*$') {
+        if ($Value -cmatch '^\s*Your(?:Own)?[A-Z][A-Za-z0-9]*(?:ID|(?<=Tenant|Client|App|Object|Organization)Id|Domain|Tenant|Realm|Site|Url|URL|Title|Text|Token|Password|Network|Ssid|SSID)\s*$') {
             return $true
         }
 
-        if ($Value -cmatch '\bREPLACE_[A-Z0-9_]+\b') {
+        if ($Value -cmatch '\bREPLACE_(?:WITH|ME|THIS)[A-Z0-9_]*\b') {
             return $true
         }
 

@@ -60,4 +60,20 @@ Describe 'Move-HydrationDirectory' {
 
         [System.IO.Directory]::Exists($dest) | Should -BeFalse
     }
+
+    It 'Should copy and then remove the source when the direct move fails' {
+        # A missing destination parent makes Directory.Move throw an IOException, as a cross-volume move does.
+        $workRoot = Join-Path -Path $TestDrive -ChildPath ("move-fallback-" + [guid]::NewGuid().ToString('N'))
+        $src = Join-Path -Path $workRoot -ChildPath 'Source'
+        $dest = Join-Path -Path $workRoot -ChildPath 'MissingParent/[IHD] Dest'
+        [System.IO.Directory]::CreateDirectory((Join-Path -Path $src -ChildPath 'A/B')) | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path -Path $src -ChildPath 'A/B/policy.json'), 'x')
+
+        InModuleScope IntuneHydrationKit -Parameters @{ Src = $src; Dst = $dest } {
+            Move-HydrationDirectory -SourcePath $Src -DestinationPath $Dst
+        }
+
+        [System.IO.File]::ReadAllText((Join-Path -Path $dest -ChildPath 'A/B/policy.json')) | Should -Be 'x'
+        [System.IO.Directory]::Exists($src) | Should -BeFalse
+    }
 }

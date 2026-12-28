@@ -309,6 +309,11 @@ function Import-IntuneBaseline {
                     # Read JSON content and replace %OrganizationId% placeholder with actual tenant ID
                     $jsonContent = Get-Content -LiteralPath $jsonFile.FullName -Raw
                     if ($jsonContent -match '%OrganizationId%') {
+                        if ($TenantId -notmatch '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$') {
+                            Write-HydrationLog -Message "  Skipped: $policyName - needs the tenant ID as a GUID" -Level Warning
+                            $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status 'Requires the tenant ID as a GUID to fill in %OrganizationId%'
+                            continue
+                        }
                         Write-Verbose "Replacing %OrganizationId% with tenant ID in $policyName"
                         $jsonContent = $jsonContent -replace '%OrganizationId%', $TenantId
                     }
@@ -428,6 +433,11 @@ function Import-IntuneBaseline {
                 # Read JSON content and replace %OrganizationId% placeholder with actual tenant ID
                 $jsonContent = Get-Content -LiteralPath $jsonFile.FullName -Raw
                 if ($jsonContent -match '%OrganizationId%') {
+                    if ($TenantId -notmatch '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$') {
+                        Write-HydrationLog -Message "  Skipped: $policyName - needs the tenant ID as a GUID" -Level Warning
+                        $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status 'Requires the tenant ID as a GUID to fill in %OrganizationId%'
+                        continue
+                    }
                     Write-Verbose "Replacing %OrganizationId% with tenant ID in $policyName"
                     $jsonContent = $jsonContent -replace '%OrganizationId%', $TenantId
                 }

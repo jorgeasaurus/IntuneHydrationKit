@@ -133,7 +133,9 @@ function Update-HydrationGraphTokenIfNeeded {
         if ($combinedErrorText -match '\binvalid_grant\b') {
             $script:HydrationState.RefreshToken = $null
             $script:HydrationState.TokenRefreshRetryAfter = $null
+            $reauthenticationHint = " The sign-in can no longer be renewed. Requests fail with HTTP 401 after the current access token expires at $($expiresAt.ToString('u')). Sign in again and rerun to finish the remaining items."
         } else {
+            $reauthenticationHint = ''
             $script:HydrationState.TokenRefreshRetryAfter = [DateTimeOffset]::UtcNow.AddSeconds(60)
         }
 
@@ -142,7 +144,7 @@ function Update-HydrationGraphTokenIfNeeded {
         } else {
             ''
         }
-        $errorMessage = "Failed to refresh Microsoft Graph access token: $exceptionMessage$detailSuffix"
+        $errorMessage = "Failed to refresh Microsoft Graph access token: $exceptionMessage$detailSuffix$reauthenticationHint"
         if ($ThrowOnError) {
             throw
         }

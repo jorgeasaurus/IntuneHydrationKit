@@ -1241,6 +1241,21 @@ Describe 'Import-CISBaseline placeholder substitution and skip guards' {
         }
     }
 
+    It 'Skips a template that needs the tenant GUID when TenantId is a domain' {
+        $source = Join-Path $PSScriptRoot '..\..\Templates\CISBaselines\8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Windows OneDrive automatically.json'
+        $testRoot = Join-Path 'TestDrive:' 'CISOrgIdDomain'
+        $catDir = Join-Path $testRoot '8.0 - Windows 11 Benchmarks'
+        New-Item -Path $catDir -ItemType Directory -Force | Out-Null
+        Copy-Item -LiteralPath $source -Destination $catDir
+
+        $results = @(Import-CISBaseline -BaselinePath $testRoot -TenantId 'contoso.onmicrosoft.com')
+
+        $script:PostedItems.Count | Should -Be 0
+        $results | Should -HaveCount 1
+        $results[0].Action | Should -Be 'Skipped'
+        $results[0].Status | Should -BeLike '*%OrganizationId%*'
+    }
+
     It 'Skips CIS templates with unfilled placeholders in both live and WhatIf modes and imports once customized' {
         $testRoot = Join-Path 'TestDrive:' 'CISPlaceholderSkip'
         $catDir = Join-Path $testRoot '4.0 - CIS Benchmarks'

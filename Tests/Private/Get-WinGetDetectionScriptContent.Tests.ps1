@@ -116,6 +116,33 @@ Describe 'Get-WinGetDetectionScriptContent' {
         Test-InstalledApplicationRegistry | Should -Be $Expected
     }
 
+    It 'Matches <Installed> through the registry names of the bundled <Template> template: <Expected>' -ForEach @(
+        @{ Template = 'git-for-windows'; Installed = 'Git'; Expected = $true }
+        @{ Template = 'git-for-windows'; Installed = 'Git version 2.47.1'; Expected = $true }
+        @{ Template = 'git-for-windows'; Installed = 'Git LFS version 3.5.1'; Expected = $false }
+        @{ Template = 'visual-studio-code'; Installed = 'Microsoft Visual Studio Code'; Expected = $true }
+        @{ Template = 'visual-studio-code'; Installed = 'Microsoft Visual Studio Code (User)'; Expected = $true }
+        @{ Template = 'visual-studio-code'; Installed = 'Microsoft Visual Studio Code Insiders'; Expected = $false }
+        @{ Template = 'power-bi-desktop'; Installed = 'Microsoft Power BI Desktop (x64)'; Expected = $true }
+        @{ Template = 'power-bi-desktop'; Installed = 'Microsoft PowerBI Desktop (x64)'; Expected = $true }
+    ) {
+        $json = Get-Content -LiteralPath (Join-Path $PSScriptRoot "../../Templates/MobileApps/Windows/WinGet/Apps/$Template.json") -Raw -Encoding utf8 | ConvertFrom-Json
+        $PackageIdentifier = $json.packageIdentifier
+        $DisplayName = $json.displayName
+        $Publisher = $json.publisher
+        $scriptContent = Get-WinGetDetectionScriptContent -PackageIdentifier $PackageIdentifier -DisplayName $DisplayName -Publisher $Publisher -RegistryDisplayNames $json.detection.registryDisplayNames
+        . ([scriptblock]::Create([regex]::Match($scriptContent, '(?m)^\$RegistryDisplayNames = .*$').Value))
+        function Write-WinGetDetectionLog { param([string]$Message, [string]$Level = 'INFO') }
+        . ([scriptblock]::Create([regex]::Match($scriptContent, '(?ms)^function Test-InstalledApplicationRegistry \{.*?^\}').Value))
+        Mock Get-ItemProperty {
+            param($Path)
+            if ($Path -like 'HKLM:\SOFTWARE\Microsoft\*') { return @([PSCustomObject]@{ DisplayName = $Installed; Publisher = $Publisher }) }
+            return @()
+        }
+
+        Test-InstalledApplicationRegistry | Should -Be $Expected
+    }
+
     It 'Requires whitespace token boundaries when matching winget list output' {
         $scriptContent = Get-WinGetDetectionScriptContent -PackageIdentifier 'Microsoft.Edge' -DisplayName 'Microsoft Edge' -Publisher 'Microsoft Corporation'
         $scriptContent | Should -Match ([regex]::Escape('if ($LASTEXITCODE -eq 0 -and ($installed -match "(?:^|\s)$PackageIdentifierPattern(?:\s|$)"))'))

@@ -310,7 +310,7 @@ function Invoke-GraphBatchOperation {
                     if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                         $null = Update-HydrationGraphTokenIfNeeded
                     }
-                    $batchResponse = Invoke-MgGraphRequest -Method POST -Uri "beta/`$batch" -Body $batchBody -ErrorAction Stop
+                    $batchResponse = Invoke-HydrationGraphPost -Uri "beta/`$batch" -Body $batchBody -MaxThrottleRetries 0 -ErrorAction Stop
                     Write-Verbose "Batch DELETE response received with $($batchResponse.responses.Count) responses"
                 } catch {
                     if ($retryCount -lt $effectiveMaxRetries) {
@@ -385,7 +385,7 @@ function Invoke-GraphBatchOperation {
                     if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                         $null = Update-HydrationGraphTokenIfNeeded
                     }
-                    $batchResponse = Invoke-MgGraphRequest -Method POST -Uri "beta/`$batch" -Body $batchBodyJson -ContentType 'application/json' -ErrorAction Stop
+                    $batchResponse = Invoke-HydrationGraphPost -Uri "beta/`$batch" -Body $batchBodyJson -ContentType 'application/json' -MaxThrottleRetries 0 -ErrorAction Stop
                 } catch {
                     $statusCode = Get-GraphStatusCode -ErrorRecord $_
                     if ($statusCode -eq 429) {

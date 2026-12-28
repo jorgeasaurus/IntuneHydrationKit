@@ -291,6 +291,58 @@ Describe 'Get-OpenIntuneBaseline' {
             [System.IO.File]::ReadAllText($existingFile) | Should -Be 'survives extract failure'
         }
 
+        It 'Should preserve an existing directory when -Force is specified but the archive has no files' {
+            $destPath = Join-Path -Path $TestDrive -ChildPath 'preserve-on-empty-archive'
+            [System.IO.Directory]::CreateDirectory($destPath) | Out-Null
+            $existingFile = Join-Path -Path $destPath -ChildPath 'keep-me.txt'
+            [System.IO.File]::WriteAllText($existingFile, 'survives empty archive')
+            Mock Expand-Archive { [System.IO.Directory]::CreateDirectory((Join-Path $DestinationPath 'OpenIntuneBaseline-main')) | Out-Null } -ModuleName IntuneHydrationKit
+
+            { Get-OpenIntuneBaseline -DestinationPath $destPath -Force } | Should -Throw -ExpectedMessage '*contains no files*'
+
+            [System.IO.File]::ReadAllText($existingFile) | Should -Be 'survives empty archive'
+        }
+
+        It 'Should put the previous content back when the run is stopped during placement' {
+            $destPath = Join-Path -Path $TestDrive -ChildPath 'restore-on-stop'
+            [System.IO.Directory]::CreateDirectory($destPath) | Out-Null
+            $existingFile = Join-Path -Path $destPath -ChildPath 'keep-me.txt'
+            [System.IO.File]::WriteAllText($existingFile, 'survives stop')
+            # PowerShell.Stop() ends the pipeline as Ctrl+C does: catch blocks are skipped, finally blocks run.
+            $marker = Join-Path -Path $TestDrive -ChildPath 'placement-started'
+            $shell = [powershell]::Create()
+            try {
+                $null = $shell.AddScript({
+                        param($Manifest, $Zip, $Destination, $Marker)
+                        Import-Module $Manifest -Force
+                        & (Get-Module IntuneHydrationKit) {
+                            param($Zip, $Marker)
+                            $script:StopTestZip = $Zip
+                            $script:StopTestMarker = $Marker
+                            function script:Invoke-WebRequest { param($Uri, $OutFile) Copy-Item -LiteralPath $script:StopTestZip -Destination $OutFile }
+                            function script:Move-HydrationDirectory {
+                                param($SourcePath, $DestinationPath)
+                                $null = New-Item -Path $DestinationPath -ItemType Directory
+                                Set-Content -LiteralPath $script:StopTestMarker -Value 'started'
+                                Start-Sleep -Seconds 60
+                            }
+                        } $Zip $Marker
+                        Get-OpenIntuneBaseline -DestinationPath $Destination -Force
+                    }).AddArgument((Join-Path $PSScriptRoot '../../IntuneHydrationKit.psd1')).AddArgument($script:FixtureZip).AddArgument($destPath).AddArgument($marker)
+                $run = $shell.BeginInvoke()
+                $deadline = [datetime]::UtcNow.AddSeconds(30)
+                while (-not (Test-Path -LiteralPath $marker) -and -not $run.IsCompleted -and [datetime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+                Test-Path -LiteralPath $marker | Should -BeTrue
+                Test-Path -LiteralPath $existingFile | Should -BeFalse
+                $shell.Stop()
+            } finally {
+                $shell.Dispose()
+            }
+
+            [System.IO.File]::ReadAllText($existingFile) | Should -Be 'survives stop'
+            @(Get-ChildItem -LiteralPath $TestDrive -Filter '.oib-backup-*' -Force) | Should -BeNullOrEmpty
+        }
+
         It 'Should restore the previous destination when placement fails during -Force overwrite' {
             $destPath = Join-Path -Path $TestDrive -ChildPath 'rollback-on-placement-fail'
             [System.IO.Directory]::CreateDirectory($destPath) | Out-Null

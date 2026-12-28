@@ -164,4 +164,34 @@ Describe 'Get-HydrationTemplatePlaceholder' {
         $stopwatch.ElapsedMilliseconds | Should -BeLessThan 1000
         @($found) | Should -Be @('YOUR_ORGANIZATION_SUPPORT_EMAIL_ADDRESS')
     }
+
+    It 'Does not flag the real value <Value>' -ForEach @(
+        @{ Value = 'YOUR DEVICE IS MANAGED' }
+        @{ Value = 'YOUR ORGANIZATION' }
+        @{ Value = 'YOUR-PC' }
+        @{ Value = 'YOURS' }
+        @{ Value = 'YourPhoneId' }
+        @{ Value = 'REPLACE_EXISTING' }
+        @{ Value = '<rule><YourPhone model="x"/></rule>' }
+    ) {
+        $policy = [PSCustomObject]@{ omaSettings = @([PSCustomObject]@{ value = $Value }) }
+
+        $found = & $script:HydrationModule { param($p) Get-HydrationTemplatePlaceholder -PolicyContent $p } $policy
+        @($found) | Should -BeNullOrEmpty
+    }
+
+    It 'Flags the placeholder <Value>' -ForEach @(
+        @{ Value = '<YOUR WIFI NETWORK>' }
+        @{ Value = '<YourTenant>' }
+        @{ Value = 'https://<YOURSITE>/start' }
+        @{ Value = 'YOURDOMAIN' }
+        @{ Value = 'YOUR_DOMAIN' }
+        @{ Value = 'YourTenantID' }
+        @{ Value = 'REPLACE_WITH_DOMAIN' }
+    ) {
+        $policy = [PSCustomObject]@{ omaSettings = @([PSCustomObject]@{ value = $Value }) }
+
+        $found = & $script:HydrationModule { param($p) Get-HydrationTemplatePlaceholder -PolicyContent $p } $policy
+        @($found) | Should -Be @($Value)
+    }
 }

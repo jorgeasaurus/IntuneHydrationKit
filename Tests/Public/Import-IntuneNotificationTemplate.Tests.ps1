@@ -340,7 +340,10 @@ Describe 'Import-IntuneNotificationTemplate' {
 
             $result = Import-IntuneNotificationTemplate -TemplatePath (Join-Path 'TestDrive:' 'NotifDelete') -RemoveExisting -WhatIf
 
-            $result | Should -BeNullOrEmpty
+            @($result) | Should -HaveCount 1
+            $result.Action | Should -Be 'Skipped'
+            $result.Id | Should -Be 'admin-tmpl'
+            $result.Status | Should -BeLike 'Not deleted: name does not carry the import prefix*'
         }
 
         It 'Should report Skipped Already deleted when DELETE returns <Label>' -ForEach @(

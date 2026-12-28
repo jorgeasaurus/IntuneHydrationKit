@@ -27,7 +27,7 @@ function Get-WinGetExecutablePath {
     `$hydrationRoot = Join-Path -Path `$programFilesRoot -ChildPath 'IntuneHydrationKit'
     `$machineWingetRoot = Join-Path -Path `$hydrationRoot -ChildPath 'WinGet'
     `$machineWingetExe = Join-Path -Path `$machineWingetRoot -ChildPath 'winget.exe'
-    `$isSystem = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name -eq 'NT AUTHORITY\SYSTEM'
+    `$isSystem = [System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem
 
     function Test-WinGetExecutable {
         param(

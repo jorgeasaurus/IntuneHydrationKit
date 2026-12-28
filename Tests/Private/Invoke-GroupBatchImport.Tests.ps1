@@ -2,6 +2,7 @@
 
 BeforeAll {
     # Import the function under test and its dependencies
+    . (Join-Path $PSScriptRoot '../../Private/Graph/Invoke-HydrationGraphPost.ps1')
     $functionPath = Join-Path $PSScriptRoot '..\..\Private\Groups\Invoke-GroupBatchImport.ps1'
     $newHydrationResultPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\New-HydrationResult.ps1'
     $newHydrationNameTablePath = Join-Path $PSScriptRoot '..\..\Private\Hydration\New-HydrationNameTable.ps1'
@@ -704,8 +705,10 @@ Describe 'Invoke-GroupBatchImport' {
             # 400 on the create-with-owner request falls back to one plain create, which is refused too.
             @{ Status = 400; Creates = 2 }
             @{ Status = 409; Creates = 1 }
-            @{ Status = 429; Creates = 1 }
+            # 429 means that Graph did no work, so the POST helper tries three more times.
+            @{ Status = 429; Creates = 4 }
         ) {
+            Mock Start-Sleep
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
                 $exception = [System.Exception]::new('Invalid request')
                 $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue $Status
@@ -1180,5 +1183,14 @@ Describe 'Invoke-GroupBatchImport' {
             $result | Should -HaveCount 1
             $result[0].Action | Should -Be 'Skipped'
         }
+    }
+
+    It 'Should ask for confirmation before it creates groups' {
+        $tokens = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "$PSScriptRoot/../../Private/Groups/Invoke-GroupBatchImport.ps1").Path, [ref]$tokens, [ref]$null)
+        $prompts = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and "$($node.Member)" -eq 'ShouldProcess' }, $true))
+
+        # Group delete, group create and service principal create
+        $prompts | Should -HaveCount 3
     }
 }

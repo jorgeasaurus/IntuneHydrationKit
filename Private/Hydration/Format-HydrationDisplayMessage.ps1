@@ -86,7 +86,8 @@ function Format-HydrationDisplayMessage {
         return $plainMessage
     }
 
-    if ($PSStyle.OutputRendering -eq [System.Management.Automation.OutputRendering]::PlainText) {
+    # $PSStyle and the OutputRendering type exist only from PowerShell 7.2, so compare the name, not the type.
+    if ($null -eq $PSStyle -or [string]$PSStyle.OutputRendering -eq 'PlainText') {
         return $plainMessage
     }
 

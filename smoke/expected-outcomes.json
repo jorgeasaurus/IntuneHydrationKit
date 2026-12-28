@@ -636,6 +636,42 @@
       },
       "reason": "Template contains unfilled org-specific placeholder(s) (FolderName, FolderID); both tools skip it until customized.",
       "added": "2026-12-23"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - Universal Print Provisioning",
+      "templatePath": "CISBaselines/8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Universal Print Provisioning.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURPRINTERCLOUDDEVICEID>, <YOURPRINTERNAME>, <YOURPRINTERSHAREDID>); both tools skip it until customized.",
+      "added": "2026-12-28"
+    },
+    {
+      "category": "cisBaselines",
+      "name": "Baseline - iOS - Lock Screen Message",
+      "templatePath": "CISBaselines/2.0 - Apple Benchmarks/Apple iOS Benchmarks/Baseline - iOS - Lock Screen Message.json",
+      "phase": "create",
+      "expect": {
+        "module": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        },
+        "webapp": {
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
+        }
+      },
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURLOCKSCREENMESSAGE>); both tools skip it until customized.",
+      "added": "2026-12-28"
     }
   ]
 }
