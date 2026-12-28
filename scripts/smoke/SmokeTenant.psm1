@@ -172,7 +172,7 @@ function Test-SmokeCollectionUnavailable {
 function Invoke-SmokeGraphRequest {
     <#
     .SYNOPSIS
-        Sends one Graph request with the token. Retries 429 and 5xx up to three times.
+        Sends one Graph request with the token. Retries 429, 5xx, and a lost or stalled connection up to three times.
     .DESCRIPTION
         Refuses any method other than GET while $env:SMOKE_GRAPH_READ_ONLY is 'true'. Errors are thrown
         unchanged; Get-SmokeHttpStatus reads their status.
@@ -200,10 +200,18 @@ function Invoke-SmokeGraphRequest {
 
     for ($attempt = 0; ; $attempt++) {
         try {
-            return Invoke-RestMethod -Method $Method -Uri $Uri -Authentication Bearer -Token $AccessToken -ErrorAction Stop
+            # Without a timeout, one stalled request holds the job until its time limit.
+            return Invoke-RestMethod -Method $Method -Uri $Uri -Authentication Bearer -Token $AccessToken -TimeoutSec 60 -ErrorAction Stop
         } catch {
             $status = Get-SmokeHttpStatus -ErrorRecord $_
-            if ($attempt -ge $MaxRetry -or ($status -ne 429 -and $status -lt 500)) {
+            # GET and DELETE are safe to send again: a DELETE that did arrive makes the next one answer not-found.
+            $isConnectionFailure = $status -eq 0 -and (
+                $_.Exception -is [System.Net.Http.HttpRequestException] -or
+                $_.Exception -is [System.OperationCanceledException] -or
+                $_.Exception -is [System.TimeoutException] -or
+                $_.Exception -is [System.IO.IOException]
+            )
+            if ($attempt -ge $MaxRetry -or ($status -ne 429 -and $status -lt 500 -and -not $isConnectionFailure)) {
                 throw
             }
             Start-Sleep -Seconds ([math]::Pow(2, $attempt + 1))

@@ -92,6 +92,47 @@ Describe 'Test-SmokeName -CaseSensitive' {
     }
 }
 
+Describe 'Invoke-SmokeGraphRequest' {
+    BeforeEach {
+        $script:RequestState = @{ Calls = 0; FailFirst = 1; Exception = $null }
+        Mock Invoke-RestMethod {
+            $RequestState.Calls++
+            if ($RequestState.Calls -le $RequestState.FailFirst) { throw $RequestState.Exception }
+            return @{ id = 'object-1' }
+        } -ModuleName SmokeTenant
+    }
+
+    It 'Sends <Method> again after <Case>' -ForEach @(
+        @{ Method = 'GET'; Case = 'a lost connection'; Exception = [System.Net.Http.HttpRequestException]::new('An error occurred while sending the request.') }
+        @{ Method = 'DELETE'; Case = 'a lost connection'; Exception = [System.Net.Http.HttpRequestException]::new('An error occurred while sending the request.') }
+        @{ Method = 'GET'; Case = 'a timeout'; Exception = [System.Threading.Tasks.TaskCanceledException]::new('The request was canceled.') }
+    ) {
+        $script:RequestState.Exception = $Exception
+
+        (Invoke-SmokeGraphRequest -Method $Method -Uri 'https://graph.microsoft.com/beta/groups/1' -AccessToken $script:Token).id | Should -Be 'object-1'
+
+        $script:RequestState.Calls | Should -Be 2
+        Should -Invoke Invoke-RestMethod -ModuleName SmokeTenant -Times 2 -Exactly -ParameterFilter { $TimeoutSec -eq 60 }
+    }
+
+    It 'Stops after three retries of a lost connection' {
+        $script:RequestState.FailFirst = 99
+        $script:RequestState.Exception = [System.Net.Http.HttpRequestException]::new('Connection lost')
+
+        { Invoke-SmokeGraphRequest -Method GET -Uri 'https://graph.microsoft.com/beta/groups/1' -AccessToken $script:Token } | Should -Throw '*Connection lost*'
+
+        $script:RequestState.Calls | Should -Be 4
+    }
+
+    It 'Does not retry an error that is not from the connection' {
+        $script:RequestState.Exception = [System.InvalidOperationException]::new('Bad input')
+
+        { Invoke-SmokeGraphRequest -Method GET -Uri 'https://graph.microsoft.com/beta/groups/1' -AccessToken $script:Token } | Should -Throw '*Bad input*'
+
+        $script:RequestState.Calls | Should -Be 1
+    }
+}
+
 Describe 'Get-SmokeInventory' {
     BeforeAll {
         $tenant = New-TestTenant
