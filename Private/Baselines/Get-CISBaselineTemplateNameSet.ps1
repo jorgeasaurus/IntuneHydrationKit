@@ -13,11 +13,11 @@ function Get-CISBaselineTemplateNameSet {
     )
 
     $templateNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    $templateFiles = Get-ChildItem -Path $Path -Filter "*.json" -File -Recurse
+    $templateFiles = Get-ChildItem -LiteralPath $Path -Filter "*.json" -File -Recurse
 
     foreach ($templateFile in $templateFiles) {
         try {
-            $templateContent = Get-Content -Path $templateFile.FullName -Raw -Encoding utf8 | ConvertFrom-Json -ErrorAction Stop
+            $templateContent = Get-Content -LiteralPath $templateFile.FullName -Raw -Encoding utf8 | ConvertFrom-Json -ErrorAction Stop
             if ($Platform -and $Platform -notcontains 'All') {
                 $mappedPlatforms = @(Resolve-CISBaselineTemplatePlatform -TemplateContent $templateContent -TemplateFile $templateFile -BaselinePath $Path -PlatformValueMapping $PlatformValueMapping)
                 if ($mappedPlatforms.Count -eq 0 -or -not ($mappedPlatforms | Where-Object { $_ -in $Platform })) {

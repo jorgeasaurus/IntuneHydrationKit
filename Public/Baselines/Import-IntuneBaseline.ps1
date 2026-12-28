@@ -108,7 +108,16 @@ function Import-IntuneBaseline {
             $deleteEndpoints += 'beta/deviceAppManagement/iosManagedAppProtections'
         }
 
-        $policiesToDelete = @(Get-HydrationDeleteCandidates -Endpoint $deleteEndpoints -KnownTemplateNames $knownTemplateNames)
+        $listFailures = [System.Collections.Generic.List[object]]::new()
+        $policiesToDelete = @(Get-HydrationDeleteCandidates -Endpoint $deleteEndpoints -KnownTemplateNames $knownTemplateNames -ListFailures $listFailures)
+        foreach ($failure in $listFailures) {
+            if ($failure.PSObject.Properties['IsVerificationFailure'] -and $failure.IsVerificationFailure) {
+                $errorDetail = Get-GraphErrorDetail -ErrorRecord $failure.ErrorRecord
+                $results += New-HydrationResult -Name $failure.Endpoint -Id $failure.Id -Type 'BaselinePolicy' -Action 'Failed' -Status $failure.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+            } else {
+                $results += New-HydrationLookupFailedResult -Name $failure.Endpoint -Type 'BaselinePolicy' -Delete -ErrorRecord $failure.ErrorRecord
+            }
+        }
 
         if ($policiesToDelete.Count -eq 0) {
             Write-Verbose "No baseline policies found to delete"
@@ -143,7 +152,7 @@ function Import-IntuneBaseline {
         'Android' = @('BYOD', 'byod')
     }
 
-    $osFolders = Get-ChildItem -Path $BaselinePath -Directory | Where-Object {
+    $osFolders = Get-ChildItem -LiteralPath $BaselinePath -Directory | Where-Object {
         $_.Name -notmatch '^\.'
     }
 
@@ -170,12 +179,12 @@ function Import-IntuneBaseline {
 
     foreach ($osFolder in $osFolders) {
         # Get policy type subfolders within each OS folder
-        $subFolders = Get-ChildItem -Path $osFolder.FullName -Directory | Where-Object {
-            $_.Name -notmatch '^\.' -and (Get-ChildItem -Path $_.FullName -Filter "*.json" -File -Recurse).Count -gt 0
+        $subFolders = Get-ChildItem -LiteralPath $osFolder.FullName -Directory | Where-Object {
+            $_.Name -notmatch '^\.' -and (Get-ChildItem -LiteralPath $_.FullName -Filter "*.json" -File -Recurse).Count -gt 0
         }
 
         foreach ($subFolder in $subFolders) {
-            $jsonFiles = Get-ChildItem -Path $subFolder.FullName -Filter "*.json" -File -Recurse
+            $jsonFiles = Get-ChildItem -LiteralPath $subFolder.FullName -Filter "*.json" -File -Recurse
             $totalPolicies += $jsonFiles.Count
             $policyTypefolders += @{
                 Folder     = $subFolder
@@ -200,15 +209,16 @@ function Import-IntuneBaseline {
 
     # Pre-fetch existing policies from selected template endpoints to avoid repeated API calls
     $endpointPolicyCache = @{}
+    $failedCacheEndpoints = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $uniqueEndpointSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($policyFolder in $activePolicyFolders) {
         $folderName = $policyFolder.PolicyType
-        $jsonFiles = Get-ChildItem -Path $policyFolder.Folder.FullName -Filter "*.json" -File -Recurse
+        $jsonFiles = Get-ChildItem -LiteralPath $policyFolder.Folder.FullName -Filter "*.json" -File -Recurse
 
         if ($folderName -in $intuneManagementFolders) {
             foreach ($jsonFile in $jsonFiles) {
                 try {
-                    $templateContent = Get-Content -Path $jsonFile.FullName -Raw | ConvertFrom-Json
+                    $templateContent = Get-Content -LiteralPath $jsonFile.FullName -Raw | ConvertFrom-Json
                     $odataType = $templateContent.'@odata.type'
                     if ($appProtectionODataTypes.Contains($odataType) -and -not $appProtectionODataTypesInScope.Contains($odataType)) {
                         continue
@@ -256,8 +266,8 @@ function Import-IntuneBaseline {
                 }
             }
         } catch {
-            # Endpoint might not support listing, continue without cache for this endpoint
-            Write-Verbose "Could not cache policies from $cacheEndpoint - will check individually"
+            Write-Warning "Could not list existing policies from $cacheEndpoint`: $_"
+            [void]$failedCacheEndpoints.Add($cacheEndpoint)
         }
     }
 
@@ -282,7 +292,7 @@ function Import-IntuneBaseline {
             continue
         }
 
-        $jsonFiles = Get-ChildItem -Path $folder.FullName -Filter "*.json" -File -Recurse
+        $jsonFiles = Get-ChildItem -LiteralPath $folder.FullName -Filter "*.json" -File -Recurse
         $folderIndex++
         $logParams = @{
             Message = "Preparing OpenIntuneBaseline folder ($folderIndex/$($activePolicyFolders.Count)): $osName/$folderName ($($jsonFiles.Count) templates)"
@@ -297,8 +307,8 @@ function Import-IntuneBaseline {
 
                 try {
                     # Read JSON content and replace %OrganizationId% placeholder with actual tenant ID
-                    $jsonContent = Get-Content -Path $jsonFile.FullName -Raw
-                    if ($jsonContent -match '%OrganizationId%') {
+                    $jsonContent = Get-Content -LiteralPath $jsonFile.FullName -Raw
+                    if ($jsonContent -match '%OrganizationId%' -and $TenantId -match '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$') {
                         Write-Verbose "Replacing %OrganizationId% with tenant ID in $policyName"
                         $jsonContent = $jsonContent -replace '%OrganizationId%', $TenantId
                     }
@@ -356,6 +366,18 @@ function Import-IntuneBaseline {
                         continue
                     }
 
+                    if ($failedCacheEndpoints.Contains($typeEndpoint)) {
+                        $results += New-HydrationLookupFailedResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName"
+                        continue
+                    }
+
+                    # Still there when TenantId is a domain. These settings need the GUID.
+                    if ($jsonContent -match '%OrganizationId%') {
+                        Write-HydrationLog -Message "  Skipped: $displayName - needs the tenant ID as a GUID" -Level Warning
+                        $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status 'Requires the tenant ID as a GUID to fill in %OrganizationId%'
+                        continue
+                    }
+
                     # Prepare import body using canonical baseline payload builder
                     $importBody = ConvertTo-HydrationBaselinePayload -PolicyContent $policyContent -DisplayName $displayName -Endpoint $typeEndpoint
 
@@ -390,6 +412,7 @@ function Import-IntuneBaseline {
 
         # Pre-fetch existing policies for this endpoint to avoid repeated API calls (page through all results)
         $existingPolicies = New-HydrationNameTable
+        $existingListFailed = $false
         try {
             Get-GraphPagedResults -Uri "beta/$endpoint" -ProcessItems {
                 param($items)
@@ -401,8 +424,8 @@ function Import-IntuneBaseline {
                 }
             }
         } catch {
-            # Endpoint might not support listing, continue without cache
-            Write-Verbose "Could not cache policies from $endpoint - will check individually"
+            Write-Warning "Could not list existing policies from $endpoint`: $_"
+            $existingListFailed = $true
         }
 
         foreach ($jsonFile in $jsonFiles) {
@@ -410,8 +433,8 @@ function Import-IntuneBaseline {
 
             try {
                 # Read JSON content and replace %OrganizationId% placeholder with actual tenant ID
-                $jsonContent = Get-Content -Path $jsonFile.FullName -Raw
-                if ($jsonContent -match '%OrganizationId%') {
+                $jsonContent = Get-Content -LiteralPath $jsonFile.FullName -Raw
+                if ($jsonContent -match '%OrganizationId%' -and $TenantId -match '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$') {
                     Write-Verbose "Replacing %OrganizationId% with tenant ID in $policyName"
                     $jsonContent = $jsonContent -replace '%OrganizationId%', $TenantId
                 }
@@ -442,6 +465,18 @@ function Import-IntuneBaseline {
                 if ($existingPolicy -and $ImportMode -eq 'SkipIfExists') {
                     Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
                     $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status 'Already exists'
+                    continue
+                }
+
+                if ($existingListFailed) {
+                    $results += New-HydrationLookupFailedResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName"
+                    continue
+                }
+
+                # Still there when TenantId is a domain. These settings need the GUID.
+                if ($jsonContent -match '%OrganizationId%') {
+                    Write-HydrationLog -Message "  Skipped: $displayName - needs the tenant ID as a GUID" -Level Warning
+                    $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status 'Requires the tenant ID as a GUID to fill in %OrganizationId%'
                     continue
                 }
 

@@ -55,14 +55,32 @@ function Import-IntuneAppProtectionPolicy {
     # Prefetch existing policies from selected platform endpoints
     # Note: App protection policies don't support $select for description, so we fetch all properties
     $existingPolicies = New-HydrationNameTable
+    $existingPolicyList = [System.Collections.Generic.List[object]]::new()
+    $seenPolicyIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $failedListEndpoints = @()
+    $failedListErrors = @{}
     foreach ($endpoint in @($endpointInfo | ForEach-Object { $_.Endpoint } | Select-Object -Unique)) {
         try {
             $listUri = $endpoint
             do {
+                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                    $null = Update-HydrationGraphTokenIfNeeded
+                }
                 $existing = Invoke-MgGraphRequest -Method GET -Uri $listUri -ErrorAction Stop
                 foreach ($policy in $existing.value) {
                     if ($policy.displayName) {
                         $isTagged = Test-HydrationKitObject -Description $policy.description
+                        $policyId = [string]$policy.id
+                        if ([string]::IsNullOrWhiteSpace($policyId) -or $seenPolicyIds.Add($policyId)) {
+                            $existingPolicyList.Add(@{
+                                    Name        = $policy.displayName
+                                    Id          = $policy.id
+                                    Description = $policy.description
+                                    Endpoint    = $endpoint
+                                    IsTagged    = $isTagged
+                                })
+                        }
+
                         if (-not $existingPolicies.ContainsKey($policy.displayName)) {
                             $existingPolicies[$policy.displayName] = @{
                                 Id          = $policy.id
@@ -84,6 +102,8 @@ function Import-IntuneAppProtectionPolicy {
             } while ($listUri)
         } catch {
             Write-Warning "Could not retrieve existing policies from $endpoint`: $_"
+            $failedListEndpoints += $endpoint
+            $failedListErrors[$endpoint] = $_
         }
     }
 
@@ -93,10 +113,14 @@ function Import-IntuneAppProtectionPolicy {
         # Load template names to scope deletes to only policies this kit would create
         $knownTemplateNames = Get-TemplateDisplayNames -TemplateFiles $templateFiles
 
+        foreach ($failedEndpoint in $failedListEndpoints) {
+            $results += New-HydrationLookupFailedResult -Name $failedEndpoint -Type 'AppProtection' -Delete -ErrorRecord $failedListErrors[$failedEndpoint]
+        }
+
         # Group policies by endpoint for batch deletion
         $policiesByEndpoint = @{}
-        foreach ($policyName in $existingPolicies.Keys) {
-            $policyInfo = $existingPolicies[$policyName]
+        foreach ($policyInfo in $existingPolicyList) {
+            $policyName = $policyInfo.Name
 
             $deleteDecision = Resolve-HydrationMarkedDeleteCandidate `
                 -Name $policyName `
@@ -104,7 +128,13 @@ function Import-IntuneAppProtectionPolicy {
                 -KnownTemplateNames $knownTemplateNames `
                 -FullObjectUri "$($policyInfo.Endpoint)/$($policyInfo.Id)"
             if (-not $deleteDecision.IsMatch) {
-                Write-Verbose "Skipping '$policyName' - $($deleteDecision.Message)"
+                if ($deleteDecision.PSObject.Properties['VerificationFailed'] -and $deleteDecision.VerificationFailed) {
+                    Write-HydrationLog -Message "  Failed: $policyName - $($deleteDecision.Message)" -Level Warning
+                    $errorDetail = Get-GraphErrorDetail -ErrorRecord $deleteDecision.ErrorRecord
+                    $results += New-HydrationResult -Name $policyName -Id $policyInfo.Id -Type 'AppProtection' -Action 'Failed' -Status $deleteDecision.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+                } else {
+                    Write-Verbose "Skipping '$policyName' - $($deleteDecision.Message)"
+                }
                 continue
             }
 
@@ -178,6 +208,11 @@ function Import-IntuneAppProtectionPolicy {
             if ($matchedExistingName) {
                 Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
                 $results += New-HydrationResult -Name $displayName -Id $existingPolicies[$matchedExistingName].Id -Path $templateFile.FullName -Type 'AppProtection' -Action 'Skipped' -Status 'Already exists'
+                continue
+            }
+
+            if ($endpoint -in $failedListEndpoints) {
+                $results += New-HydrationLookupFailedResult -Name $displayName -Path $templateFile.FullName -Type 'AppProtection'
                 continue
             }
 

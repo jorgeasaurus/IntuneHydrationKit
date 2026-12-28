@@ -39,7 +39,11 @@ function Import-HydrationEnrollmentStatusPage {
             $safeOrigEspName = $TemplateBaseName -replace "'", "''"
             $espFilter += " or displayName eq '$safeOrigEspName'"
         }
-        $existingESP = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/deviceEnrollmentConfigurations?`$filter=$espFilter" -ErrorAction Stop
+        $encodedEspFilter = [System.Uri]::EscapeDataString($espFilter)
+        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+            $null = Update-HydrationGraphTokenIfNeeded
+        }
+        $existingESP = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/deviceEnrollmentConfigurations?`$filter=$encodedEspFilter" -ErrorAction Stop
 
         $espCandidates = @($existingESP.value | Where-Object { $_.'@odata.type' -eq '#microsoft.graph.windows10EnrollmentCompletionPageConfiguration' })
         $existingMatch = Select-HydrationExistingMatch -Candidates $espCandidates -Name $ProfileName -LegacyName $TemplateBaseName -PreferTagged
@@ -79,7 +83,10 @@ function Import-HydrationEnrollmentStatusPage {
             disableUserStatusTrackingAfterFirstUser = $Template.disableUserStatusTrackingAfterFirstUser
         }
 
-        $newESP = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/deviceEnrollmentConfigurations" -Body $espBody -ErrorAction Stop
+        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+            $null = Update-HydrationGraphTokenIfNeeded
+        }
+        $newESP = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/deviceEnrollmentConfigurations" -Body $espBody -ErrorAction Stop
 
         Write-HydrationLog -Message "  Created: $ProfileName" -Level Info
         return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'EnrollmentStatusPage' -Id $newESP.id -Action 'Created' -Status 'Success'

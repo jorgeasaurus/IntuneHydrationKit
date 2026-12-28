@@ -32,12 +32,18 @@ function Import-HydrationDepEnrollmentProfile {
     )
 
     try {
+        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+            $null = Update-HydrationGraphTokenIfNeeded
+        }
         $existingDEP = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/depOnboardingSettings" -ErrorAction Stop
 
         # Flatten profiles across all DEP tokens, then apply the canonical match policy
         $allDepProfiles = @()
         foreach ($depToken in $existingDEP.value) {
-            $depProfiles = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/depOnboardingSettings/$($depToken.id)/enrollmentProfiles" -ErrorAction SilentlyContinue
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
+            $depProfiles = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/depOnboardingSettings/$($depToken.id)/enrollmentProfiles" -ErrorAction Stop
             if ($depProfiles.value) {
                 $allDepProfiles += @($depProfiles.value)
             }
@@ -67,7 +73,10 @@ function Import-HydrationDepEnrollmentProfile {
 
         # Create profile under the first DEP token
         $depTokenId = $existingDEP.value[0].id
-        $newProfile = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/depOnboardingSettings/$depTokenId/enrollmentProfiles" -Body $jsonBody -ContentType "application/json" -OutputType PSObject -ErrorAction Stop
+        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+            $null = Update-HydrationGraphTokenIfNeeded
+        }
+        $newProfile = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/depOnboardingSettings/$depTokenId/enrollmentProfiles" -Body $jsonBody -ContentType "application/json" -OutputType PSObject -ErrorAction Stop
 
         Write-HydrationLog -Message "  Created: $ProfileName" -Level Info
         return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'MacOSDEPEnrollmentProfile' -Id $newProfile.id -Action 'Created' -Status 'Success'

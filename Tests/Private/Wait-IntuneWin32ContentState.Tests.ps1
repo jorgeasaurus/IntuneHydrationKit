@@ -1,6 +1,9 @@
 #Requires -Modules Pester
 
 BeforeAll {
+    . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphPost.ps1
+    . $PSScriptRoot/../../Private/Graph/Get-GraphStatusCode.ps1
+    . $PSScriptRoot/../../Private/Graph/Get-HydrationBatchRetryAfterSeconds.ps1
     . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphRequest.ps1
     . $PSScriptRoot/../../Private/WinGet/Get-IntuneWin32UploadPolicy.ps1
     . $PSScriptRoot/../../Private/WinGet/Wait-IntuneWin32ContentState.ps1

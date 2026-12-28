@@ -55,7 +55,7 @@ function Get-TemplateDisplayNames {
 
     $names = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
-    if ($PSCmdlet.ParameterSetName -eq 'Path' -and -not (Test-Path -Path $Path)) {
+    if ($PSCmdlet.ParameterSetName -eq 'Path' -and -not (Test-Path -LiteralPath $Path)) {
         Write-Verbose "Template path not found: $Path"
         return , $names
     }
@@ -63,7 +63,7 @@ function Get-TemplateDisplayNames {
     $templateFiles = if ($PSCmdlet.ParameterSetName -eq 'Files') {
         @($TemplateFiles | Where-Object { $_.Extension -eq '.json' })
     } else {
-        Get-ChildItem -Path $Path -Filter "*.json" -File -Recurse:$Recurse
+        Get-ChildItem -LiteralPath $Path -Filter "*.json" -File -Recurse:$Recurse
     }
 
     if (-not $templateFiles -or $templateFiles.Count -eq 0) {
@@ -80,7 +80,7 @@ function Get-TemplateDisplayNames {
         }
 
         try {
-            $content = Get-Content -Path $file.FullName -Raw | ConvertFrom-Json -ErrorAction Stop
+            $content = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -ErrorAction Stop
         } catch {
             Write-Verbose "Failed to parse template: $($file.Name)"
             continue

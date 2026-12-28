@@ -6,7 +6,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune tenants with best-practice defaults. It hydrates tenants with:
 - OpenIntuneBaseline policies (99 bundled JSON templates - no external download required)
-- CIS Baselines (728 bundled benchmark-derived policies)
+- CIS Baselines (724 bundled benchmark-derived policies)
 - Compliance Baseline Pack (10 multi-platform policies)
 - Enrollment Profiles (Autopilot, Self-Deploy, ESP, macOS DEP, Device Preparation)
 - Dynamic Group Suite (50 groups) and Static Groups (5 groups)
@@ -272,6 +272,7 @@ Private helper functions:
 
 ## Important Notes
 
+- **WebApp parity requirement**: The companion web application (`IntuneHydrationKit-WebApp`) must maintain behavioral, template, and security parity with this PowerShell module. Any fix or change here affecting templates, licensing checks, WinGet scripts, CIS placeholder/duplicate handling, or create/delete/lookup safety must be tracked and mirrored in `IntuneHydrationKit-WebApp`.
 - Custom Windows compliance templates contain placeholders (`REPLACE_SCRIPT_ID`, `REPLACE_RULES_BASE64`) that must be replaced before use
 - OpenIntuneBaseline templates are bundled in `Templates/OpenIntuneBaseline/` (can also download dynamically via `Get-OpenIntuneBaseline`)
 - Always review Conditional Access policies before enabling in production

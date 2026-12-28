@@ -525,6 +525,7 @@ function Invoke-IntuneHydration {
 
         # Step 4: Device Filters
         if ($settings.imports.deviceFilters) {
+            $null = Update-HydrationGraphTokenIfNeeded
             $stepAction = if ($RemoveExisting) { "Deleting" } else { "Creating" }
             $logParams = @{
                 Message = "Step 4: $stepAction Device Filters"
@@ -583,6 +584,7 @@ function Invoke-IntuneHydration {
 
         # Step 6: Compliance Templates
         if ($settings.imports.complianceTemplates) {
+            $null = Update-HydrationGraphTokenIfNeeded
             $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
             $logParams = @{
                 Message = "Step 6: $stepAction Compliance templates"
@@ -602,6 +604,7 @@ function Invoke-IntuneHydration {
 
         # Step 7: Notification Templates
         if ($settings.imports.notificationTemplates) {
+            $null = Update-HydrationGraphTokenIfNeeded
             $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
             $logParams = @{
                 Message = "Step 7: $stepAction Notification Templates"
@@ -620,6 +623,7 @@ function Invoke-IntuneHydration {
 
         # Step 8: App Protection Policies (MAM)
         if ($settings.imports.appProtection) {
+            $null = Update-HydrationGraphTokenIfNeeded
             $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
             $logParams = @{
                 Message = "Step 8: $stepAction App Protection policies"
@@ -639,6 +643,7 @@ function Invoke-IntuneHydration {
 
         # Step 9: Enrollment Profiles
         if ($settings.imports.enrollmentProfiles) {
+            $null = Update-HydrationGraphTokenIfNeeded
             $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
             $logParams = @{
                 Message = "Step 9: $stepAction Enrollment Profiles"
@@ -658,6 +663,7 @@ function Invoke-IntuneHydration {
 
         # Step 10: Conditional Access Starter Pack
         if ($settings.imports.conditionalAccess) {
+            $null = Update-HydrationGraphTokenIfNeeded
             $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
             $logParams = @{
                 Message = "Step 10: $stepAction Conditional Access Starter Pack"
@@ -676,6 +682,7 @@ function Invoke-IntuneHydration {
 
         # Step 11: Mobile Apps
         if ($settings.imports.mobileApps) {
+            $null = Update-HydrationGraphTokenIfNeeded
             $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
             $logParams = @{
                 Message = "Step 11: $stepAction Mobile Apps"

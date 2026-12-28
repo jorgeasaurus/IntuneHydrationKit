@@ -43,13 +43,20 @@ function Resolve-HydrationBaselineContext {
     }
 
     $resolvedBaselinePath = $BaselinePath
-    if ($resolvedBaselinePath -and -not (Test-Path -Path $resolvedBaselinePath)) {
-        Write-Verbose "Specified BaselinePath '$resolvedBaselinePath' not found, using bundled templates"
-        $resolvedBaselinePath = $null
+    if (-not [string]::IsNullOrEmpty($resolvedBaselinePath)) {
+        if ([string]::IsNullOrWhiteSpace($resolvedBaselinePath) -or -not (Test-Path -LiteralPath $resolvedBaselinePath -PathType Container)) {
+            $errorRecord = [System.Management.Automation.ErrorRecord]::new(
+                [System.Exception]::new("Specified $Label path not found or is not a directory: '$resolvedBaselinePath'. Refusing to fall back to bundled templates."),
+                'BaselinePathNotFound',
+                [System.Management.Automation.ErrorCategory]::ObjectNotFound,
+                $resolvedBaselinePath
+            )
+            $CommandRuntime.ThrowTerminatingError($errorRecord)
+        }
     }
 
     if (-not $resolvedBaselinePath) {
-        if ($script:TemplatesPath -and (Test-Path -Path $script:TemplatesPath)) {
+        if ($script:TemplatesPath -and (Test-Path -LiteralPath $script:TemplatesPath)) {
             $resolvedBaselinePath = Join-Path -Path $script:TemplatesPath -ChildPath $TemplateSubfolder
         } else {
             $moduleRoot = Get-HydrationModuleRoot
@@ -67,7 +74,7 @@ function Resolve-HydrationBaselineContext {
         }
     }
 
-    if (-not $RemoveExisting -and (-not $resolvedBaselinePath -or -not (Test-Path -Path $resolvedBaselinePath))) {
+    if (-not $RemoveExisting -and (-not $resolvedBaselinePath -or -not (Test-Path -LiteralPath $resolvedBaselinePath))) {
         $errorRecord = [System.Management.Automation.ErrorRecord]::new(
             [System.Exception]::new("$Label templates not found at: $resolvedBaselinePath"),
             'BaselineTemplatesNotFound',

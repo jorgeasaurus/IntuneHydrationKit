@@ -80,7 +80,7 @@ function Import-CISBaseline {
 
     # Remove existing CIS baseline policies if requested
     if ($RemoveExisting) {
-        if ([string]::IsNullOrWhiteSpace($BaselinePath) -or -not (Test-Path -Path $BaselinePath)) {
+        if ([string]::IsNullOrWhiteSpace($BaselinePath) -or -not (Test-Path -LiteralPath $BaselinePath)) {
             $errorRecord = [System.Management.Automation.ErrorRecord]::new(
                 [System.Exception]::new("A resolvable CIS baseline template path is required when using -RemoveExisting. Unable to load templates from: $BaselinePath"),
                 'BaselinePathRequiredForDelete',
@@ -110,7 +110,16 @@ function Import-CISBaseline {
             'beta/deviceManagement/deviceConfigurations'
         )
 
-        $policiesToDelete = @(Get-HydrationDeleteCandidates -Endpoint $deleteEndpoints -KnownTemplateNames $knownTemplateNames)
+        $listFailures = [System.Collections.Generic.List[object]]::new()
+        $policiesToDelete = @(Get-HydrationDeleteCandidates -Endpoint $deleteEndpoints -KnownTemplateNames $knownTemplateNames -ListFailures $listFailures)
+        foreach ($failure in $listFailures) {
+            if ($failure.PSObject.Properties['IsVerificationFailure'] -and $failure.IsVerificationFailure) {
+                $errorDetail = Get-GraphErrorDetail -ErrorRecord $failure.ErrorRecord
+                $results += New-HydrationResult -Name $failure.Endpoint -Id $failure.Id -Type 'CISBaselinePolicy' -Action 'Failed' -Status $failure.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+            } else {
+                $results += New-HydrationLookupFailedResult -Name $failure.Endpoint -Type 'CISBaselinePolicy' -Delete -ErrorRecord $failure.ErrorRecord
+            }
+        }
 
         if ($policiesToDelete.Count -eq 0) {
             Write-Verbose "No CIS baseline policies found to delete"
@@ -133,14 +142,14 @@ function Import-CISBaseline {
     }
 
     # Collect all JSON files from category folders (flat structure: category/policy.json)
-    $categoryFolders = Get-ChildItem -Path $BaselinePath -Directory | Where-Object {
+    $categoryFolders = Get-ChildItem -LiteralPath $BaselinePath -Directory | Where-Object {
         $_.Name -notmatch '^\.'
     }
 
     # Collect all policies with their metadata
     $allPolicies = @()
     foreach ($categoryFolder in $categoryFolders) {
-        $jsonFiles = Get-ChildItem -Path $categoryFolder.FullName -Filter "*.json" -File -Recurse
+        $jsonFiles = Get-ChildItem -LiteralPath $categoryFolder.FullName -Filter "*.json" -File -Recurse
         foreach ($jsonFile in $jsonFiles) {
             $allPolicies += @{
                 File     = $jsonFile
@@ -209,6 +218,7 @@ function Import-CISBaseline {
     Write-HydrationLog @logParams
 
     $policiesToCreate = @()
+    $queuedPoliciesByEndpoint = @{}
     # Graph host of the connected cloud, resolved by the first body that carries a commercial @odata.bind reference
     $graphBaseUri = $null
 
@@ -268,8 +278,14 @@ function Import-CISBaseline {
         $policyName = [System.IO.Path]::GetFileNameWithoutExtension($jsonFile.Name)
 
         try {
-            $jsonContent = Get-Content -Path $jsonFile.FullName -Raw -Encoding utf8
+            $jsonContent = Get-Content -LiteralPath $jsonFile.FullName -Raw -Encoding utf8
             $jsonContent = $jsonContent.TrimStart([char]0xFEFF)
+            # Connect-IntuneHydration also accepts a tenant domain. These settings need the GUID, so without one the
+            # token stays and the placeholder check below skips the template.
+            if ($TenantId -match '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' -and $jsonContent.IndexOf('%OrganizationId%', [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                Write-Verbose "Replacing %OrganizationId% with tenant ID in $policyName"
+                $jsonContent = $jsonContent.Replace('%OrganizationId%', $TenantId, [System.StringComparison]::OrdinalIgnoreCase)
+            }
             $policyContent = $jsonContent | ConvertFrom-Json
             $odataType = $policyContent.'@odata.type'
             $odataContext = $policyContent.'@odata.context'
@@ -320,6 +336,7 @@ function Import-CISBaseline {
             }
 
             # Check if policy exists using pre-fetched cache (prefixed name only in strict prefix mode)
+            # Runs before placeholder gating so reruns report already-customized tenant policies as 'Already exists'.
             $unprefixedName = if ($policyContent.displayName) { $policyContent.displayName } elseif ($policyContent.name) { $policyContent.name } else { $policyName }
             $lookupNames = @($displayName)
             if ($script:StrictImportPrefix -ne $true -and $unprefixedName -ne $displayName) {
@@ -328,20 +345,25 @@ function Import-CISBaseline {
 
             $existingPolicy = $null
             $matchedName = $null
+            $lookupFailed = $false
             if ($failedCacheEndpoints.Contains($typeEndpoint)) {
                 # Cache unavailable for this endpoint - fall back to per-policy individual existence check.
                 # Single quotes in the name are escaped by doubling them, which is the correct OData string escape.
                 $nameField = Get-CISNameProperty -Endpoint $typeEndpoint
                 foreach ($lookupName in $lookupNames) {
-                    $odataFilter = "$nameField eq '$($lookupName -replace "'", "''")'"
+                    $odataFilter = [System.Uri]::EscapeDataString("$nameField eq '$($lookupName -replace "'", "''")'")
                     try {
+                        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                            $null = Update-HydrationGraphTokenIfNeeded
+                        }
                         $lookupResult = Invoke-MgGraphRequest -Method GET -Uri "beta/$($typeEndpoint)?`$filter=$odataFilter&`$top=1" -ErrorAction Stop
                         if ($lookupResult.value -and $lookupResult.value.Count -gt 0) {
                             $existingPolicy = @{ Id = $lookupResult.value[0].id }
                             break
                         }
                     } catch {
-                        Write-Verbose "Individual policy lookup failed for '$lookupName' in $typeEndpoint - assuming not present: $_"
+                        Write-Verbose "Individual policy lookup failed for '$lookupName' in $typeEndpoint`: $_"
+                        $lookupFailed = $true
                     }
                 }
             } else {
@@ -362,6 +384,29 @@ function Import-CISBaseline {
                     $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "CISBaseline/$category" -Action 'Skipped' -Status 'Already exists'
                     continue
                 }
+            }
+
+            if ($lookupFailed -and -not $existingPolicy) {
+                $results += New-HydrationLookupFailedResult -Name $displayName -Path $jsonFile.FullName -Type "CISBaseline/$category"
+                continue
+            }
+
+            $unfilledPlaceholders = @(Get-HydrationTemplatePlaceholder -PolicyContent $policyContent)
+            if ($unfilledPlaceholders.Count -gt 0) {
+                $placeholderList = $unfilledPlaceholders -join ', '
+                Write-HydrationLog -Message "  Skipped: $displayName - requires customization (unfilled placeholder: $placeholderList)" -Level Warning
+                $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "CISBaseline/$category" -Action 'Skipped' -Status "Requires customization: unfilled placeholder(s): $placeholderList"
+                continue
+            }
+
+            if (-not $queuedPoliciesByEndpoint.ContainsKey($typeEndpoint)) {
+                $queuedPoliciesByEndpoint[$typeEndpoint] = New-HydrationNameTable
+            }
+            $queuedNameKey = if ($script:StrictImportPrefix -eq $true) { $displayName } else { $displayName.Trim() }
+            if ($queuedPoliciesByEndpoint[$typeEndpoint].ContainsKey($queuedNameKey)) {
+                Write-HydrationLog -Message "  Skipped: $displayName - duplicate template name already queued for $typeEndpoint" -Level Warning
+                $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "CISBaseline/$category" -Action 'Skipped' -Status 'Duplicate template name already queued'
+                continue
             }
 
             # Prepare import body using canonical baseline payload builder
@@ -386,6 +431,7 @@ function Import-CISBaseline {
                 }
             }
 
+            $queuedPoliciesByEndpoint[$typeEndpoint][$queuedNameKey] = $true
             $policiesToCreate += @{
                 Name     = $displayName
                 Path     = $jsonFile.FullName

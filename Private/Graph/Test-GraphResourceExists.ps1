@@ -20,6 +20,9 @@ function Test-GraphResourceExists {
     )
 
     try {
+        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+            $null = Update-HydrationGraphTokenIfNeeded
+        }
         $null = Invoke-MgGraphRequest -Method GET -Uri $Uri -ErrorAction Stop
         return $true
     } catch {

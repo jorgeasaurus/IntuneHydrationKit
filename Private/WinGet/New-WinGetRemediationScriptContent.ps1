@@ -35,7 +35,8 @@ function New-WinGetRemediationScriptContent {
 `$pendingUpgrades = [System.Collections.Generic.List[string]]::new()
 foreach (`$packageIdentifier in `$packageIdentifiers) {
     `$escapedPackageIdentifier = [regex]::Escape(`$packageIdentifier)
-    if (`$upgradeOutput -match `$escapedPackageIdentifier) {
+    `$packagePattern = "(?m)(?:^|\s)`$escapedPackageIdentifier(?:\s|`$)"
+    if (`$upgradeOutput -match `$packagePattern) {
         Write-RemediationLog -Message "Upgrade available for `$packageIdentifier."
         `$pendingUpgrades.Add(`$packageIdentifier)
     }
@@ -55,21 +56,29 @@ exit 0
 `$failedUpgrades = [System.Collections.Generic.List[string]]::new()
 foreach (`$packageIdentifier in `$packageIdentifiers) {
     `$escapedPackageIdentifier = [regex]::Escape(`$packageIdentifier)
-    if (`$upgradeOutput -notmatch `$escapedPackageIdentifier) {
+    `$packagePattern = "(?m)(?:^|\s)`$escapedPackageIdentifier(?:\s|`$)"
+    if (`$upgradeOutput -notmatch `$packagePattern) {
         continue
     }
 
     Write-RemediationLog -Message "Upgrade available for `$packageIdentifier. Starting remediation."
-    & `$wingetPath upgrade --id "`$packageIdentifier" --exact --silent --force --scope `$scope --accept-package-agreements --accept-source-agreements 2>&1 | Out-String | ForEach-Object {
-        if (-not [string]::IsNullOrWhiteSpace(`$_)) {
-            Write-RemediationLog -Message `$_
+    `$previousErrorAction = `$ErrorActionPreference
+    try {
+        `$ErrorActionPreference = 'Continue'
+        & `$wingetPath upgrade --id "`$packageIdentifier" --exact --silent --force --scope `$scope --accept-package-agreements --accept-source-agreements 2>&1 | Out-String | ForEach-Object {
+            if (-not [string]::IsNullOrWhiteSpace(`$_)) {
+                Write-RemediationLog -Message `$_
+            }
         }
+        `$exitCode = `$LASTEXITCODE
+    } finally {
+        `$ErrorActionPreference = `$previousErrorAction
     }
-
-    `$exitCode = `$LASTEXITCODE
     if (`$exitCode -eq 0 -or `$exitCode -eq -1978335189) {
         `$completedUpgrades.Add(`$packageIdentifier)
         Write-RemediationLog -Message "Upgrade completed for `$packageIdentifier with exit code `$exitCode."
+    } elseif (`$exitCode -eq -1978335212) {
+        Write-RemediationLog -Message "No applicable upgrade found for `$packageIdentifier (exit code `$exitCode)."
     } else {
         `$failedUpgrades.Add("`$packageIdentifier (`$exitCode)")
         Write-RemediationLog -Message "Upgrade failed for `$packageIdentifier with exit code `$exitCode." -Level 'WARN'
@@ -127,7 +136,18 @@ $bootstrapFragment
 `$wingetPath = Get-WinGetExecutablePath
 Write-RemediationLog -Message "Resolved winget executable: `$wingetPath"
 
-`$upgradeOutput = & `$wingetPath upgrade --scope `$scope --accept-source-agreements 2>&1 | Out-String
+`$previousErrorAction = `$ErrorActionPreference
+try {
+    `$ErrorActionPreference = 'Continue'
+    `$upgradeOutput = & `$wingetPath upgrade --scope `$scope --accept-source-agreements 2>&1 | Out-String
+    `$scanExitCode = `$LASTEXITCODE
+} finally {
+    `$ErrorActionPreference = `$previousErrorAction
+}
+if (`$scanExitCode -ne 0 -and `$scanExitCode -ne -1978335189 -and `$scanExitCode -ne -1978335212) {
+    Write-RemediationLog -Message "Upgrade scan failed for `$scopeLabel scope with exit code `$scanExitCode." -Level 'ERROR'
+    exit 1
+}
 Write-RemediationLog -Message "Upgrade scan completed for `$scopeLabel scope."
 "@ + [Environment]::NewLine + $scriptSuffix
 }

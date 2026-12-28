@@ -31,7 +31,10 @@
         "behavior": "allow"
     },
     "detection": {
-        "strategy": "generated"
+        "strategy": "generated",
+        "registryDisplayNames": [
+            "Git"
+        ]
     },
     "requirements": {
         "minimumSupportedWindowsRelease": "W10_22H2",

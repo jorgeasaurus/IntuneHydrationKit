@@ -358,6 +358,30 @@ Describe 'Import-IntuneEnrollmentProfile' {
             }
         }
 
+        It 'Should URL-encode special characters like % and & in ESP lookup OData filters' {
+            Mock Get-Content {
+                '{"@odata.type":"#microsoft.graph.windows10EnrollmentCompletionPageConfiguration","displayName":"100% R&D ESP Profile","description":"Enrollment status page configuration"}'
+            } -ModuleName IntuneHydrationKit
+
+            $script:capturedEspLookupUri = $null
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET') {
+                    $script:capturedEspLookupUri = $Uri
+                    return @{ value = @() }
+                }
+                if ($Method -eq 'POST') {
+                    return @{ id = 'new-esp-id'; displayName = '[IHD] 100% R&D ESP Profile' }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $null = Import-IntuneEnrollmentProfile -Platform Windows
+
+            $script:capturedEspLookupUri | Should -BeLike '*%25*'
+            $script:capturedEspLookupUri | Should -BeLike '*%26*'
+            [System.Uri]::UnescapeDataString($script:capturedEspLookupUri) | Should -BeLike "*100% R&D ESP Profile*"
+        }
+
         It 'Should match template prefix case-sensitively in strict prefix mode' {
             Mock Get-Content {
                 '{"@odata.type":"#microsoft.graph.windows10EnrollmentCompletionPageConfiguration","displayName":"[smokeps] Default ESP Profile","description":"Enrollment status page configuration"}'
@@ -622,6 +646,340 @@ Describe 'Import-IntuneEnrollmentProfile' {
                 $Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*'
             }
         }
+
+        It 'Should report Failed instead of Success when group assignment fails with an HTTP error' {
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                    return @{ value = @() }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*groups*') {
+                    return @{ value = @(@{ id = 'group-id'; displayName = '[IHD] Windows Autopilot device preparation' }) }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*') {
+                    $ex = [System.Exception]::new('HTTP 500 Internal Server Error')
+                    $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 500 -Force
+                    throw $ex
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*configurationPolicies*') {
+                    return @{ id = 'new-policy-id'; name = '[IHD] Windows Autopilot device preparation - User Driven' }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform Windows)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Failed'
+            $result[0].Id | Should -Be 'new-policy-id'
+            $result[0].HttpStatus | Should -Be 500
+            $result[0].Status | Should -BeLike '*Policy created, but failed to assign group*'
+        }
+
+        It 'Should report Failed when setEnrollmentTimeDeviceMembershipTarget returns validationSucceeded false' {
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                    return @{ value = @() }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*groups*') {
+                    return @{ value = @(@{ id = 'group-id'; displayName = '[IHD] Windows Autopilot device preparation' }) }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*') {
+                    return @{
+                        value = @{
+                            validationSucceeded                                  = $false
+                            enrollmentTimeDeviceMembershipTargetValidationStatuses = @(
+                                @{
+                                    targetId                  = 'group-id'
+                                    validationSucceeded       = $false
+                                    targetValidationErrorCode = 'missingIntuneProvisioningClientOwner'
+                                }
+                            )
+                        }
+                    }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*configurationPolicies*') {
+                    return @{ id = 'new-policy-id'; name = '[IHD] Windows Autopilot device preparation - User Driven' }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform Windows)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Failed'
+            $result[0].Id | Should -Be 'new-policy-id'
+            $result[0].Status | Should -BeLike '*missingIntuneProvisioningClientOwner*'
+        }
+
+        It 'Should report Failed when the device preparation group is not found during creation' {
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                    return @{ value = @() }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*groups*') {
+                    return @{ value = @() }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*configurationPolicies*') {
+                    return @{ id = 'new-policy-id'; name = '[IHD] Windows Autopilot device preparation - User Driven' }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform Windows)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Failed'
+            $result[0].Id | Should -Be 'new-policy-id'
+            $result[0].Status | Should -BeLike '*not found for assignment*'
+        }
+
+        It 'Should repair missing group assignment on rerun for an existing hydration-owned policy' {
+            Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                    return @{
+                        value = @(
+                            @{
+                                id          = 'existing-policy-id'
+                                name        = '[IHD] Windows Autopilot device preparation - User Driven'
+                                description = 'Device preparation policy - Imported by Intune Hydration Kit'
+                            }
+                        )
+                    }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                    return @{
+                        validationSucceeded                                  = $true
+                        enrollmentTimeDeviceMembershipTargetValidationStatuses = @()
+                    }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*groups*') {
+                    return @{ value = @(@{ id = 'group-id'; displayName = '[IHD] Windows Autopilot device preparation' }) }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*') {
+                    return @{
+                        validationSucceeded                                  = $true
+                        enrollmentTimeDeviceMembershipTargetValidationStatuses = @(
+                            @{ targetId = 'group-id'; validationSucceeded = $true; targetValidationErrorCode = 'none' }
+                        )
+                    }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform Windows)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Updated'
+            $result[0].Id | Should -Be 'existing-policy-id'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Exactly 1 -ParameterFilter {
+                $Method -eq 'POST' -and $Uri -like "*configurationPolicies('existing-policy-id')/setEnrollmentTimeDeviceMembershipTarget"
+            }
+        }
+
+        It 'Should repair an invalid target assignment on rerun when retrieveEnrollmentTimeDeviceMembershipTarget reports validationSucceeded false' {
+            Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                    return @{
+                        value = @(
+                            @{
+                                id          = 'existing-policy-id'
+                                name        = '[IHD] Windows Autopilot device preparation - User Driven'
+                                description = 'Device preparation policy - Imported by Intune Hydration Kit'
+                            }
+                        )
+                    }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                    return @{
+                        value = @{
+                            validationSucceeded                                  = $false
+                            enrollmentTimeDeviceMembershipTargetValidationStatuses = @(
+                                @{ targetId = 'deleted-group-id'; validationSucceeded = $false; targetValidationErrorCode = 'securityGroupNotFound' }
+                            )
+                        }
+                    }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*groups*') {
+                    return @{ value = @(@{ id = 'group-id'; displayName = '[IHD] Windows Autopilot device preparation' }) }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*') {
+                    return @{ validationSucceeded = $true }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform Windows)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Updated'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Exactly 1 -ParameterFilter {
+                $Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*'
+            }
+        }
+
+        It 'Should skip without overwriting when an existing hydration-owned policy already has a valid group assignment' {
+            Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                    return @{
+                        value = @(
+                            @{
+                                id          = 'existing-policy-id'
+                                name        = '[IHD] Windows Autopilot device preparation - User Driven'
+                                description = 'Device preparation policy - Imported by Intune Hydration Kit'
+                            }
+                        )
+                    }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                    return @{
+                        value = @{
+                            validationSucceeded                                  = $true
+                            enrollmentTimeDeviceMembershipTargetValidationStatuses = @(
+                                @{ targetId = 'custom-admin-group-id'; validationSucceeded = $true; targetValidationErrorCode = 'none' }
+                            )
+                        }
+                    }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform Windows)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Skipped'
+            $result[0].Status | Should -Be 'Already exists'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Exactly 0 -ParameterFilter {
+                $Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*'
+            }
+        }
+
+        It 'Should report WouldUpdate without calling setEnrollmentTimeDeviceMembershipTarget in WhatIf mode when repair is needed' {
+            Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                    return @{
+                        value = @(
+                            @{
+                                id          = 'existing-policy-id'
+                                name        = '[IHD] Windows Autopilot device preparation - User Driven'
+                                description = 'Device preparation policy - Imported by Intune Hydration Kit'
+                            }
+                        )
+                    }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                    return @{ validationSucceeded = $true; enrollmentTimeDeviceMembershipTargetValidationStatuses = @() }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*groups*') {
+                    return @{ value = @(@{ id = 'group-id'; displayName = '[IHD] Windows Autopilot device preparation' }) }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform Windows -WhatIf)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'WouldUpdate'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Exactly 0 -ParameterFilter {
+                $Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*'
+            }
+        }
+
+        It 'Should recognize valid enrollmentTimeDeviceMembershipTargets when validationStatuses property is absent' {
+            Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                    return @{
+                        value = @(
+                            @{
+                                id          = 'existing-policy-id'
+                                name        = '[IHD] Windows Autopilot device preparation - User Driven'
+                                description = 'Device preparation policy - Imported by Intune Hydration Kit'
+                            }
+                        )
+                    }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                    return @{
+                        enrollmentTimeDeviceMembershipTargets = @(
+                            @{ targetType = 'staticSecurityGroup'; targetId = 'group-id' }
+                        )
+                    }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform Windows)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Skipped'
+            $result[0].Status | Should -Be 'Already exists'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Exactly 0 -ParameterFilter {
+                $Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*'
+            }
+        }
+
+        It 'Should report WouldUpdate instead of Failed in WhatIf mode when the device preparation group is missing' {
+            Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                    return @{
+                        value = @(
+                            @{
+                                id          = 'existing-policy-id'
+                                name        = '[IHD] Windows Autopilot device preparation - User Driven'
+                                description = 'Device preparation policy - Imported by Intune Hydration Kit'
+                            }
+                        )
+                    }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                    return @{ validationSucceeded = $true; enrollmentTimeDeviceMembershipTargetValidationStatuses = @() }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*groups*') {
+                    return @{ value = @() }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform Windows -WhatIf)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'WouldUpdate'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Exactly 0 -ParameterFilter {
+                $Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*'
+            }
+        }
+
+        It 'Should not inspect or modify an existing unowned device preparation policy' {
+            Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
+            Mock Test-HydrationKitObject { return $false } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                    return @{
+                        value = @(
+                            @{
+                                id          = 'admin-policy-id'
+                                name        = 'Windows Autopilot device preparation - User Driven'
+                                description = 'Manually managed by IT admin'
+                            }
+                        )
+                    }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform Windows)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Skipped'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Exactly 0 -ParameterFilter {
+                $Method -eq 'POST' -and $Uri -like '*EnrollmentTimeDeviceMembershipTarget*'
+            }
+        }
     }
 
     Context 'WhatIf Support' {
@@ -863,6 +1221,30 @@ Describe 'Import-IntuneEnrollmentProfile' {
             $skippedProfiles | Should -HaveCount 1
             $skippedProfiles[0].Status | Should -BeLike '*No macOS enrollment templates found*'
             Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0
+        }
+
+        It 'Should preserve object name and ID when Windows enrollment marker verification fails during delete' {
+            Mock Get-GraphPagedResults {
+                param($Uri)
+                if ($Uri -like '*windowsAutopilotDeploymentProfiles*') {
+                    return @([PSCustomObject]@{ id = 'ap-unverified-1'; displayName = '[IHD] Profile 1' })
+                }
+                return @()
+            } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                $ex = [System.Exception]::new('Too many requests')
+                $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 429 -Force
+                throw [System.Management.Automation.ErrorRecord]::new($ex, 'Throttle', 'LimitsExceeded', $null)
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform Windows -RemoveExisting -WarningAction SilentlyContinue)
+
+            $failed = @($result | Where-Object { $_.Action -eq 'Failed' -and $_.Type -eq 'AutopilotDeploymentProfile' })
+            $failed | Should -HaveCount 1
+            $failed[0].Name | Should -Be '[IHD] Profile 1'
+            $failed[0].Id | Should -Be 'ap-unverified-1'
+            $failed[0].HttpStatus | Should -Be 429
+            $failed[0].Status | Should -BeLike '*Could not verify ownership; not deleted*'
         }
     }
 

@@ -58,15 +58,9 @@ function Resolve-CISBaselineTemplatePlatform {
         }
     }
 
-    $rootPath = $BaselinePath
-    $resolvedRoot = Resolve-Path -LiteralPath $BaselinePath -ErrorAction SilentlyContinue
-    if ($resolvedRoot) {
-        $rootPath = $resolvedRoot.Path
-    }
-
-    $relativePath = $TemplateFile.FullName
-    if ($relativePath.StartsWith($rootPath, [System.StringComparison]::OrdinalIgnoreCase)) {
-        $relativePath = $relativePath.Substring($rootPath.Length).TrimStart([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+    $relativePath = Get-HydrationRelativePath -BasePath $BaselinePath -TargetPath $TemplateFile.FullName
+    if ($null -eq $relativePath) {
+        $relativePath = $TemplateFile.Name
     }
 
     $templateName = if ($TemplateContent.name) { $TemplateContent.name } elseif ($TemplateContent.displayName) { $TemplateContent.displayName } else { $TemplateFile.BaseName }

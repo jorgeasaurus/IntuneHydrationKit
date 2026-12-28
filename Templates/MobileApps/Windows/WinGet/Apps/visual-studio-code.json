@@ -32,7 +32,10 @@
         "behavior": "allow"
     },
     "detection": {
-        "strategy": "generated"
+        "strategy": "generated",
+        "registryDisplayNames": [
+            "Microsoft Visual Studio Code"
+        ]
     },
     "requirements": {
         "minimumSupportedWindowsRelease": "W10_22H2",

@@ -79,6 +79,9 @@ function Remove-HydrationComplianceScript {
             continue
         }
         try {
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
             $complianceScript = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/deviceComplianceScripts/$scriptId`?`$select=id,displayName,description" -ErrorAction Stop
         } catch {
             Write-Verbose "Could not read compliance script '$scriptId': $($_.Exception.Message)"
@@ -110,6 +113,9 @@ function Remove-HydrationComplianceScript {
     $results = foreach ($complianceScript in $scriptsToDelete) {
         $name = [string]$complianceScript.displayName
         try {
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
             $null = Invoke-MgGraphRequest -Method DELETE -Uri "beta/deviceManagement/deviceComplianceScripts/$($complianceScript.id)" -ErrorAction Stop
             Write-HydrationLog -Message "  Deleted: $name" -Level Info
             New-HydrationResult -Name $name -Id $complianceScript.id -Type 'ComplianceScript' -Action 'Deleted' -Status 'Success'

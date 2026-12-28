@@ -16,7 +16,27 @@ function Set-HydrationConnectionState {
 
         [Parameter()]
         [AllowEmptyCollection()]
-        [string[]]$AccessTokenScopes = @()
+        [string[]]$AccessTokenScopes = @(),
+
+        [Parameter()]
+        [AllowNull()]
+        [SecureString]$RefreshToken = $null,
+
+        [Parameter()]
+        [AllowNull()]
+        [Nullable[DateTimeOffset]]$TokenExpiresAt = $null,
+
+        [Parameter()]
+        [AllowNull()]
+        [string]$TokenAuthorityHost = $null,
+
+        [Parameter()]
+        [AllowNull()]
+        [string]$TokenClientId = $null,
+
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [string[]]$TokenScopes = @()
     )
 
     $environmentInfo = Get-HydrationGraphEnvironmentInfo -Environment $Environment
@@ -27,6 +47,12 @@ function Set-HydrationConnectionState {
     $script:HydrationState.AccessToken = $AccessToken
     $script:HydrationState.AccessTokenAppOnly = $AccessTokenAppOnly
     $script:HydrationState.AccessTokenScopes = $AccessTokenScopes
+    $script:HydrationState.RefreshToken = $RefreshToken
+    $script:HydrationState.TokenExpiresAt = $TokenExpiresAt
+    $script:HydrationState.TokenRefreshRetryAfter = $null
+    $script:HydrationState.TokenAuthorityHost = $TokenAuthorityHost
+    $script:HydrationState.TokenClientId = $TokenClientId
+    $script:HydrationState.TokenScopes = $TokenScopes
 
     return $environmentInfo
 }

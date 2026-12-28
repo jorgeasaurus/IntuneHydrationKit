@@ -335,6 +335,7 @@ Describe 'Import-IntuneWinGetApp' {
 
         Should -Invoke Sync-IntuneWinGetProactiveRemediation -ModuleName IntuneHydrationKit -Times 1 -ParameterFilter {
             @($Templates).Count -eq 1 -and
+            $null -ne $CommandRuntime -and
             $WhatIfEnabled -eq $false -and
             (-not $RemoveExisting)
         }
@@ -420,7 +421,7 @@ Describe 'Import-IntuneWinGetApp' {
         $script:capturedInstallScript | Should -Match 'Install-WinGetSystemBootstrap'
         $script:capturedInstallScript | Should -Match 'Get-UserWinGetExecutablePath'
         $script:capturedInstallScript | Should -Match 'winget\.exe could not be located for this user context'
-        $script:capturedInstallScript | Should -Match 'NT AUTHORITY\\SYSTEM'
+        $script:capturedInstallScript | Should -Match 'GetCurrent\(\)\.IsSystem'
         $script:capturedUninstallScript | Should -Match "\$operationName = 'Uninstall'"
         $script:capturedUninstallScript | Should -Match "\$packageIdentifier = 'Contoso.App'"
         $script:capturedUninstallScript | Should -Match "\$operationName -eq 'Install'"
@@ -432,7 +433,7 @@ Describe 'Import-IntuneWinGetApp' {
         $script:capturedDetectionScript | Should -Not -Match '--source winget'
         $script:capturedDetectionScript | Should -Match 'Test-InstalledApplicationRegistry'
         $script:capturedDetectionScript | Should -Match 'Install-WinGetSystemBootstrap'
-        $script:capturedDetectionScript | Should -Match 'NT AUTHORITY\\SYSTEM'
+        $script:capturedDetectionScript | Should -Match 'GetCurrent\(\)\.IsSystem'
         (Join-Path $script:generatedScriptsRoot 'WinGetApps/contoso-app/Install-WinGetPackage.ps1') | Should -Exist
         (Join-Path $script:generatedScriptsRoot 'WinGetApps/contoso-app/Uninstall-WinGetPackage.ps1') | Should -Exist
         (Join-Path $script:generatedScriptsRoot 'WinGetApps/contoso-app/Detection/Detect-WinGetPackage.ps1') | Should -Exist
@@ -468,6 +469,7 @@ Describe 'Import-IntuneWinGetApp' {
 
         Should -Invoke Sync-IntuneWinGetProactiveRemediation -ModuleName IntuneHydrationKit -Times 1 -ParameterFilter {
             $RemoveExisting -and
+            $null -ne $CommandRuntime -and
             $WhatIfEnabled -eq $false
         }
     }
@@ -748,6 +750,12 @@ Describe 'Import-IntuneWinGetApp' {
             $result[0].Action | Should -Be 'Failed'
             $result[0].Status | Should -BeLike '*Missing or blank packageIdentifier*'
             Should -Not -Invoke Publish-IntuneWin32AppContent -ModuleName IntuneHydrationKit
+
+            Mock Sync-IntuneWinGetProactiveRemediation -ModuleName IntuneHydrationKit
+            $withRemediation = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot -TemplateId 'space-template' -RemediationEnabled)
+            $withRemediation | Should -HaveCount 1
+            $withRemediation[0].Action | Should -Be 'Failed'
+            Should -Not -Invoke Sync-IntuneWinGetProactiveRemediation -ModuleName IntuneHydrationKit
         }
 
         It 'Should process template with valid packageIdentifier normally' {
@@ -824,5 +832,623 @@ Describe 'Import-IntuneWinGetApp' {
             $result[0].Name | Should -Be 'Valid App - [IHD]'
             $script:invokeTemplateCallCount | Should -Be 1
         }
+    }
+}
+
+Describe 'Import-IntuneWinGetApp remediation error resilience' {
+    BeforeEach {
+        Get-Module -Name IntuneHydrationKit -All | Remove-Module -Force -ErrorAction SilentlyContinue
+        Import-Module $script:ModuleManifestPath -Force
+        $script:TestModule = Get-Module -Name IntuneHydrationKit | Select-Object -First 1
+
+        $script:workingRoot = Join-Path $PSScriptRoot '../../build/PesterArtifacts/Import-IntuneWinGetApp-RemediationResilience'
+        $script:generatedScriptsRoot = Join-Path $script:workingRoot 'generated-scripts'
+        if (Test-Path -Path $script:workingRoot) {
+            Remove-Item -Path $script:workingRoot -Recurse -Force
+        }
+        $null = New-Item -Path $script:workingRoot -ItemType Directory -Force
+        & $script:TestModule {
+            param($GeneratedScriptsPath)
+            $script:GeneratedScriptsPath = $GeneratedScriptsPath
+            $script:GeneratedScriptsNoticeWritten = $false
+            $script:HydrationSessionId = 'test-session'
+        } $script:generatedScriptsRoot
+
+        Mock Write-HydrationLog { } -ModuleName IntuneHydrationKit
+        Mock Get-HydrationWinGetAppTemplates {
+            @(
+                [pscustomobject]@{
+                    templateId        = 'contoso-app'
+                    packageIdentifier = 'Contoso.App'
+                    displayName       = 'Contoso App'
+                    publisher         = 'Contoso'
+                    description       = 'Contoso WinGet app'
+                    TemplatePath      = 'Templates/MobileApps/Windows/WinGet/Apps/contoso-app.json'
+                    package           = [pscustomobject]@{
+                        match = [pscustomobject]@{
+                            scope = 'machine'
+                        }
+                    }
+                }
+            )
+        } -ModuleName IntuneHydrationKit
+        Mock Invoke-IntuneWinGetAppTemplate {
+            [pscustomobject]@{
+                Name   = 'Contoso App - [IHD]'
+                Id     = 'app-created-1'
+                Path   = 'Templates/MobileApps/Windows/WinGet/Apps/contoso-app.json'
+                Type   = 'WinGetWin32App'
+                Action = 'Created'
+                Status = '1.0.0'
+            }
+        } -ModuleName IntuneHydrationKit
+        Mock Get-IntuneProactiveRemediationAvailability {
+            [pscustomobject]@{
+                IsAvailable = $true
+                Status      = 'Available'
+                Message     = 'Proactive remediations are available.'
+            }
+        } -ModuleName IntuneHydrationKit
+    }
+
+    AfterEach {
+        if (Test-Path -Path $script:workingRoot) {
+            Remove-Item -Path $script:workingRoot -Recurse -Force
+        }
+        & $script:TestModule {
+            $script:GeneratedScriptsPath = $null
+            $script:GeneratedScriptsNoticeWritten = $false
+            $script:HydrationSessionId = $null
+        }
+    }
+
+    It 'Should preserve created WinGet app results when proactive remediation sync fails' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri)
+            if ($Method -eq 'GET') {
+                return @{ value = @(); '@odata.nextLink' = $null }
+            }
+            if ($Method -eq 'POST' -and $Uri -eq 'beta/deviceManagement/deviceHealthScripts') {
+                $ex = [System.Exception]::new('Remediation POST failed with 500')
+                $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 500 -Force
+                throw $ex
+            }
+            return @{ value = @() }
+        } -ModuleName IntuneHydrationKit
+
+        $result = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot -RemediationEnabled)
+
+        $appResult = @($result | Where-Object { $_.Type -eq 'WinGetWin32App' })
+        $failedRemediation = @($result | Where-Object { $_.Type -eq 'WinGetRemediation' -and $_.Action -eq 'Failed' })
+
+        $appResult | Should -HaveCount 1
+        $appResult[0].Action | Should -Be 'Created'
+        $appResult[0].Id | Should -Be 'app-created-1'
+        $failedRemediation | Should -HaveCount 1
+        $failedRemediation[0].HttpStatus | Should -Be 500
+    }
+}
+
+Describe 'Import-IntuneWinGetApp incomplete app recovery' {
+    BeforeEach {
+        Get-Module -Name IntuneHydrationKit -All | Remove-Module -Force -ErrorAction SilentlyContinue
+        Import-Module $script:ModuleManifestPath -Force
+        $script:TestModule = Get-Module -Name IntuneHydrationKit | Select-Object -First 1
+
+        $script:workingRoot = Join-Path $PSScriptRoot '../../build/PesterArtifacts/Import-IntuneWinGetApp-IncompleteRecovery'
+        if (Test-Path -Path $script:workingRoot) {
+            Remove-Item -Path $script:workingRoot -Recurse -Force
+        }
+        $null = New-Item -Path $script:workingRoot -ItemType Directory -Force
+
+        $script:deletedIncompleteUris = [System.Collections.Generic.List[string]]::new()
+        Mock Write-HydrationLog { } -ModuleName IntuneHydrationKit
+        Mock Sync-IntuneWinGetProactiveRemediation { @() } -ModuleName IntuneHydrationKit
+        Mock Get-HydrationWinGetAppTemplates {
+            @(
+                [pscustomobject]@{
+                    templateId        = 'contoso-app'
+                    packageIdentifier = 'Contoso.App'
+                    displayName       = 'Contoso App'
+                    publisher         = 'Contoso'
+                    description       = 'Contoso WinGet app'
+                    TemplatePath      = 'Templates/MobileApps/Windows/WinGet/Apps/contoso-app.json'
+                    package           = [pscustomobject]@{
+                        match = [pscustomobject]@{
+                            scope = 'machine'
+                        }
+                    }
+                }
+            )
+        } -ModuleName IntuneHydrationKit
+        Mock Invoke-IntuneWinGetAppTemplate {
+            [pscustomobject]@{
+                Name   = 'Contoso App - [IHD]'
+                Id     = 'app-recreated-1'
+                Path   = 'Templates/MobileApps/Windows/WinGet/Apps/contoso-app.json'
+                Type   = 'WinGetWin32App'
+                Action = 'Created'
+                Status = '1.0.0'
+            }
+        } -ModuleName IntuneHydrationKit
+        Mock Wait-IntuneWin32AppRemoval { $true } -ModuleName IntuneHydrationKit
+    }
+
+    AfterEach {
+        if (Test-Path -Path $script:workingRoot) {
+            Remove-Item -Path $script:workingRoot -Recurse -Force
+        }
+    }
+
+    It 'Should delete and recreate a stale incomplete owned WinGet app left behind by an interrupted upload' {
+        $script:staleTimestamp = [System.DateTimeOffset]::UtcNow.AddMinutes(-30).ToString('o')
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri)
+            if ($Method -eq 'GET' -and $Uri.StartsWith('beta/deviceAppManagement/mobileApps?')) {
+                return @{
+                    value             = @(
+                        @{
+                            id                   = 'broken-app-1'
+                            displayName          = 'Contoso App - [IHD]'
+                            description          = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                            notes                = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                            publishingState      = 'notPublished'
+                            lastModifiedDateTime = $script:staleTimestamp
+                        }
+                    )
+                    '@odata.nextLink' = $null
+                }
+            }
+            if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceAppManagement/mobileApps/broken-app-1') {
+                return @{
+                    '@odata.type'           = '#microsoft.graph.win32LobApp'
+                    id                      = 'broken-app-1'
+                    displayName             = 'Contoso App - [IHD]'
+                    description             = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                    notes                   = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                    publishingState         = 'notPublished'
+                    committedContentVersion = $null
+                    lastModifiedDateTime    = $script:staleTimestamp
+                }
+            }
+            if ($Method -eq 'DELETE') {
+                $script:deletedIncompleteUris.Add($Uri)
+                return @{}
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot)
+
+        $result | Should -HaveCount 1
+        $result[0].Action | Should -Be 'Created'
+        $result[0].Id | Should -Be 'app-recreated-1'
+        $script:deletedIncompleteUris | Should -Contain 'beta/deviceAppManagement/mobileApps/broken-app-1'
+        Should -Invoke Wait-IntuneWin32AppRemoval -Exactly 1 -ModuleName IntuneHydrationKit -ParameterFilter { $AppId -eq 'broken-app-1' }
+        Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 1 -ModuleName IntuneHydrationKit
+    }
+
+    It 'Should not delete a recently modified incomplete owned app that may still be uploading and should report Failed instead of Already exists' {
+        $script:recentTimestamp = [System.DateTimeOffset]::UtcNow.AddMinutes(-2).ToString('o')
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri)
+            if ($Method -eq 'GET' -and $Uri.StartsWith('beta/deviceAppManagement/mobileApps?')) {
+                return @{
+                    value             = @(
+                        @{
+                            id                   = 'uploading-app-1'
+                            displayName          = 'Contoso App - [IHD]'
+                            description          = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                            notes                = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                            publishingState      = 'notPublished'
+                            lastModifiedDateTime = $script:recentTimestamp
+                        }
+                    )
+                    '@odata.nextLink' = $null
+                }
+            }
+            if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceAppManagement/mobileApps/uploading-app-1') {
+                return @{
+                    '@odata.type'           = '#microsoft.graph.win32LobApp'
+                    id                      = 'uploading-app-1'
+                    displayName             = 'Contoso App - [IHD]'
+                    description             = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                    notes                   = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                    publishingState         = 'notPublished'
+                    committedContentVersion = $null
+                    lastModifiedDateTime    = $script:recentTimestamp
+                }
+            }
+            if ($Method -eq 'DELETE') {
+                $script:deletedIncompleteUris.Add($Uri)
+                return @{}
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot)
+
+        $result | Should -HaveCount 1
+        $result[0].Action | Should -Be 'Failed'
+        $result[0].Id | Should -Be 'uploading-app-1'
+        $result[0].Status | Should -BeLike '*may still be uploading*'
+        $script:deletedIncompleteUris | Should -BeNullOrEmpty
+        Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 0 -ModuleName IntuneHydrationKit
+    }
+
+    It 'Should report WouldDelete and WouldCreate without deleting an incomplete owned app in WhatIf mode' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri)
+            if ($Method -eq 'GET' -and $Uri.StartsWith('beta/deviceAppManagement/mobileApps?')) {
+                return @{
+                    value             = @(
+                        @{
+                            id                   = 'broken-app-whatif'
+                            displayName          = 'Contoso App - [IHD]'
+                            description          = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                            notes                = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                            publishingState      = 'notPublished'
+                            lastModifiedDateTime = $script:staleTimestamp
+                        }
+                    )
+                    '@odata.nextLink' = $null
+                }
+            }
+            if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceAppManagement/mobileApps/broken-app-whatif') {
+                return @{
+                    '@odata.type'           = '#microsoft.graph.win32LobApp'
+                    id                      = 'broken-app-whatif'
+                    displayName             = 'Contoso App - [IHD]'
+                    description             = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                    notes                   = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                    publishingState         = 'notPublished'
+                    committedContentVersion = $null
+                    lastModifiedDateTime    = $script:staleTimestamp
+                }
+            }
+            if ($Method -eq 'DELETE') {
+                $script:deletedIncompleteUris.Add($Uri)
+                return @{}
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot -WhatIf)
+
+        $result.Action | Should -Be @('WouldDelete', 'WouldCreate')
+        $result[0].Id | Should -Be 'broken-app-whatif'
+        $script:deletedIncompleteUris | Should -BeNullOrEmpty
+        Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 0 -ModuleName IntuneHydrationKit
+    }
+
+    It 'Should skip as Already exists when a notPublished list item actually has a committedContentVersion' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri)
+            if ($Method -eq 'GET' -and $Uri.StartsWith('beta/deviceAppManagement/mobileApps?')) {
+                return @{
+                    value             = @(
+                        @{
+                            id              = 'committed-app-1'
+                            displayName     = 'Contoso App - [IHD]'
+                            description     = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                            notes           = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                            publishingState = 'notPublished'
+                        }
+                    )
+                    '@odata.nextLink' = $null
+                }
+            }
+            if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceAppManagement/mobileApps/committed-app-1') {
+                return @{
+                    '@odata.type'           = '#microsoft.graph.win32LobApp'
+                    id                      = 'committed-app-1'
+                    displayName             = 'Contoso App - [IHD]'
+                    description             = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                    notes                   = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                    publishingState         = 'notPublished'
+                    committedContentVersion = '1'
+                }
+            }
+            if ($Method -eq 'DELETE') {
+                $script:deletedIncompleteUris.Add($Uri)
+                return @{}
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot)
+
+        $result | Should -HaveCount 1
+        $result[0].Action | Should -Be 'Skipped'
+        $result[0].Status | Should -Be 'Already exists'
+        $result[0].Id | Should -Be 'committed-app-1'
+        $script:deletedIncompleteUris | Should -BeNullOrEmpty
+        Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 0 -ModuleName IntuneHydrationKit
+    }
+
+    It 'Should skip as Already exists when both a complete owned app and an incomplete owned copy exist' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri)
+            if ($Method -eq 'GET' -and $Uri.StartsWith('beta/deviceAppManagement/mobileApps?')) {
+                return @{
+                    value             = @(
+                        @{
+                            id              = 'broken-copy'
+                            displayName     = 'Contoso App - [IHD]'
+                            description     = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                            notes           = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                            publishingState = 'notPublished'
+                        },
+                        @{
+                            id              = 'healthy-copy'
+                            displayName     = 'Contoso App - [IHD]'
+                            description     = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                            notes           = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                            publishingState = 'published'
+                        }
+                    )
+                    '@odata.nextLink' = $null
+                }
+            }
+            if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceAppManagement/mobileApps/broken-copy') {
+                return @{
+                    '@odata.type'           = '#microsoft.graph.win32LobApp'
+                    id                      = 'broken-copy'
+                    displayName             = 'Contoso App - [IHD]'
+                    description             = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                    notes                   = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                    publishingState         = 'notPublished'
+                    committedContentVersion = $null
+                }
+            }
+            if ($Method -eq 'DELETE') {
+                $script:deletedIncompleteUris.Add($Uri)
+                return @{}
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot)
+
+        $result | Should -HaveCount 1
+        $result[0].Action | Should -Be 'Skipped'
+        $result[0].Id | Should -Be 'healthy-copy'
+        $script:deletedIncompleteUris | Should -BeNullOrEmpty
+        Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 0 -ModuleName IntuneHydrationKit
+    }
+
+    It 'Should fail without recreating when deleting the incomplete owned app fails' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri)
+            if ($Method -eq 'GET' -and $Uri.StartsWith('beta/deviceAppManagement/mobileApps?')) {
+                return @{
+                    value             = @(
+                        @{
+                            id                   = 'broken-app-locked'
+                            displayName          = 'Contoso App - [IHD]'
+                            description          = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                            notes                = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                            publishingState      = 'notPublished'
+                            lastModifiedDateTime = $script:staleTimestamp
+                        }
+                    )
+                    '@odata.nextLink' = $null
+                }
+            }
+            if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceAppManagement/mobileApps/broken-app-locked') {
+                return @{
+                    '@odata.type'           = '#microsoft.graph.win32LobApp'
+                    id                      = 'broken-app-locked'
+                    displayName             = 'Contoso App - [IHD]'
+                    description             = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                    notes                   = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                    publishingState         = 'notPublished'
+                    committedContentVersion = $null
+                    lastModifiedDateTime    = $script:staleTimestamp
+                }
+            }
+            if ($Method -eq 'DELETE') {
+                $ex = [System.Exception]::new('Delete forbidden')
+                $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 403 -Force
+                throw $ex
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot)
+
+        $result | Should -HaveCount 1
+        $result[0].Action | Should -Be 'Failed'
+        $result[0].Id | Should -Be 'broken-app-locked'
+        $result[0].HttpStatus | Should -Be 403
+        Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 0 -ModuleName IntuneHydrationKit
+    }
+
+    It 'Should fail without recreating when removal confirmation times out for an incomplete owned app' {
+        Mock Wait-IntuneWin32AppRemoval { $false } -ModuleName IntuneHydrationKit
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri)
+            if ($Method -eq 'GET' -and $Uri.StartsWith('beta/deviceAppManagement/mobileApps?')) {
+                return @{
+                    value             = @(
+                        @{
+                            id                   = 'broken-app-slow-delete'
+                            displayName          = 'Contoso App - [IHD]'
+                            description          = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                            notes                = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                            publishingState      = 'notPublished'
+                            lastModifiedDateTime = $script:staleTimestamp
+                        }
+                    )
+                    '@odata.nextLink' = $null
+                }
+            }
+            if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceAppManagement/mobileApps/broken-app-slow-delete') {
+                return @{
+                    '@odata.type'           = '#microsoft.graph.win32LobApp'
+                    id                      = 'broken-app-slow-delete'
+                    displayName             = 'Contoso App - [IHD]'
+                    description             = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                    notes                   = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                    publishingState         = 'notPublished'
+                    committedContentVersion = $null
+                    lastModifiedDateTime    = $script:staleTimestamp
+                }
+            }
+            if ($Method -eq 'DELETE') {
+                $script:deletedIncompleteUris.Add($Uri)
+                return @{}
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot)
+
+        $result | Should -HaveCount 1
+        $result[0].Action | Should -Be 'Failed'
+        $result[0].Status | Should -BeLike '*still present after delete*'
+        Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 0 -ModuleName IntuneHydrationKit
+    }
+
+    It 'Should never delete an unowned incomplete app' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri)
+            if ($Method -eq 'GET' -and $Uri.StartsWith('beta/deviceAppManagement/mobileApps?')) {
+                return @{
+                    value             = @(
+                        @{
+                            id              = 'admin-incomplete-app'
+                            displayName     = 'Contoso App - [IHD]'
+                            description     = 'Manually created by admin'
+                            notes           = ''
+                            publishingState = 'notPublished'
+                        }
+                    )
+                    '@odata.nextLink' = $null
+                }
+            }
+            if ($Method -eq 'DELETE') {
+                $script:deletedIncompleteUris.Add($Uri)
+                return @{}
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot)
+
+        $result | Should -HaveCount 1
+        $result[0].Action | Should -Be 'Created'
+        $script:deletedIncompleteUris | Should -BeNullOrEmpty
+        Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 1 -ModuleName IntuneHydrationKit
+    }
+
+    It 'Should report Failed without deleting or creating when full detail lookup fails with a non-404 error on a notPublished owned app' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri)
+            if ($Method -eq 'GET' -and $Uri.StartsWith('beta/deviceAppManagement/mobileApps?')) {
+                return @{
+                    value             = @(
+                        @{
+                            id              = 'unverified-app-1'
+                            displayName     = 'Contoso App - [IHD]'
+                            description     = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                            notes           = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                            publishingState = 'notPublished'
+                        }
+                    )
+                    '@odata.nextLink' = $null
+                }
+            }
+            if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceAppManagement/mobileApps/unverified-app-1') {
+                $ex = [System.Exception]::new('Service unavailable')
+                $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 503 -Force
+                throw $ex
+            }
+            if ($Method -eq 'DELETE') {
+                $script:deletedIncompleteUris.Add($Uri)
+                return @{}
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot)
+
+        $result | Should -HaveCount 1
+        $result[0].Action | Should -Be 'Failed'
+        $result[0].Status | Should -BeLike 'Could not verify the content state*'
+        $result[0].Id | Should -Be 'unverified-app-1'
+        $script:deletedIncompleteUris | Should -BeNullOrEmpty
+        Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 0 -ModuleName IntuneHydrationKit
+    }
+
+    It 'Should ignore a stale notPublished list entry whose detail lookup returns 404 and create cleanly' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri)
+            if ($Method -eq 'GET' -and $Uri.StartsWith('beta/deviceAppManagement/mobileApps?')) {
+                return @{
+                    value             = @(
+                        @{
+                            id              = 'stale-app-1'
+                            displayName     = 'Contoso App - [IHD]'
+                            description     = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                            notes           = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                            publishingState = 'notPublished'
+                        }
+                    )
+                    '@odata.nextLink' = $null
+                }
+            }
+            if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceAppManagement/mobileApps/stale-app-1') {
+                $ex = [System.Exception]::new('Not found')
+                $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 404 -Force
+                throw $ex
+            }
+            if ($Method -eq 'DELETE') {
+                $script:deletedIncompleteUris.Add($Uri)
+                return @{}
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot)
+
+        $result | Should -HaveCount 1
+        $result[0].Action | Should -Be 'Created'
+        $script:deletedIncompleteUris | Should -BeNullOrEmpty
+        Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 1 -ModuleName IntuneHydrationKit
+    }
+
+    It 'Should treat an incomplete owned app with a missing lastModifiedDateTime as recent and not delete it' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri)
+            if ($Method -eq 'GET' -and $Uri.StartsWith('beta/deviceAppManagement/mobileApps?')) {
+                return @{
+                    value             = @(
+                        @{
+                            id              = 'unknown-age-app-1'
+                            displayName     = 'Contoso App - [IHD]'
+                            description     = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                            notes           = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                            publishingState = 'notPublished'
+                        }
+                    )
+                    '@odata.nextLink' = $null
+                }
+            }
+            if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceAppManagement/mobileApps/unknown-age-app-1') {
+                return @{
+                    '@odata.type'           = '#microsoft.graph.win32LobApp'
+                    id                      = 'unknown-age-app-1'
+                    displayName             = 'Contoso App - [IHD]'
+                    description             = 'WinGet packaged Contoso app - Imported by Intune Hydration Kit'
+                    notes                   = "Imported from WinGet`nWinGetPackageIdentifier: Contoso.App"
+                    publishingState         = 'notPublished'
+                    committedContentVersion = $null
+                }
+            }
+            if ($Method -eq 'DELETE') {
+                $script:deletedIncompleteUris.Add($Uri)
+                return @{}
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot)
+
+        $result | Should -HaveCount 1
+        $result[0].Action | Should -Be 'Failed'
+        $result[0].Id | Should -Be 'unknown-age-app-1'
+        $result[0].Status | Should -BeLike '*unknown last-modified timestamp*'
+        $script:deletedIncompleteUris | Should -BeNullOrEmpty
+        Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 0 -ModuleName IntuneHydrationKit
     }
 }

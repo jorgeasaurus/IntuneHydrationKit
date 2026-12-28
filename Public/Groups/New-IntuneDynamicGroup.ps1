@@ -45,7 +45,8 @@ function New-IntuneDynamicGroup {
         if ($script:StrictImportPrefix -ne $true) {
             $nameFilter += " or displayName eq '$safeOrigName'"
         }
-        $allMatches = Get-GraphPagedResults -Uri "beta/groups?`$select=id,displayName,description&`$filter=$nameFilter"
+        $encodedFilter = [System.Uri]::EscapeDataString($nameFilter)
+        $allMatches = Get-GraphPagedResults -Uri "beta/groups?`$select=id,displayName,description&`$filter=$encodedFilter"
 
         # Prefer prefixed+tagged match, then any tagged match, then exact prefixed name (to avoid duplicates)
         $existingGroup = $null
@@ -84,7 +85,10 @@ function New-IntuneDynamicGroup {
                 membershipRuleProcessingState = $MembershipRuleProcessingState
             }
 
-            $newGroup = Invoke-MgGraphRequest -Method POST -Uri "beta/groups" -Body $groupBody -ErrorAction Stop
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
+            $newGroup = Invoke-HydrationGraphPost -Uri "beta/groups" -Body $groupBody -ErrorAction Stop
 
             return New-HydrationResult -Name $newGroup.displayName -Id $newGroup.id -Type 'DynamicGroup' -Action 'Created' -Status 'New group created'
         } else {

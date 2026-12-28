@@ -149,11 +149,25 @@ function Invoke-HydrationGraphRequest {
     # MaxRetries means retries after the initial attempt.
     for ($attempt = 0; $attempt -le $MaxRetries; $attempt++) {
         try {
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
+            if ($Method -eq 'POST') {
+                $postParams = $invokeParams.Clone()
+                $postParams.Remove('Method')
+                return Invoke-HydrationGraphPost @postParams -MaxThrottleRetries 0
+            }
             return Invoke-MgGraphRequest @invokeParams
         } catch {
             $graphErrorRecord = Resolve-GraphErrorRecord -ErrorRecord $_
             $statusCode = Get-GraphStatusCode -ErrorRecord $graphErrorRecord
-            $isRetryableStatusCode = $null -ne $statusCode -and ($statusCode -eq 429 -or ($statusCode -ge 500 -and $statusCode -lt 600))
+            # Never retry POST after a 5xx response: the outcome is indeterminate and Graph may have
+            # already created the resource (for example, a Win32 app or proactive remediation).
+            $isRetryableStatusCode = $null -ne $statusCode -and (
+                $statusCode -eq 429 -or (
+                    $Method -ne 'POST' -and $statusCode -ge 500 -and $statusCode -lt 600
+                )
+            )
             $attemptNumber = $attempt + 1
             Write-Debug "Graph request failed Method='$Method', Uri='$uriForLogging', StatusCode='$statusCode', Attempt=$attemptNumber, MaxRetries=$MaxRetries, Retryable=$isRetryableStatusCode, Error='$($_.Exception.Message)'."
             if (-not $isRetryableStatusCode -or $attempt -ge $MaxRetries) {

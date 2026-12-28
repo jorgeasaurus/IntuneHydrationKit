@@ -86,14 +86,31 @@ function Import-IntuneMobileApp {
 
     # Prefetch existing mobile apps (paged)
     $existingApps = New-HydrationNameTable
+    $existingAppList = [System.Collections.Generic.List[object]]::new()
+    $seenAppIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $existingListFailed = $false
+    $existingListError = $null
     $listUri = "beta/deviceAppManagement/mobileApps?`$select=id,displayName,notes"
     try {
         do {
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
             $existingResponse = Invoke-MgGraphRequest -Method GET -Uri $listUri -ErrorAction Stop
             foreach ($app in $existingResponse.value) {
                 $appName = $app.displayName
                 if ($appName) {
                     $isTagged = Test-HydrationKitObject -Notes $app.notes
+                    $appId = [string]$app.id
+                    if ([string]::IsNullOrWhiteSpace($appId) -or $seenAppIds.Add($appId)) {
+                        $existingAppList.Add(@{
+                                Name     = $appName
+                                Id       = $app.id
+                                Notes    = $app.notes
+                                IsTagged = $isTagged
+                            })
+                    }
+
                     if (-not $existingApps.ContainsKey($appName)) {
                         $existingApps[$appName] = @{
                             Id       = $app.id
@@ -114,17 +131,23 @@ function Import-IntuneMobileApp {
         } while ($listUri)
     } catch {
         Write-Warning "Failed to list existing mobile apps: $($_.Exception.Message)"
+        $existingListFailed = $true
+        $existingListError = $_
     }
 
     $results = @()
 
     # Remove existing apps if requested
     if ($RemoveExisting) {
+        if ($existingListFailed) {
+            $results += New-HydrationLookupFailedResult -Name 'Mobile apps' -Type 'MobileApp' -Delete -ErrorRecord $existingListError
+        }
+
         $knownTemplateNames = Get-MobileAppTemplateNameSet -TemplateFiles $templateFiles
 
         $appsToDelete = @()
-        foreach ($appName in $existingApps.Keys) {
-            $appInfo = $existingApps[$appName]
+        foreach ($appInfo in $existingAppList) {
+            $appName = $appInfo.Name
 
             $deleteDecision = Resolve-HydrationMarkedDeleteCandidate `
                 -Name $appName `
@@ -133,7 +156,13 @@ function Import-IntuneMobileApp {
                 -FullObjectUri "beta/deviceAppManagement/mobileApps/$($appInfo.Id)" `
                 -MobileAppName
             if (-not $deleteDecision.IsMatch) {
-                Write-Verbose "Skipping '$appName' - $($deleteDecision.Message)"
+                if ($deleteDecision.PSObject.Properties['VerificationFailed'] -and $deleteDecision.VerificationFailed) {
+                    Write-HydrationLog -Message "  Failed: $appName - $($deleteDecision.Message)" -Level Warning
+                    $errorDetail = Get-GraphErrorDetail -ErrorRecord $deleteDecision.ErrorRecord
+                    $results += New-HydrationResult -Name $appName -Id $appInfo.Id -Type 'MobileApp' -Action 'Failed' -Status $deleteDecision.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+                } else {
+                    Write-Verbose "Skipping '$appName' - $($deleteDecision.Message)"
+                }
                 continue
             }
 
@@ -158,7 +187,8 @@ function Import-IntuneMobileApp {
             return $results
         }
 
-        return Invoke-GraphBatchOperation -Items $appsToDelete -Operation 'DELETE' -BaseUrl '/deviceAppManagement/mobileApps' -ResultType 'MobileApp'
+        $results += Invoke-GraphBatchOperation -Items $appsToDelete -Operation 'DELETE' -BaseUrl '/deviceAppManagement/mobileApps' -ResultType 'MobileApp'
+        return $results
     }
 
     # Collect apps to create
@@ -178,6 +208,11 @@ function Import-IntuneMobileApp {
             if ($matchedName) {
                 Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
                 $results += New-HydrationResult -Name $displayName -Id $existingApps[$matchedName].Id -Path $templateFile.FullName -Type 'MobileApp' -Action 'Skipped' -Status 'Already exists'
+                continue
+            }
+
+            if ($existingListFailed) {
+                $results += New-HydrationLookupFailedResult -Name $displayName -Path $templateFile.FullName -Type 'MobileApp'
                 continue
             }
 

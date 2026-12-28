@@ -42,8 +42,14 @@
         New-Item @newItemParams | Out-Null
     }
 
+    $validResults = @(
+        $Results | Where-Object {
+            $null -ne $_ -and -not [string]::IsNullOrWhiteSpace([string]$_.Action)
+        }
+    )
+
     $resultSummaryParams = @{
-        Results = $Results
+        Results = $validResults
     }
     $summary = Get-ResultSummary @resultSummaryParams
     $joinPathParams = @{
@@ -74,7 +80,7 @@
 
 | Metric | Count |
 |--------|-------|
-| Total Operations | $($Results.Count) |
+| Total Operations | $($validResults.Count) |
 | Created | $($summary.Created) |
 | Updated | $($summary.Updated) |
 | Deleted | $($summary.Deleted) |
@@ -88,7 +94,7 @@
 
 "@
 
-    $resultsByType = $Results | Group-Object -Property Type
+    $resultsByType = $validResults | Group-Object -Property Type
     foreach ($typeGroup in $resultsByType) {
         $typeSummary = Get-ResultSummary -Results $typeGroup.Group
 
@@ -107,7 +113,7 @@
 "@
     }
 
-    if ($Results.Count -gt 0) {
+    if ($validResults.Count -gt 0) {
         $reportContent += @"
 
 ## All Operations
@@ -116,7 +122,7 @@
 |-----------|------|------|--------|-----|---------|
 "@
 
-        $operationLines = foreach ($result in $Results) {
+        $operationLines = foreach ($result in $validResults) {
             if (-not $result.Name -and -not $result.Action) {
                 continue
             }
@@ -178,7 +184,7 @@
             ElapsedTime    = $elapsedTimeDisplay
             ElapsedSeconds = [Math]::Round($elapsedTime.TotalSeconds, 3)
             Summary        = $summary
-            Results        = $Results
+            Results        = $validResults
         }
         if ($importPrefix) {
             $jsonReport['ImportPrefix'] = $importPrefix

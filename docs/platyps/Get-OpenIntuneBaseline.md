@@ -13,7 +13,7 @@ Downloads OpenIntuneBaseline repository from GitHub
 ## SYNTAX
 
 ```
-Get-OpenIntuneBaseline [[-RepoUrl] <String>] [[-Branch] <String>] [[-DestinationPath] <String>]
+Get-OpenIntuneBaseline [[-RepoUrl] <String>] [[-Branch] <String>] [[-DestinationPath] <String>] [-Force]
  [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
@@ -60,7 +60,7 @@ Accept wildcard characters: False
 ```
 
 ### -DestinationPath
-Path to extract the repository (default: temp directory)
+Path to extract the repository (default: temp directory). If an explicitly supplied path already exists as a file or non-empty directory, `-Force` is required to overwrite it.
 
 ```yaml
 Type: String
@@ -70,6 +70,21 @@ Aliases:
 Required: False
 Position: 3
 Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Force
+Overwrites an existing file or non-empty `DestinationPath` without prompting.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

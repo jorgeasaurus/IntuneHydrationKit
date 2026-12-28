@@ -86,7 +86,27 @@ function Invoke-GroupBatchImport {
                     -KnownTemplateNames $KnownNames `
                     -FullObjectUri "beta/groups/$($group.id)"
                 if (-not $deleteDecision.IsMatch) {
-                    Write-Verbose "  Skipping '$($group.displayName)' - $($deleteDecision.Message)"
+                    if ($deleteDecision.PSObject.Properties['VerificationFailed'] -and $deleteDecision.VerificationFailed) {
+                        $errorDetail = if ($deleteDecision.ErrorRecord -and (Get-Command -Name 'Get-GraphErrorDetail' -ErrorAction SilentlyContinue)) {
+                            Get-GraphErrorDetail -ErrorRecord $deleteDecision.ErrorRecord
+                        } else {
+                            $null
+                        }
+                        $failParams = @{
+                            Type   = $resultTypeName
+                            Name   = $group.displayName
+                            Id     = $group.id
+                            Action = 'Failed'
+                            Status = $deleteDecision.Message
+                        }
+                        if ($errorDetail) {
+                            if ($null -ne $errorDetail.HttpStatus) { $failParams['HttpStatus'] = $errorDetail.HttpStatus }
+                            if (-not [string]::IsNullOrWhiteSpace($errorDetail.ErrorCode)) { $failParams['ErrorCode'] = $errorDetail.ErrorCode }
+                        }
+                        $results += New-HydrationResult @failParams
+                    } else {
+                        Write-Verbose "  Skipping '$($group.displayName)' - $($deleteDecision.Message)"
+                    }
                     continue
                 }
 
@@ -111,6 +131,10 @@ function Invoke-GroupBatchImport {
                 $results += New-HydrationResult -Type $resultTypeName -Name $group.displayName -Id $group.id -Action 'WouldDelete' -Status 'DryRun'
                 Write-Verbose "  WouldDelete: $($group.displayName)"
             }
+            return $results
+        }
+
+        if (-not $PSCmdlet.ShouldProcess("$($groupsToDelete.Count) $GroupType groups", 'Delete')) {
             return $results
         }
 
@@ -172,7 +196,11 @@ function Invoke-GroupBatchImport {
         # Submit batch request
         $batchBody = @{ requests = @($batchEntries | ForEach-Object { $_.Request }) }
         try {
-            $batchResponse = Invoke-MgGraphRequest -Method POST -Uri "beta/`$batch" -Body $batchBody -ErrorAction Stop
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
+            # This batch holds only GET requests and this step has no retry loop, so the SDK may resend it
+            $batchResponse = Invoke-HydrationGraphPost -Uri "beta/`$batch" -Body $batchBody -AllowResend -MaxThrottleRetries 0 -ErrorAction Stop
             $responseState = Resolve-HydrationBatchResponse -BatchEntries $batchEntries -Responses @(Get-HydrationGroupBatchResponses -BatchResponse $batchResponse)
             $results += New-HydrationBatchCorrelationFailure -ResponseState $responseState -ResultTypeName $resultTypeName -StatusPrefix 'Existence check'
 
@@ -242,6 +270,10 @@ function Invoke-GroupBatchImport {
         return $results
     }
 
+    if (-not $PSCmdlet.ShouldProcess("$($groupsToCreate.Count) $GroupType groups", 'Create')) {
+        return $results
+    }
+
     # Separate groups that require service principal owner (static only)
     $spOwnerGroups = @()
     $regularGroups = @()
@@ -299,7 +331,10 @@ function Invoke-GroupBatchImport {
             $itemsToRetry = @()
             $batchBody = @{ requests = @($batchEntries | ForEach-Object { $_.Request }) }
             try {
-                $batchResponse = Invoke-MgGraphRequest -Method POST -Uri "beta/`$batch" -Body $batchBody -ErrorAction Stop
+                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                    $null = Update-HydrationGraphTokenIfNeeded
+                }
+                $batchResponse = Invoke-HydrationGraphPost -Uri "beta/`$batch" -Body $batchBody -MaxThrottleRetries 0 -ErrorAction Stop
             } catch {
                 $statusCode = Get-GraphStatusCode -ErrorRecord $_
                 if ($statusCode -eq 429) {
@@ -377,16 +412,21 @@ function Invoke-GroupBatchImport {
         $servicePrincipalId = $null
 
         try {
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
             $spResponse = Invoke-MgGraphRequest -Method GET -Uri "v1.0/servicePrincipals?`$filter=appId eq '$intuneProvisioningClientAppId'" -ErrorAction Stop
             $existingSP = $spResponse.value | Select-Object -First 1
 
             if ($existingSP) {
                 $servicePrincipalId = $existingSP.id
                 Write-Verbose "Found existing Intune Provisioning Client service principal: $servicePrincipalId"
-            } else {
-                # Create the service principal
+            } elseif ($PSCmdlet.ShouldProcess('Intune Provisioning Client service principal', 'Create')) {
                 Write-Verbose "Creating Intune Provisioning Client service principal..."
-                $newSP = Invoke-MgGraphRequest -Method POST -Uri "v1.0/servicePrincipals" -Body @{ appId = $intuneProvisioningClientAppId } -ErrorAction Stop
+                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                    $null = Update-HydrationGraphTokenIfNeeded
+                }
+                $newSP = Invoke-HydrationGraphPost -Uri "v1.0/servicePrincipals" -Body @{ appId = $intuneProvisioningClientAppId } -ErrorAction Stop
                 $servicePrincipalId = $newSP.id
                 Write-Verbose "Created service principal: $servicePrincipalId"
             }
@@ -412,12 +452,15 @@ function Invoke-GroupBatchImport {
             }
 
             try {
+                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                    $null = Update-HydrationGraphTokenIfNeeded
+                }
                 $groupBody = ConvertTo-HydrationGroupBody -GroupDefinition $groupDef -GroupType 'Static'
                 if ($ownerRef) {
                     $groupBodyWithOwner = $groupBody.Clone()
                     $groupBodyWithOwner['owners@odata.bind'] = @($ownerRef['@odata.id'])
                     try {
-                        $groupId = (Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBodyWithOwner -ErrorAction Stop).id
+                        $groupId = (Invoke-HydrationGraphPost -Uri "v1.0/groups" -Body $groupBodyWithOwner -ErrorAction Stop).id
                         $ownerSetAtCreate = $true
                     } catch {
                         # A 400/403/404 means no group was created, so creating it again without the owner is safe.
@@ -426,10 +469,10 @@ function Invoke-GroupBatchImport {
                             throw
                         }
                         Write-Verbose "  Create with owner for '$($groupDef.displayName)' failed ($createStatus). Creating it without the owner and adding the owner afterwards."
-                        $groupId = (Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop).id
+                        $groupId = (Invoke-HydrationGraphPost -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop).id
                     }
                 } else {
-                    $groupId = (Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop).id
+                    $groupId = (Invoke-HydrationGraphPost -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop).id
                 }
             } catch {
                 $statusCode = Get-GraphStatusCode -ErrorRecord $_

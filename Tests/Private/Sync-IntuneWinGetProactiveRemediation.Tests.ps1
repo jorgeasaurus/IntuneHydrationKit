@@ -247,6 +247,35 @@ Describe 'Sync-IntuneWinGetProactiveRemediation' {
         $script:patchedRemediationBody.ContainsKey('@odata.type') | Should -Be $false
     }
 
+    It 'Should replace the scripts of a remediation from an earlier version and then leave it alone' {
+        # Fingerprint that earlier versions wrote for Contoso.Machine: a hash of the package list only.
+        $sha256 = [System.Security.Cryptography.SHA256]::Create()
+        $oldHash = [System.BitConverter]::ToString($sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes('Contoso.Machine'))).Replace('-', '').Substring(0, 16)
+        $script:TenantDescription = "Imported by Intune Hydration Kit`nImported from WinGet`nWinGetRemediationScope: system`nWinGetPackageFingerprint: $oldHash"
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri, $Body)
+
+            if ($Method -eq 'GET' -and $Uri -like '*System*') {
+                return @{ value = @(@{ id = 'existing-system'; displayName = 'WinGet App Updates (System)'; description = $script:TenantDescription }) }
+            }
+            if ($Method -eq 'PATCH') {
+                $script:TenantDescription = $Body.description
+                $script:PatchedScripts = @($Body.detectionScriptContent, $Body.remediationScriptContent) |
+                    ForEach-Object { [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($_)) }
+            }
+            return @{ value = @() }
+        } -ModuleName IntuneHydrationKit
+
+        $sync = { param([object[]]$Templates) Sync-IntuneWinGetProactiveRemediation -Templates $Templates }
+        $first = & $script:TestModule $sync @($script:testTemplates[0])
+        $second = & $script:TestModule $sync @($script:testTemplates[0])
+
+        $first[0].Action | Should -Be 'Updated'
+        $script:PatchedScripts | Should -HaveCount 2
+        $script:PatchedScripts | ForEach-Object { $_ | Should -BeLike '*$machineWingetExe*' }
+        $second[0].Status | Should -Be 'Already current'
+    }
+
     It 'Should delete an owned remediation when the current template set has no packages for its scope' {
         Mock Invoke-HydrationGraphRequest {
             param($Method, $Uri, $Body)
@@ -405,5 +434,200 @@ Describe 'Sync-IntuneWinGetProactiveRemediation' {
         $result[0].Action | Should -Be 'Failed'
         $result[0].Type | Should -Be 'WinGetRemediation'
         $result[0].Status | Should -Match '403|not authorized|UnknownError'
+    }
+
+    It 'Should not delete proactive remediations when caller ShouldProcess declines (e.g. Confirm answered No)' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri)
+
+            switch ($Method) {
+                'GET' {
+                    if ($Uri -like '*System*') {
+                        return @{
+                            value = @(
+                                @{
+                                    id          = 'system-id'
+                                    displayName = 'WinGet App Updates (System)'
+                                    description = "Imported by Intune Hydration Kit`nImported from WinGet`nWinGetRemediationScope: system"
+                                }
+                            )
+                        }
+                    }
+
+                    return @{ value = @() }
+                }
+                'DELETE' {
+                    $script:deletedRemediationUris += $Uri
+                    return @{}
+                }
+            }
+        } -ModuleName IntuneHydrationKit
+
+        function Invoke-DecliningRemediationDelete {
+            # Run with -WhatIf so $PSCmdlet.ShouldProcess returns $false while -WhatIfEnabled $false simulates answering No to -Confirm.
+            [CmdletBinding(SupportsShouldProcess)]
+            [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Delegates ShouldProcess to Sync-IntuneWinGetProactiveRemediation')]
+            param([object[]]$Templates)
+
+            & $script:TestModule {
+                param($TemplateSet, $Caller)
+                Sync-IntuneWinGetProactiveRemediation -Templates $TemplateSet -RemoveExisting -CommandRuntime $Caller -WhatIfEnabled $false
+            } $Templates $PSCmdlet
+        }
+
+        $result = @(Invoke-DecliningRemediationDelete -Templates $script:testTemplates -WhatIf)
+
+        $result | Should -HaveCount 0
+        @($script:deletedRemediationUris).Count | Should -Be 0
+    }
+
+    It 'Should not create or update proactive remediations when caller ShouldProcess declines' {
+        function Invoke-DecliningRemediationSync {
+            [CmdletBinding(SupportsShouldProcess)]
+            [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Delegates ShouldProcess to Sync-IntuneWinGetProactiveRemediation')]
+            param([object[]]$Templates)
+
+            & $script:TestModule {
+                param($TemplateSet, $Caller)
+                Sync-IntuneWinGetProactiveRemediation -Templates $TemplateSet -CommandRuntime $Caller -WhatIfEnabled $false
+            } $Templates $PSCmdlet
+        }
+
+        $result = @(Invoke-DecliningRemediationSync -Templates $script:testTemplates -WhatIf)
+
+        $result | Should -HaveCount 0
+        @($script:postedRemediationBodies).Count | Should -Be 0
+        $script:patchedRemediationUri | Should -BeNullOrEmpty
+    }
+
+    It 'Should return a failed result instead of throwing when the availability probe throws an unexpected error' {
+        Mock Get-IntuneProactiveRemediationAvailability {
+            $ex = [System.Exception]::new('HTTP 503 Service Unavailable')
+            $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 503 -Force
+            throw $ex
+        } -ModuleName IntuneHydrationKit
+
+        $result = & $script:TestModule {
+            param([object[]]$Templates)
+            Sync-IntuneWinGetProactiveRemediation -Templates $Templates
+        } $script:testTemplates
+
+        $result | Should -HaveCount 1
+        $result[0].Name | Should -Be 'WinGet proactive remediations'
+        $result[0].Type | Should -Be 'WinGetRemediation'
+        $result[0].Action | Should -Be 'Failed'
+        $result[0].HttpStatus | Should -Be 503
+    }
+
+    It 'Should record a failed result and continue syncing the remaining scope when POST fails' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri, $Body)
+
+            switch ($Method) {
+                'GET' { return @{ value = @() } }
+                'POST' {
+                    if ($Body.displayName -like '*System*') {
+                        $ex = [System.Exception]::new('Internal server error creating system remediation')
+                        $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 500 -Force
+                        throw $ex
+                    }
+                    $script:postedRemediationBodies += $Body
+                    return @{ id = 'user-remediation-id' }
+                }
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = & $script:TestModule {
+            param([object[]]$Templates)
+            Sync-IntuneWinGetProactiveRemediation -Templates $Templates
+        } $script:testTemplates
+
+        $result | Should -HaveCount 2
+        $systemResult = $result | Where-Object { $_.Name -eq 'WinGet App Updates (System)' }
+        $userResult = $result | Where-Object { $_.Name -eq 'WinGet App Updates (User)' }
+        $systemResult.Action | Should -Be 'Failed'
+        $systemResult.HttpStatus | Should -Be 500
+        $userResult.Action | Should -Be 'Created'
+        $userResult.Id | Should -Be 'user-remediation-id'
+    }
+
+    It 'Should record a failed result with existing Id and continue syncing when PATCH fails' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri, $Body)
+
+            switch ($Method) {
+                'GET' {
+                    if ($Uri -like '*System*') {
+                        return @{
+                            value = @(
+                                @{
+                                    id          = 'existing-system-id'
+                                    displayName = 'WinGet App Updates (System)'
+                                    description = "Imported by Intune Hydration Kit`nImported from WinGet`nWinGetRemediationScope: system`nWinGetPackageFingerprint: OLDHASH"
+                                }
+                            )
+                        }
+                    }
+                    return @{ value = @() }
+                }
+                'PATCH' {
+                    $ex = [System.Exception]::new('Patch failed with 502')
+                    $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 502 -Force
+                    throw $ex
+                }
+                'POST' {
+                    $script:postedRemediationBodies += $Body
+                    return @{ id = 'user-remediation-id' }
+                }
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = & $script:TestModule {
+            param([object[]]$Templates)
+            Sync-IntuneWinGetProactiveRemediation -Templates $Templates
+        } $script:testTemplates
+
+        $result | Should -HaveCount 2
+        $systemResult = $result | Where-Object { $_.Name -eq 'WinGet App Updates (System)' }
+        $userResult = $result | Where-Object { $_.Name -eq 'WinGet App Updates (User)' }
+        $systemResult.Action | Should -Be 'Failed'
+        $systemResult.Id | Should -Be 'existing-system-id'
+        $systemResult.HttpStatus | Should -Be 502
+        $userResult.Action | Should -Be 'Created'
+        $userResult.Id | Should -Be 'user-remediation-id'
+    }
+
+    It 'Should record a failed result and continue syncing when listing existing remediations fails for one scope' {
+        Mock Invoke-HydrationGraphRequest {
+            param($Method, $Uri, $Body)
+
+            switch ($Method) {
+                'GET' {
+                    if ($Uri -like '*System*') {
+                        $ex = [System.Exception]::new('Lookup failed with 503')
+                        $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 503 -Force
+                        throw $ex
+                    }
+                    return @{ value = @() }
+                }
+                'POST' {
+                    $script:postedRemediationBodies += $Body
+                    return @{ id = 'user-remediation-id' }
+                }
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $result = & $script:TestModule {
+            param([object[]]$Templates)
+            Sync-IntuneWinGetProactiveRemediation -Templates $Templates
+        } $script:testTemplates
+
+        $result | Should -HaveCount 2
+        $systemResult = $result | Where-Object { $_.Name -eq 'WinGet App Updates (System)' }
+        $userResult = $result | Where-Object { $_.Name -eq 'WinGet App Updates (User)' }
+        $systemResult.Action | Should -Be 'Failed'
+        $systemResult.HttpStatus | Should -Be 503
+        $userResult.Action | Should -Be 'Created'
+        $userResult.Id | Should -Be 'user-remediation-id'
     }
 }

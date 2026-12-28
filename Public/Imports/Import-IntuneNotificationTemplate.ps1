@@ -38,11 +38,27 @@ function Import-IntuneNotificationTemplate {
 
     # Prefetch existing templates for duplicate detection
     $existingTemplates = New-HydrationNameTable
+    $existingTemplateList = [System.Collections.Generic.List[object]]::new()
+    $seenTemplateIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $existingListFailed = $false
+    $existingListError = $null
     try {
-        Get-GraphPagedResults -Uri "beta/deviceManagement/notificationMessageTemplates?`$select=id,displayName" -ProcessItems {
+        $null = Get-GraphPagedResults -Uri "beta/deviceManagement/notificationMessageTemplates?`$select=id,displayName" -ProcessItems {
             param($items)
             foreach ($tmpl in $items) {
-                if ($tmpl.displayName -and -not $existingTemplates.ContainsKey($tmpl.displayName)) {
+                if (-not $tmpl.displayName) {
+                    continue
+                }
+
+                $templateId = [string]$tmpl.id
+                if ([string]::IsNullOrWhiteSpace($templateId) -or $seenTemplateIds.Add($templateId)) {
+                    $existingTemplateList.Add(@{
+                            Name = $tmpl.displayName
+                            Id   = $tmpl.id
+                        })
+                }
+
+                if (-not $existingTemplates.ContainsKey($tmpl.displayName)) {
                     $existingTemplates[$tmpl.displayName] = @{
                         Id = $tmpl.id
                     }
@@ -50,28 +66,41 @@ function Import-IntuneNotificationTemplate {
             }
         }
     } catch {
-        $existingTemplates = New-HydrationNameTable
+        Write-Warning "Could not retrieve existing notification templates: $_"
+        $existingListFailed = $true
+        $existingListError = $_
     }
 
     # Remove existing notification templates if requested
-    # SAFETY: Only delete templates whose names match our template files
-    # Note: Notification templates don't support description field, so we match by name
+    # SAFETY: Only delete templates named with the import prefix plus a name from our template files.
+    # The import writes no hydration marker, so a bare template name may be an admin's own object.
     if ($RemoveExisting) {
+        if ($existingListFailed) {
+            $results += New-HydrationLookupFailedResult -Name 'Notification templates' -Type 'NotificationTemplate' -Delete -ErrorRecord $existingListError
+        }
+
         # Build list of template names from our JSON files for name-based matching
         $templateNames = Get-TemplateDisplayNames -TemplateFiles $templateFiles
 
-        foreach ($templateName in $existingTemplates.Keys) {
-            $templateInfo = $existingTemplates[$templateName]
+        foreach ($templateInfo in $existingTemplateList) {
+            $templateName = $templateInfo.Name
 
             $deleteDecision = Resolve-HydrationDeleteDecision -Name $templateName -KnownTemplateNames $templateNames -NameOnly
             if (-not $deleteDecision.IsMatch) {
+                if ($deleteDecision.Reason -eq 'ImportPrefixMissing') {
+                    Write-HydrationLog -Message "  Skipped: $templateName - not deleted because the $($deleteDecision.Message)" -Level Warning
+                    $results += New-HydrationResult -Name $templateName -Id $templateInfo.Id -Type 'NotificationTemplate' -Action 'Skipped' -Status "Not deleted: $($deleteDecision.Message). Delete it by hand if the kit created it"
+                }
                 Write-Verbose "Skipping '$templateName' - $($deleteDecision.Message)"
                 continue
             }
 
             if ($PSCmdlet.ShouldProcess($templateName, "Delete notification template")) {
                 try {
-                    Invoke-MgGraphRequest -Method DELETE -Uri "beta/deviceManagement/notificationMessageTemplates/$($templateInfo.Id)" -ErrorAction Stop
+                    if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                        $null = Update-HydrationGraphTokenIfNeeded
+                    }
+                    $null = Invoke-MgGraphRequest -Method DELETE -Uri "beta/deviceManagement/notificationMessageTemplates/$($templateInfo.Id)" -ErrorAction Stop
                     Write-HydrationLog -Message "  Deleted: $templateName" -Level Info
                     $results += New-HydrationResult -Name $templateName -Type 'NotificationTemplate' -Action 'Deleted' -Status 'Success'
                 } catch {
@@ -129,6 +158,11 @@ function Import-IntuneNotificationTemplate {
                 Write-Verbose "Legacy template '$($template.displayName)' (ID: $existId) no longer exists - proceeding to create"
             }
 
+            if ($existingListFailed) {
+                $results += New-HydrationLookupFailedResult -Name $displayName -Path $templateFile.FullName -Type 'NotificationTemplate'
+                continue
+            }
+
             # Split template into main body and localized messages
             $localizedMessages = @()
             if ($template.localizedMessages) {
@@ -142,7 +176,10 @@ function Import-IntuneNotificationTemplate {
             if ($importBody.displayName) { $importBody.displayName = $displayName }
 
             if ($PSCmdlet.ShouldProcess($displayName, "Create notification template")) {
-                $newTemplate = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/notificationMessageTemplates" -Body ($importBody | ConvertTo-Json -Depth 50) -ContentType "application/json" -ErrorAction Stop
+                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                    $null = Update-HydrationGraphTokenIfNeeded
+                }
+                $newTemplate = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/notificationMessageTemplates" -Body ($importBody | ConvertTo-Json -Depth 50) -ContentType "application/json" -ErrorAction Stop
                 Write-HydrationLog -Message "  Created: $displayName" -Level Info
 
                 # Create localized messages if present
@@ -150,7 +187,7 @@ function Import-IntuneNotificationTemplate {
                 foreach ($loc in $localizedMessages) {
                     try {
                         $locBody = $loc | ConvertTo-Json -Depth 20
-                        Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/notificationMessageTemplates/$($newTemplate.id)/localizedNotificationMessages" -Body $locBody -ContentType "application/json" -ErrorAction Stop
+                        $null = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/notificationMessageTemplates/$($newTemplate.id)/localizedNotificationMessages" -Body $locBody -ContentType "application/json" -ErrorAction Stop
                     } catch {
                         $locale = if ($loc.locale) { $loc.locale } else { 'unknown-locale' }
                         $errorDetail = Get-GraphErrorDetail -ErrorRecord $_

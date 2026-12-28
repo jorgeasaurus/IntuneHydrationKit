@@ -52,6 +52,9 @@
 
         while ($true) {
             try {
+                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                    $null = Update-HydrationGraphTokenIfNeeded
+                }
                 $response = Invoke-MgGraphRequest @params
                 break
             } catch {

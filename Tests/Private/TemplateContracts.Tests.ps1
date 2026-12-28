@@ -492,6 +492,29 @@ Describe 'Bundled template contracts' {
         $fileIconRule.then.properties.fileName.type | Should -Be 'string'
         $fileIconRule.then.properties.fileName.minLength | Should -Be 1
     }
+
+    It 'Should keep Windows Custom Compliance manufacturer-agnostic with valid PowerShell detection script' {
+        $customPath = Join-Path $modulePath 'Templates/Compliance/Windows-Custom-Compliance.json'
+        $template = Get-Content -LiteralPath $customPath -Raw | ConvertFrom-Json -Depth 100
+        $rules = @($template.deviceCompliancePolicyScriptDefinition.rules.Rules)
+        $rules.Count | Should -BeGreaterThan 0
+
+        # Do not restrict baseline custom compliance to a single hardware vendor or placeholder URL
+        @($rules | Where-Object { $_.SettingName -eq 'Manufacturer' -or $_.Operand -match '(?i)dell' }) | Should -BeNullOrEmpty
+        @($rules | Where-Object { $_.MoreInfoUrl -match '(?i)google\.com' }) | Should -BeNullOrEmpty
+
+        # Decode and parse the embedded detection script
+        $b64 = [string]$template.deviceCompliancePolicyScriptDefinition.detectionScriptContentBase64
+        $scriptText = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($b64))
+        $tokens = $null
+        $parseErrors = $null
+        $null = [System.Management.Automation.Language.Parser]::ParseInput($scriptText, [ref]$tokens, [ref]$parseErrors)
+        @($parseErrors) | Should -BeNullOrEmpty
+
+        foreach ($rule in $rules) {
+            $scriptText | Should -Match ([regex]::Escape([string]$rule.SettingName))
+        }
+    }
 }
 
 Describe 'Bundled template @odata.bind contract' {
@@ -576,12 +599,167 @@ Describe 'Bundled template @odata.bind contract' {
             }
         } -ModuleName IntuneHydrationKit
 
-        $null = Import-CISBaseline -BaselinePath $sweepRoot -TenantId '00000000-0000-0000-0000-000000000001'
+        $sweepResults = @(Import-CISBaseline -BaselinePath $sweepRoot -TenantId '00000000-0000-0000-0000-000000000001')
+        $skippedPlaceholderTemplates = @($sweepResults | Where-Object { $_.Action -eq 'Skipped' -and $_.Status -like 'Requires customization:*' })
 
-        $script:PostedItems.Count | Should -Be $cisBindTemplates.Count
+        $templatesToPost = @($cisBindTemplates | Where-Object {
+                $content = (Get-Content -LiteralPath $_.File.FullName -Raw).Replace('%OrganizationId%', '00000000-0000-0000-0000-000000000001', [System.StringComparison]::OrdinalIgnoreCase) | ConvertFrom-Json -Depth 100
+                @(& (Get-Module IntuneHydrationKit) { param($Policy) Get-HydrationTemplatePlaceholder -PolicyContent $Policy } $content).Count -eq 0
+            })
+        $templatesToPost.Count | Should -BeGreaterThan 0
+        $script:PostedItems.Count | Should -Be $templatesToPost.Count
+        $skippedPlaceholderTemplates.Count | Should -Be ($cisBindTemplates.Count - $templatesToPost.Count)
         $sentBinds = @($script:PostedItems | ForEach-Object { Get-TestODataBindValue -Node ($_.BodyJson | ConvertFrom-Json -Depth 100 -AsHashtable) })
         @($sentBinds | Where-Object { $_ -match 'graph\.microsoft\.com' }) | Should -BeNullOrEmpty
-        $sentBinds.Count | Should -Be $scannedBinds.Count
-        @($sentBinds | Where-Object { $_ -like 'https://graph.microsoft.us/*' }).Count | Should -Be $commercialBindCount
+        $sentBinds.Count | Should -Be @($templatesToPost | ForEach-Object { $_.Binds }).Count
+        @($sentBinds | Where-Object { $_ -like 'https://graph.microsoft.us/*' }).Count | Should -Be $sentBinds.Count
+    }
+
+    It 'Should use %OrganizationId% (not raw YOURTENANTID tokens) for CIS tenant-ID placeholders and guard remaining placeholders' {
+        $rawTenantTokenOffenders = foreach ($templateFile in $script:CisTemplates) {
+            $raw = (Get-Content -LiteralPath $templateFile.FullName -Raw).TrimStart([char]0xFEFF)
+            if ($raw -match '(?i)(YOURTENANTID|YourOwnTenantID)') {
+                $templateFile.FullName
+            }
+        }
+        @($rawTenantTokenOffenders) | Should -BeNullOrEmpty
+
+        $remainingPlaceholderTemplates = & $script:HydrationModule {
+            param($TemplateFiles)
+            foreach ($templateFile in $TemplateFiles) {
+                $raw = (Get-Content -LiteralPath $templateFile.FullName -Raw).TrimStart([char]0xFEFF)
+                $substituted = $raw.Replace('%OrganizationId%', '00000000-0000-0000-0000-000000000001', [System.StringComparison]::OrdinalIgnoreCase)
+                $parsed = $substituted | ConvertFrom-Json -Depth 100
+                $placeholders = @(Get-HydrationTemplatePlaceholder -PolicyContent $parsed)
+                if ($placeholders.Count -gt 0) {
+                    $templateFile.Name
+                }
+            }
+        } $script:CisTemplates
+
+        # Known CIS templates requiring org-specific customization (logon banner, Wi-Fi recovery, domains, extension IDs, etc.)
+        @($remainingPlaceholderTemplates).Count | Should -Be 28
+    }
+
+    It 'Should keep bundled CIS baseline template names unique' {
+        $seen = @{}
+        $duplicates = [System.Collections.Generic.List[string]]::new()
+
+        foreach ($templateFile in $script:CisTemplates) {
+            $raw = (Get-Content -LiteralPath $templateFile.FullName -Raw).TrimStart([char]0xFEFF)
+            $parsed = $raw | ConvertFrom-Json -Depth 100
+            $name = if ($parsed.displayName) { [string]$parsed.displayName } elseif ($parsed.name) { [string]$parsed.name } else { [System.IO.Path]::GetFileNameWithoutExtension($templateFile.Name) }
+            $key = $name.Trim().ToLowerInvariant()
+            if ($seen.ContainsKey($key)) {
+                $duplicates.Add("$name ($($seen[$key]) <-> $($templateFile.FullName))")
+            } else {
+                $seen[$key] = $templateFile.FullName
+            }
+        }
+
+        @($duplicates) | Should -BeNullOrEmpty
+    }
+
+    It 'Should keep bundled Compliance, AppProtection, Notification, Enrollment, ConditionalAccess, StaticGroup, and legacy MobileApp templates valid and unique' {
+        $templatesRoot = Join-Path $modulePath 'Templates'
+
+        # Compliance policies
+        $complianceFiles = @(Get-ChildItem -LiteralPath (Join-Path $templatesRoot 'Compliance') -Filter '*.json' -File)
+        $complianceFiles.Count | Should -BeGreaterThan 0
+        $complianceNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($file in $complianceFiles) {
+            $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 100
+            $name = if ($json.displayName) { [string]$json.displayName } else { [string]$json.name }
+            [string]::IsNullOrWhiteSpace($name) | Should -BeFalse -Because $file.FullName
+            $complianceNames.Add($name) | Should -BeTrue -Because "Duplicate compliance template name: $name"
+            if ($json.PSObject.Properties['roleScopeTagIds']) {
+                @($json.roleScopeTagIds | Where-Object { [string]$_ -ne '0' }) | Should -BeNullOrEmpty -Because $file.FullName
+            }
+        }
+
+        # AppProtection policies
+        $mamFiles = @(Get-ChildItem -LiteralPath (Join-Path $templatesRoot 'AppProtection') -Filter '*.json' -File)
+        $mamFiles.Count | Should -BeGreaterThan 0
+        $mamNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $validMamTypes = @('#microsoft.graph.androidManagedAppProtection', '#microsoft.graph.iosManagedAppProtection')
+        foreach ($file in $mamFiles) {
+            $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 100
+            [string]::IsNullOrWhiteSpace([string]$json.displayName) | Should -BeFalse -Because $file.FullName
+            [string]$json.'@odata.type' | Should -BeIn $validMamTypes -Because $file.FullName
+            $mamNames.Add([string]$json.displayName) | Should -BeTrue -Because "Duplicate AppProtection template name: $($json.displayName)"
+        }
+
+        # Notification templates
+        $notifFiles = @(Get-ChildItem -LiteralPath (Join-Path $templatesRoot 'Notifications') -Filter '*.json' -File)
+        $notifFiles.Count | Should -BeGreaterThan 0
+        $notifNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($file in $notifFiles) {
+            $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 100
+            [string]::IsNullOrWhiteSpace([string]$json.displayName) | Should -BeFalse -Because $file.FullName
+            @($json.localizedMessages).Count | Should -BeGreaterThan 0 -Because $file.FullName
+            @($json.localizedMessages | Where-Object { $_.isDefault -eq $true }).Count | Should -BeGreaterThan 0 -Because $file.FullName
+            $notifNames.Add([string]$json.displayName) | Should -BeTrue -Because "Duplicate Notification template name: $($json.displayName)"
+        }
+
+        # Enrollment profiles
+        $enrollmentFiles = @(Get-ChildItem -LiteralPath (Join-Path $templatesRoot 'Enrollment') -Filter '*.json' -File)
+        $enrollmentFiles.Count | Should -BeGreaterThan 0
+        $enrollmentNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($file in $enrollmentFiles) {
+            $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 100
+            $name = if ($json.displayName) { [string]$json.displayName } else { [string]$json.name }
+            [string]::IsNullOrWhiteSpace($name) | Should -BeFalse -Because $file.FullName
+            $enrollmentNames.Add($name) | Should -BeTrue -Because "Duplicate Enrollment template name: $name"
+        }
+
+        # Conditional Access starter pack - NEVER enabled in bundled templates
+        $caFiles = @(Get-ChildItem -LiteralPath (Join-Path $templatesRoot 'ConditionalAccess') -Filter '*.json' -File)
+        $caFiles.Count | Should -BeGreaterThan 0
+        $caNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($file in $caFiles) {
+            $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 100
+            $caName = if ($json.PSObject.Properties['displayName'] -and -not [string]::IsNullOrWhiteSpace([string]$json.displayName)) {
+                [string]$json.displayName
+            } else {
+                [System.IO.Path]::GetFileNameWithoutExtension($file.Name)
+            }
+            [string]::IsNullOrWhiteSpace($caName) | Should -BeFalse -Because $file.FullName
+            $json.conditions | Should -Not -BeNullOrEmpty -Because $file.FullName
+            if ($json.PSObject.Properties['state'] -and -not [string]::IsNullOrWhiteSpace([string]$json.state)) {
+                [string]$json.state | Should -Be 'disabled' -Because "CA template '$($file.Name)' must never ship enabled"
+            }
+            $caNames.Add($caName) | Should -BeTrue -Because "Duplicate Conditional Access template name: $caName"
+        }
+
+        # Static groups
+        $staticGroupFiles = @(Get-ChildItem -LiteralPath (Join-Path $templatesRoot 'StaticGroups') -Filter '*.json' -File)
+        $staticGroupFiles.Count | Should -BeGreaterThan 0
+        $staticGroupNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $hasDevicePrepOwner = $false
+        foreach ($file in $staticGroupFiles) {
+            $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 20
+            @($json.groups).Count | Should -BeGreaterThan 0 -Because $file.FullName
+            foreach ($group in @($json.groups)) {
+                [string]::IsNullOrWhiteSpace([string]$group.displayName) | Should -BeFalse -Because $file.FullName
+                [string]::IsNullOrWhiteSpace([string]$group.description) | Should -BeFalse -Because $file.FullName
+                $staticGroupNames.Add([string]$group.displayName) | Should -BeTrue -Because "Duplicate StaticGroup name: $($group.displayName)"
+                if ([string]$group.displayName -eq 'Windows Autopilot device preparation' -and $group.requiresServicePrincipalOwner -eq $true) {
+                    $hasDevicePrepOwner = $true
+                }
+            }
+        }
+        $hasDevicePrepOwner | Should -BeTrue
+
+        # Legacy MobileApps (excluding WinGet catalog which has its own contract test above)
+        $legacyMobileApps = @(
+            Get-ChildItem -LiteralPath (Join-Path $templatesRoot 'MobileApps') -Filter '*.json' -File -Recurse |
+                Where-Object { ($_.FullName -replace '\\', '/') -notmatch '/WinGet/' }
+        )
+        $legacyMobileApps.Count | Should -BeGreaterThan 0
+        foreach ($file in $legacyMobileApps) {
+            $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 100
+            [string]::IsNullOrWhiteSpace([string]$json.displayName) | Should -BeFalse -Because $file.FullName
+            [string]::IsNullOrWhiteSpace([string]$json.'@odata.type') | Should -BeFalse -Because $file.FullName
+        }
     }
 }

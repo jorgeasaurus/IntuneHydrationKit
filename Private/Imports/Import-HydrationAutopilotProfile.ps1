@@ -48,7 +48,11 @@ function Import-HydrationAutopilotProfile {
             $safeOriginalName = $TemplateBaseName -replace "'", "''"
             $filter += " or displayName eq '$safeOriginalName'"
         }
-        $existingProfiles = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/windowsAutopilotDeploymentProfiles?`$filter=$filter" -ErrorAction Stop
+        $encodedFilter = [System.Uri]::EscapeDataString($filter)
+        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+            $null = Update-HydrationGraphTokenIfNeeded
+        }
+        $existingProfiles = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/windowsAutopilotDeploymentProfiles?`$filter=$encodedFilter" -ErrorAction Stop
 
         $existingMatch = Select-HydrationExistingMatch -Candidates $existingProfiles.value -Name $ProfileName -LegacyName $TemplateBaseName -PreferTagged
         $existingProfileId = $existingMatch.id
@@ -114,7 +118,10 @@ function Import-HydrationAutopilotProfile {
         $newProfile = $null
         $firstError = $null
         try {
-            $newProfile = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/windowsAutopilotDeploymentProfiles" -Body $profileJson -ContentType 'application/json' -ErrorAction Stop
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
+            $newProfile = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/windowsAutopilotDeploymentProfiles" -Body $profileJson -ContentType 'application/json' -ErrorAction Stop
         } catch {
             $firstError = $_
             $retryStatusCode = Get-GraphStatusCode -ErrorRecord (Resolve-GraphErrorRecord -ErrorRecord $_)
@@ -129,7 +136,10 @@ function Import-HydrationAutopilotProfile {
                 Write-Verbose "Autopilot profile retry body (safe defaults): $retryJson"
 
                 try {
-                    $newProfile = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/windowsAutopilotDeploymentProfiles" -Body $retryJson -ContentType 'application/json' -ErrorAction Stop
+                    if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                        $null = Update-HydrationGraphTokenIfNeeded
+                    }
+                    $newProfile = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/windowsAutopilotDeploymentProfiles" -Body $retryJson -ContentType 'application/json' -ErrorAction Stop
                     $firstError = $null
                     Write-Verbose "Autopilot profile '$ProfileName' succeeded with safe defaults"
                 } catch {

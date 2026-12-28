@@ -4,11 +4,21 @@
     "description": "Configuration schema for Intune Hydration Kit settings file",
     "type": "object",
     "required": ["tenant", "authentication", "options", "imports"],
+    "additionalProperties": false,
     "properties": {
+        "$schema": {
+            "type": "string",
+            "description": "Schema reference for editors. Not used by the module."
+        },
+        "openIntuneBaseline": {
+            "type": ["object", "null"],
+            "description": "Retired section (repoUrl, branch, downloadPath) of older settings files. Accepted and ignored."
+        },
         "tenant": {
             "type": "object",
             "description": "Target tenant configuration",
             "required": ["tenantId"],
+            "additionalProperties": false,
             "properties": {
                 "tenantId": {
                     "type": "string",
@@ -25,6 +35,7 @@
             "type": "object",
             "description": "Authentication configuration",
             "required": ["mode"],
+            "additionalProperties": false,
             "properties": {
                 "mode": {
                     "type": "string",
@@ -76,6 +87,7 @@
         "options": {
             "type": "object",
             "description": "Execution options",
+            "additionalProperties": false,
             "properties": {
                 "dryRun": {
                     "type": "boolean",
@@ -116,56 +128,57 @@
         },
         "imports": {
             "type": "object",
-            "description": "Resource types to import",
+            "description": "Resource types to import. Omitted keys default to false.",
+            "additionalProperties": false,
             "properties": {
                 "openIntuneBaseline": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import OpenIntuneBaseline policies"
                 },
                 "complianceTemplates": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import compliance policy templates"
                 },
                 "appProtection": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import app protection (MAM) policies"
                 },
                 "notificationTemplates": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import notification templates"
                 },
                 "enrollmentProfiles": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import enrollment profiles (Autopilot, ESP)"
                 },
                 "dynamicGroups": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import dynamic Azure AD groups"
                 },
                 "staticGroups": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import static (assigned) groups and the Autopilot device preparation group"
                 },
                 "deviceFilters": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import device filters"
                 },
                 "conditionalAccess": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import Conditional Access starter pack policies"
                 },
                 "mobileApps": {
                     "type": "boolean",
-                    "default": true,
+                    "default": false,
                     "description": "Import mobile apps. Windows apps use bundled WinGet-backed Win32 apps plus selected legacy fallback templates; macOS apps use bundled mobile app templates."
                 },
                 "cisBaselines": {
@@ -193,6 +206,7 @@
         "mobileApps": {
             "type": "object",
             "description": "Windows mobile app import configuration for bundled WinGet-backed Win32 apps.",
+            "additionalProperties": false,
             "properties": {
                 "presetId": {
                     "type": ["string", "null"],
@@ -210,6 +224,7 @@
                 "remediation": {
                     "type": "object",
                     "description": "Proactive remediation generation for the selected WinGet app set.",
+                    "additionalProperties": false,
                     "properties": {
                         "enabled": {
                             "type": "boolean",
@@ -223,6 +238,7 @@
         "reporting": {
             "type": "object",
             "description": "Reporting configuration",
+            "additionalProperties": false,
             "properties": {
                 "outputPath": {
                     "type": ["string", "null"],

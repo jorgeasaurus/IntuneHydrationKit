@@ -27,6 +27,9 @@ function Test-HydrationGraphWorkloadAccess {
 
     foreach ($probe in $probes) {
         try {
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
             $null = Invoke-MgGraphRequest -Method GET -Uri $probe.Uri -ErrorAction Stop
         } catch {
             $issues.Add((Get-HydrationGraphAccessIssue `

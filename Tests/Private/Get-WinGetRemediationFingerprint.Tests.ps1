@@ -2,18 +2,36 @@
 
 BeforeAll {
     . $PSScriptRoot/../../Private/WinGet/Get-WinGetRemediationFingerprint.ps1
+
+    function New-WinGetRemediationScriptContent { param($PackageIdentifiers, $Scope, $ScriptType) }
 }
 
 Describe 'Get-WinGetRemediationFingerprint' {
-    It 'Should produce a stable 16-character fingerprint from sorted unique package identifiers' {
-        $result = Get-WinGetRemediationFingerprint -PackageIdentifiers @(
-            'Contoso.User',
-            'Contoso.Machine',
-            'Contoso.User',
-            ' '
-        )
+    BeforeEach {
+        $script:ScriptBody = "line one`nline two"
+        Mock New-WinGetRemediationScriptContent { "$Scope $ScriptType $PackageIdentifiers`n$script:ScriptBody" }
+        $script:Baseline = Get-WinGetRemediationFingerprint -PackageIdentifiers 'Contoso.App' -Scope system
+    }
 
-        $result | Should -Be '9154625C4EF3E6D6'
+    It 'Should produce a stable 16-character fingerprint' {
+        $script:Baseline | Should -Match '^[0-9A-F]{16}$'
+        Get-WinGetRemediationFingerprint -PackageIdentifiers 'Contoso.App' -Scope system | Should -Be $script:Baseline
+    }
+
+    It 'Should change when the packages change' {
+        Get-WinGetRemediationFingerprint -PackageIdentifiers 'Contoso.Other' -Scope system | Should -Not -Be $script:Baseline
+    }
+
+    It 'Should change when the script changes for the same packages' {
+        $script:ScriptBody = "line one`nline three"
+
+        Get-WinGetRemediationFingerprint -PackageIdentifiers 'Contoso.App' -Scope system | Should -Not -Be $script:Baseline
+    }
+
+    It 'Should not depend on line endings' {
+        $script:ScriptBody = "line one`r`nline two"
+
+        Get-WinGetRemediationFingerprint -PackageIdentifiers 'Contoso.App' -Scope system | Should -Be $script:Baseline
     }
 
     It 'Should use PowerShell 7.0 compatible SHA256 APIs' {

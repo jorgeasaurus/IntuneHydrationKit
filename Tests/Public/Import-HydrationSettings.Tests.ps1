@@ -153,13 +153,41 @@ Describe 'Import-HydrationSettings' {
             $result.options.delete | Should -Be $false
             $result.options.force | Should -Be $false
             $result.options.dryRun | Should -Be $false
-            $result.imports.mobileApps | Should -Be $true
+            $result.imports.dynamicGroups | Should -Be $true
+            $result.imports.mobileApps | Should -Be $false
             $result.imports.cisBaselines | Should -Be $false
             $result.mobileApps.presetId | Should -Be $null
             $result.mobileApps.templateIds | Should -Be @()
             $result.mobileApps.remediation.enabled | Should -Be $true
             $result.platforms | Should -Be @('All')
             $result.reporting.formats | Should -Be @('markdown')
+        }
+
+        It 'Should default omitted imports to false so minimal settings only run selected workloads' {
+            $settingsContent = @{
+                tenant         = @{
+                    tenantId = '12345678-1234-1234-1234-123456789abc'
+                }
+                authentication = @{
+                    mode = 'interactive'
+                }
+                options        = @{
+                    create = $false
+                    delete = $true
+                }
+                imports        = @{
+                    mobileApps = $true
+                }
+            }
+
+            $settingsPath = Join-Path $script:TestTempDir 'minimal-mobileapps-delete.json'
+            $settingsContent | ConvertTo-Json -Depth 10 | Set-Content -Path $settingsPath
+
+            $result = Import-HydrationSettings -Path $settingsPath
+
+            $enabledImports = @($result.imports.Keys | Where-Object { $result.imports[$_] -eq $true })
+            $enabledImports | Should -Be @('mobileApps')
+            @($result.imports.Keys | Where-Object { $_ -ne 'mobileApps' -and $result.imports[$_] -ne $false }) | Should -BeNullOrEmpty
         }
 
         It 'Should preserve mobile app settings overrides' {
@@ -237,6 +265,48 @@ Describe 'Import-HydrationSettings' {
             $settingsContent | ConvertTo-Json -Depth 10 | Set-Content -Path $settingsPath
 
             { Import-HydrationSettings -Path $settingsPath } | Should -Throw '*root.imports*'
+        }
+
+        It 'Should reject <Label> instead of running with the default' -ForEach @(
+            @{ Label = 'a mis-cased option'; Section = 'options'; Key = 'DryRun'; Value = $true; Expected = "*root.options.DryRun (did you mean 'dryRun'?)*" }
+            @{ Label = 'a misspelled import'; Section = 'imports'; Key = 'conditionalAcces'; Value = $false; Expected = '*root.imports.conditionalAcces.*' }
+            @{ Label = 'an unknown section'; Section = $null; Key = 'option'; Value = @{ dryRun = $true }; Expected = '*root.option.*' }
+        ) {
+            $settingsContent = @{
+                tenant         = @{ tenantId = '12345678-1234-1234-1234-123456789abc' }
+                authentication = @{ mode = 'interactive' }
+                options        = @{ create = $true }
+                imports        = @{ deviceFilters = $true }
+            }
+            if ($Section) { $settingsContent[$Section][$Key] = $Value } else { $settingsContent[$Key] = $Value }
+            $settingsPath = Join-Path $script:TestTempDir 'unknown-key.json'
+            $settingsContent | ConvertTo-Json -Depth 10 | Set-Content -Path $settingsPath
+
+            { Import-HydrationSettings -Path $settingsPath } | Should -Throw ($Expected -replace '\[', '`[')
+        }
+
+        It 'Should not repeat the value of an unknown setting' {
+            $settingsContent = @{
+                tenant         = @{ tenantId = '12345678-1234-1234-1234-123456789abc' }
+                authentication = @{ mode = 'clientSecret'; clientId = 'app'; ClientSecret = 'not-for-the-log' }
+                options        = @{ create = $true }
+                imports        = @{ deviceFilters = $true }
+            }
+            $settingsPath = Join-Path $script:TestTempDir 'unknown-secret.json'
+            $settingsContent | ConvertTo-Json -Depth 10 | Set-Content -Path $settingsPath
+
+            $thrown = try { Import-HydrationSettings -Path $settingsPath } catch { $_ }
+            $thrown.Exception.Message | Should -BeLike "*root.authentication.ClientSecret (did you mean 'clientSecret'?)*"
+            $thrown.Exception.Message | Should -Not -BeLike '*not-for-the-log*'
+        }
+
+        It 'Should accept settings.example.json and the retired openIntuneBaseline section' {
+            $settingsContent = Get-Content -Path (Join-Path $PSScriptRoot '../../settings.example.json') -Raw | ConvertFrom-Json -AsHashtable
+            $settingsContent['openIntuneBaseline'] = @{ repoUrl = 'https://example.com/repo'; branch = 'main'; downloadPath = '' }
+            $settingsPath = Join-Path $script:TestTempDir 'retired-section.json'
+            $settingsContent | ConvertTo-Json -Depth 10 | Set-Content -Path $settingsPath
+
+            (Import-HydrationSettings -Path $settingsPath).options.create | Should -BeTrue
         }
 
         It 'Should throw when environment is outside the schema enum' {

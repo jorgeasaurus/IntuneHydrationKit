@@ -47,6 +47,10 @@ jobs:
         shell: pwsh
         run: ./build.ps1 -Task Analyze
 
+      - name: Verify Public Exports and Catalog Manifest
+        shell: pwsh
+        run: ./build.ps1 -Task ExportSync,CatalogManifest
+
       - name: Run Pester Tests
         shell: pwsh
         run: ./build.ps1 -Task Test

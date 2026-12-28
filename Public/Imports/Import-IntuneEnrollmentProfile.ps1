@@ -109,15 +109,26 @@ function Import-IntuneEnrollmentProfile {
             )
 
             foreach ($target in $windowsDeleteTargets) {
+                $listFailures = [System.Collections.Generic.List[object]]::new()
                 $candidateParams = @{
                     Endpoint           = $target.Endpoint
                     KnownTemplateNames = $knownTemplateNames
+                    ListFailures       = $listFailures
                 }
                 if ($target.CandidateFilter) {
                     $candidateParams.CandidateFilter = $target.CandidateFilter
                 }
 
                 $deleteCandidates = @(Get-HydrationDeleteCandidates @candidateParams)
+                foreach ($failure in $listFailures) {
+                    if ($failure.PSObject.Properties['IsVerificationFailure'] -and $failure.IsVerificationFailure) {
+                        $errorDetail = Get-GraphErrorDetail -ErrorRecord $failure.ErrorRecord
+                        $results += New-HydrationResult -Name $failure.Endpoint -Id $failure.Id -Type $target.Type -Action 'Failed' -Status $failure.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+                    } else {
+                        $results += New-HydrationLookupFailedResult -Name $target.Label -Type $target.Type -Delete -ErrorRecord $failure.ErrorRecord
+                    }
+                }
+
                 if ($deleteCandidates.Count -eq 0) {
                     Write-Verbose "No $($target.Label) found to delete"
                     continue
@@ -131,13 +142,20 @@ function Import-IntuneEnrollmentProfile {
             # macOS DEP profiles are nested under depOnboardingSettings/{token}/enrollmentProfiles.
             # Enumerate the token-scoped profiles, then use the canonical candidate/delete path.
             try {
+                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                    $null = Update-HydrationGraphTokenIfNeeded
+                }
                 $depTokens = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/depOnboardingSettings?`$select=id,displayName" -ErrorAction Stop
                 $depProfileObjects = @()
                 foreach ($depToken in $depTokens.value) {
                     try {
+                        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                            $null = Update-HydrationGraphTokenIfNeeded
+                        }
                         $depProfiles = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/depOnboardingSettings/$($depToken.id)/enrollmentProfiles?`$select=id,displayName,description" -ErrorAction Stop
                     } catch {
                         Write-HydrationLog -Message "Failed to list macOS DEP enrollment profiles for DEP token '$($depToken.displayName)': $_" -Level Warning
+                        $results += New-HydrationLookupFailedResult -Name "macOS DEP enrollment profiles ($($depToken.displayName))" -Type 'MacOSDEPEnrollmentProfile' -Delete -ErrorRecord $_
                         continue
                     }
 
@@ -148,10 +166,20 @@ function Import-IntuneEnrollmentProfile {
                     }
                 }
 
-                $depDeleteCandidates = @(Get-HydrationDeleteCandidates -InputObject $depProfileObjects -KnownTemplateNames $macOSKnownTemplateNames)
+                $depListFailures = [System.Collections.Generic.List[object]]::new()
+                $depDeleteCandidates = @(Get-HydrationDeleteCandidates -InputObject $depProfileObjects -KnownTemplateNames $macOSKnownTemplateNames -ListFailures $depListFailures)
+                foreach ($failure in $depListFailures) {
+                    if ($failure.PSObject.Properties['IsVerificationFailure'] -and $failure.IsVerificationFailure) {
+                        $errorDetail = Get-GraphErrorDetail -ErrorRecord $failure.ErrorRecord
+                        $results += New-HydrationResult -Name $failure.Endpoint -Id $failure.Id -Type 'MacOSDEPEnrollmentProfile' -Action 'Failed' -Status $failure.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+                    } else {
+                        $results += New-HydrationLookupFailedResult -Name $failure.Endpoint -Type 'MacOSDEPEnrollmentProfile' -Delete -ErrorRecord $failure.ErrorRecord
+                    }
+                }
                 $results += Invoke-HydrationDeleteCandidates -Candidates $depDeleteCandidates -ResultType 'MacOSDEPEnrollmentProfile' -Label 'macOS DEP enrollment profiles'
             } catch {
                 Write-HydrationLog -Message "Failed to list DEP onboarding settings: $_" -Level Warning
+                $results += New-HydrationLookupFailedResult -Name 'macOS DEP onboarding settings' -Type 'MacOSDEPEnrollmentProfile' -Delete -ErrorRecord $_
             }
         }
 

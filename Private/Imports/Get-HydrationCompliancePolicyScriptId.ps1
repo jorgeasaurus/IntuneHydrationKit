@@ -43,6 +43,9 @@ function Get-HydrationCompliancePolicyScriptId {
             continue
         }
         try {
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
             $fullPolicy = Invoke-MgGraphRequest -Method GET -Uri "beta$($policy.Url)" -ErrorAction Stop
         } catch {
             Write-Verbose "Could not read the compliance script of '$($policy.Name)': $($_.Exception.Message)"

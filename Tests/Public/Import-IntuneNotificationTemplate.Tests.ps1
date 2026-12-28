@@ -1,4 +1,4 @@
-#Requires -Modules Pester
+﻿#Requires -Modules Pester
 
 BeforeAll {
     $modulePath = Join-Path $PSScriptRoot '..\..\'
@@ -108,8 +108,10 @@ Describe 'Import-IntuneNotificationTemplate' {
                 }
             } -ModuleName IntuneHydrationKit
 
-            $result = Import-IntuneNotificationTemplate -TemplatePath (Join-Path 'TestDrive:' 'NotifTemplates')
+            $result = @(Import-IntuneNotificationTemplate -TemplatePath (Join-Path 'TestDrive:' 'NotifTemplates'))
 
+            # Raw Graph localizedNotificationMessages POST response must not leak into output
+            $result.Count | Should -Be 1
             $created = @($result | Where-Object { $_.Action -eq 'Created' })
             $created.Count | Should -Be 1
             $created[0].Name | Should -Be '[IHD] Compliance Reminder'
@@ -202,8 +204,10 @@ Describe 'Import-IntuneNotificationTemplate' {
                 }
             }.GetNewClosure() -ModuleName IntuneHydrationKit
 
-            $result = Import-IntuneNotificationTemplate -TemplatePath (Join-Path 'TestDrive:' 'NotifTemplates')
+            $result = @(Import-IntuneNotificationTemplate -TemplatePath (Join-Path 'TestDrive:' 'NotifTemplates'))
 
+            # Raw Graph localizedNotificationMessages POST response must not leak into output
+            $result.Count | Should -Be 1
             $created = @($result | Where-Object { $_.Action -eq 'Created' })
             $created.Count | Should -Be 1
             $created[0].Name | Should -Be '[IHD] Compliance Reminder'
@@ -315,7 +319,7 @@ Describe 'Import-IntuneNotificationTemplate' {
                 param($ProcessItems)
                 if ($ProcessItems) {
                     & $ProcessItems @(
-                        @{ id = 'tmpl-1'; displayName = 'Delete Template' }
+                        @{ id = 'tmpl-1'; displayName = '[IHD] Delete Template' }
                     )
                 }
             } -ModuleName IntuneHydrationKit
@@ -324,6 +328,22 @@ Describe 'Import-IntuneNotificationTemplate' {
 
             $wouldDelete = @($result | Where-Object { $_.Action -eq 'WouldDelete' })
             $wouldDelete.Count | Should -Be 1
+        }
+
+        It 'Should not delete a template that only shares the bare template name' {
+            Mock Get-GraphPagedResults {
+                param($ProcessItems)
+                if ($ProcessItems) {
+                    & $ProcessItems @(@{ id = 'admin-tmpl'; displayName = 'Delete Template' })
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = Import-IntuneNotificationTemplate -TemplatePath (Join-Path 'TestDrive:' 'NotifDelete') -RemoveExisting -WhatIf
+
+            @($result) | Should -HaveCount 1
+            $result.Action | Should -Be 'Skipped'
+            $result.Id | Should -Be 'admin-tmpl'
+            $result.Status | Should -BeLike 'Not deleted: name does not carry the import prefix*'
         }
 
         It 'Should report Skipped Already deleted when DELETE returns <Label>' -ForEach @(

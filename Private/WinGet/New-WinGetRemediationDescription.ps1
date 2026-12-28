@@ -10,7 +10,7 @@ function New-WinGetRemediationDescription {
     )
 
     $scopeLabel = if ($Scope -eq 'system') { 'system' } else { 'user' }
-    $fingerprint = Get-WinGetRemediationFingerprint -PackageIdentifiers $PackageIdentifiers
+    $fingerprint = Get-WinGetRemediationFingerprint -PackageIdentifiers $PackageIdentifiers -Scope $scopeLabel
 
     return @(
         "Auto-update remediation for WinGet apps ($scopeLabel scope)."

@@ -54,13 +54,30 @@ function Import-IntuneDeviceFilter {
     # Prefetch existing filters with pagination (OData filter on displayName not supported for this endpoint)
     # Store full filter objects so we can check descriptions later
     $existingFilters = New-HydrationNameTable
+    $existingListFailed = $false
+    $existingListError = $null
     try {
+        $existingFilterList = [System.Collections.Generic.List[object]]::new()
+        $seenFilterIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $listUri = "beta/deviceManagement/assignmentFilters?`$select=id,displayName,description"
         do {
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
             $existingFiltersResponse = Invoke-MgGraphRequest -Method GET -Uri $listUri -ErrorAction Stop
             foreach ($existingFilter in $existingFiltersResponse.value) {
                 if ($existingFilter.displayName) {
                     $isTagged = Test-HydrationKitObject -Description $existingFilter.description
+                    $filterId = [string]$existingFilter.id
+                    if ([string]::IsNullOrWhiteSpace($filterId) -or $seenFilterIds.Add($filterId)) {
+                        $existingFilterList.Add(@{
+                                Name        = $existingFilter.displayName
+                                Id          = $existingFilter.id
+                                Description = $existingFilter.description
+                                IsTagged    = $isTagged
+                            })
+                    }
+
                     if (-not $existingFilters.ContainsKey($existingFilter.displayName)) {
                         $existingFilters[$existingFilter.displayName] = @{
                             Id          = $existingFilter.id
@@ -80,19 +97,24 @@ function Import-IntuneDeviceFilter {
         } while ($listUri)
     } catch {
         Write-Warning "Could not retrieve existing filters: $_"
-        $existingFilters = New-HydrationNameTable
+        $existingListFailed = $true
+        $existingListError = $_
     }
 
     # Remove existing filters if requested
     # SAFETY: Only delete filters that have "Imported by Intune Hydration Kit" in description
     if ($RemoveExisting) {
+        if ($existingListFailed) {
+            $results += New-HydrationLookupFailedResult -Name 'Device filters' -Type 'DeviceFilter' -Delete -ErrorRecord $existingListError
+        }
+
         # Load template names to scope deletes to only filters this kit would create
         $knownTemplateNames = Get-TemplateDisplayNames -TemplateFiles $templateFiles -ArrayProperty 'filters'
 
         # Collect filters to delete (only those with hydration marker AND matching a template name)
         $filtersToDelete = @()
-        foreach ($filterName in $existingFilters.Keys) {
-            $filterInfo = $existingFilters[$filterName]
+        foreach ($filterInfo in $existingFilterList) {
+            $filterName = $filterInfo.Name
 
             $deleteDecision = Resolve-HydrationMarkedDeleteCandidate `
                 -Name $filterName `
@@ -100,7 +122,13 @@ function Import-IntuneDeviceFilter {
                 -KnownTemplateNames $knownTemplateNames `
                 -FullObjectUri "beta/deviceManagement/assignmentFilters/$($filterInfo.Id)"
             if (-not $deleteDecision.IsMatch) {
-                Write-Verbose "Skipping '$filterName' - $($deleteDecision.Message)"
+                if ($deleteDecision.PSObject.Properties['VerificationFailed'] -and $deleteDecision.VerificationFailed) {
+                    Write-HydrationLog -Message "  Failed: $filterName - $($deleteDecision.Message)" -Level Warning
+                    $errorDetail = Get-GraphErrorDetail -ErrorRecord $deleteDecision.ErrorRecord
+                    $results += New-HydrationResult -Name $filterName -Id $filterInfo.Id -Type 'DeviceFilter' -Action 'Failed' -Status $deleteDecision.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+                } else {
+                    Write-Verbose "Skipping '$filterName' - $($deleteDecision.Message)"
+                }
                 continue
             }
 
@@ -177,6 +205,11 @@ function Import-IntuneDeviceFilter {
                 if ($existingEntry) {
                     Write-HydrationLog -Message "  Skipped: $existingName" -Level Info
                     $results += New-HydrationResult -Name $existingName -TemplatePath $templateFile.FullName -Id $existingEntry.Id -Platform $filter.platform -Type 'DeviceFilter' -Action 'Skipped' -Status 'Already exists'
+                    continue
+                }
+
+                if ($existingListFailed) {
+                    $results += New-HydrationLookupFailedResult -Name $prefixedName -Path $templateFile.FullName -Type 'DeviceFilter'
                     continue
                 }
 

@@ -46,6 +46,8 @@ function Import-IntuneCompliancePolicy {
     # Prefetch existing compliance policies (paged) from both classic and linux endpoints
     # Store full policy objects so we can check descriptions later
     $existingPolicies = New-HydrationNameTable
+    $failedListEndpoints = @()
+    $failedListErrors = @{}
     # Each endpoint has different property names - use endpoint-specific $select
     $includeAllPlatforms = -not $Platform -or $Platform -contains 'All'
     $includeLinuxCompliance = $includeAllPlatforms -or $Platform -contains 'Linux'
@@ -57,15 +59,31 @@ function Import-IntuneCompliancePolicy {
     if ($includeLinuxCompliance) {
         $endpointsToList += @{ Uri = "beta/deviceManagement/compliancePolicies"; Select = "id,name,description" }
     }
+    $existingPolicyList = [System.Collections.Generic.List[object]]::new()
+    $seenPolicyIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($ep in $endpointsToList) {
         $listUri = "$($ep.Uri)`?`$select=$($ep.Select)"
         try {
             do {
+                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                    $null = Update-HydrationGraphTokenIfNeeded
+                }
                 $existingResponse = Invoke-MgGraphRequest -Method GET -Uri $listUri -ErrorAction Stop
                 foreach ($policy in $existingResponse.value) {
                     $policyName = if ($policy.displayName) { $policy.displayName } elseif ($policy.name) { $policy.name } else { $null }
                     if ($policyName) {
                         $isTagged = Test-HydrationKitObject -Description $policy.description
+                        $policyId = [string]$policy.id
+                        if ([string]::IsNullOrWhiteSpace($policyId) -or $seenPolicyIds.Add($policyId)) {
+                            $existingPolicyList.Add(@{
+                                    Name        = $policyName
+                                    Id          = $policy.id
+                                    Description = $policy.description
+                                    Endpoint    = $ep.Uri
+                                    IsTagged    = $isTagged
+                                })
+                        }
+
                         if (-not $existingPolicies.ContainsKey($policyName)) {
                             $existingPolicies[$policyName] = @{
                                 Id          = $policy.id
@@ -87,6 +105,8 @@ function Import-IntuneCompliancePolicy {
             } while ($listUri)
         } catch {
             Write-Warning "Failed to list compliance policies from $($ep.Uri): $_"
+            $failedListEndpoints += $ep.Uri
+            $failedListErrors[$ep.Uri] = $_
             continue
         }
     }
@@ -98,10 +118,14 @@ function Import-IntuneCompliancePolicy {
     if ($RemoveExisting) {
         $knownTemplateNames = Get-TemplateDisplayNames -TemplateFiles $templateFiles
 
+        foreach ($failedEndpoint in $failedListEndpoints) {
+            $results += New-HydrationLookupFailedResult -Name $failedEndpoint -Type 'CompliancePolicy' -Delete -ErrorRecord $failedListErrors[$failedEndpoint]
+        }
+
         # Collect policies to delete (only those with hydration marker and matching template name)
         $policiesToDelete = @()
-        foreach ($policyName in $existingPolicies.Keys) {
-            $policyInfo = $existingPolicies[$policyName]
+        foreach ($policyInfo in $existingPolicyList) {
+            $policyName = $policyInfo.Name
 
             $deleteDecision = Resolve-HydrationMarkedDeleteCandidate `
                 -Name $policyName `
@@ -109,7 +133,13 @@ function Import-IntuneCompliancePolicy {
                 -KnownTemplateNames $knownTemplateNames `
                 -FullObjectUri "$($policyInfo.Endpoint)/$($policyInfo.Id)"
             if (-not $deleteDecision.IsMatch) {
-                Write-Verbose "Skipping '$policyName' - $($deleteDecision.Message)"
+                if ($deleteDecision.PSObject.Properties['VerificationFailed'] -and $deleteDecision.VerificationFailed) {
+                    Write-HydrationLog -Message "  Failed: $policyName - $($deleteDecision.Message)" -Level Warning
+                    $errorDetail = Get-GraphErrorDetail -ErrorRecord $deleteDecision.ErrorRecord
+                    $results += New-HydrationResult -Name $policyName -Id $policyInfo.Id -Type 'CompliancePolicy' -Action 'Failed' -Status $deleteDecision.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+                } else {
+                    Write-Verbose "Skipping '$policyName' - $($deleteDecision.Message)"
+                }
                 continue
             }
 
@@ -232,6 +262,11 @@ function Import-IntuneCompliancePolicy {
                 continue
             }
 
+            if ("beta/$endpoint" -in $failedListEndpoints) {
+                $results += New-HydrationLookupFailedResult -Name $displayName -Path $templateFile.FullName -Type 'CompliancePolicy'
+                continue
+            }
+
             $importBody = Copy-DeepObject -InputObject $template
             Remove-ReadOnlyGraphProperties -InputObject $importBody
 
@@ -297,6 +332,7 @@ function Import-IntuneCompliancePolicy {
     # The default prefix reuses any compliance script with the bare name. A custom import prefix (strict
     # mode) reuses only a script with exactly the prefixed name and the hydration marker.
     $existingComplianceScripts = New-HydrationNameTable
+    $scriptListFailed = $false
     $strictScriptMatch = $script:StrictImportPrefix -eq $true
     $scriptSelect = if ($strictScriptMatch) { 'id,displayName,description' } else { 'id,displayName' }
     if ($customPoliciesToCreate.Count -gt 0) {
@@ -315,6 +351,7 @@ function Import-IntuneCompliancePolicy {
             }
         } catch {
             Write-Warning "Failed to prefetch compliance scripts: $_"
+            $scriptListFailed = $true
         }
     }
 
@@ -334,6 +371,9 @@ function Import-IntuneCompliancePolicy {
             $scriptId = $null
             if ($existingComplianceScripts.ContainsKey($scriptDisplayName)) {
                 $scriptId = $existingComplianceScripts[$scriptDisplayName]
+            } elseif ($scriptListFailed) {
+                $results += New-HydrationLookupFailedResult -Name $displayName -Path $templateFile.FullName -Type 'CompliancePolicy'
+                continue
             } elseif ($scriptDefinition -and $scriptDefinition.detectionScriptContentBase64) {
                 # Create the compliance script
                 $scriptDescription = if ($scriptDefinition.description) { $scriptDefinition.description } else { "" }
@@ -350,7 +390,10 @@ function Import-IntuneCompliancePolicy {
                     runAsAccount           = if ($scriptDefinition.runAsAccount) { $scriptDefinition.runAsAccount } else { "system" }
                 }
 
-                $newScript = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/deviceComplianceScripts" -Body ($scriptBody | ConvertTo-Json -Depth 10) -ContentType "application/json" -ErrorAction Stop
+                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                    $null = Update-HydrationGraphTokenIfNeeded
+                }
+                $newScript = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/deviceComplianceScripts" -Body ($scriptBody | ConvertTo-Json -Depth 10) -ContentType "application/json" -ErrorAction Stop
                 $scriptId = $newScript.id
                 $existingComplianceScripts[$scriptDisplayName] = $scriptId
             } else {
@@ -382,7 +425,10 @@ function Import-IntuneCompliancePolicy {
                 $null = $importBody.PSObject.Properties.Remove('deviceCompliancePolicyScriptDefinition')
             }
 
-            $null = Invoke-MgGraphRequest -Method POST -Uri $endpoint -Body ($importBody | ConvertTo-Json -Depth 100) -ContentType 'application/json' -ErrorAction Stop
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
+            $null = Invoke-HydrationGraphPost -Uri $endpoint -Body ($importBody | ConvertTo-Json -Depth 100) -ContentType 'application/json' -ErrorAction Stop
             Write-HydrationLog -Message "  Created: $displayName" -Level Info
             $results += New-HydrationResult -Name $displayName -Path $templateFile.FullName -Type 'CompliancePolicy' -Action 'Created' -Status 'Success'
         } catch {

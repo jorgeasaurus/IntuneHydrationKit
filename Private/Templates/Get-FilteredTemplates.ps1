@@ -56,8 +56,19 @@ function Get-FilteredTemplates {
 
     Write-Verbose "Filtering $($allTemplates.Count) templates for platforms: $($Platform -join ', ') using $FilterMode mode"
 
-    $filteredTemplates = foreach ($template in $allTemplates) {
+    $filteredTemplates = @(foreach ($template in $allTemplates) {
         $matched = $false
+        [string[]]$relativePathParts = @()
+        if ($FilterMode -in @('Directory', 'Folder')) {
+            $relativeDir = if (-not [string]::IsNullOrWhiteSpace($template.DirectoryName)) {
+                Get-HydrationRelativePath -BasePath $Path -TargetPath $template.DirectoryName
+            } else {
+                $null
+            }
+            if (-not [string]::IsNullOrEmpty($relativeDir)) {
+                $relativePathParts = @($relativeDir -split '/')
+            }
+        }
 
         foreach ($plat in $Platform) {
             if ($matched) { break }
@@ -73,18 +84,16 @@ function Get-FilteredTemplates {
                     $matched = $template.Name -like "*[-_]$plat.json"
                 }
                 'Directory' {
-                    $pathParts = $template.DirectoryName -split '[/\\]'
-                    $matched = $pathParts -contains $plat -or
-                    ($plat -eq 'macOS' -and $pathParts -contains 'Mac')
+                    $matched = $relativePathParts -contains $plat -or
+                    ($plat -eq 'macOS' -and $relativePathParts -contains 'Mac')
                 }
                 'Folder' {
                     # OpenIntuneBaseline uses uppercase folder names: WINDOWS, WINDOWS365, MACOS, BYOD
-                    $pathParts = $template.DirectoryName -split '[/\\]'
                     $matched = switch ($plat) {
-                        'Windows' { ($pathParts -match '^WINDOWS(365)?$').Count -gt 0 }
-                        'macOS' { ($pathParts -match '^MACOS$').Count -gt 0 }
-                        'iOS' { ($pathParts -contains 'BYOD') -and $template.Name -match 'iOS' }
-                        'Android' { ($pathParts -contains 'BYOD') -and $template.Name -match 'Android' }
+                        'Windows' { (@($relativePathParts) -match '^WINDOWS(365)?$').Count -gt 0 }
+                        'macOS' { (@($relativePathParts) -match '^MACOS$').Count -gt 0 }
+                        'iOS' { ($relativePathParts -contains 'BYOD') -and $template.Name -match 'iOS' }
+                        'Android' { ($relativePathParts -contains 'BYOD') -and $template.Name -match 'Android' }
                         default { $false }
                     }
                 }
@@ -92,9 +101,14 @@ function Get-FilteredTemplates {
         }
 
         if ($matched) { $template }
+    })
+
+    $filteredCount = $filteredTemplates.Count
+    if ($allTemplates.Count -gt 0 -and $filteredCount -eq 0 -and $FilterMode -in @('Directory', 'Folder')) {
+        Write-Warning "Platform filter '$($Platform -join ', ')' matched 0 of $($allTemplates.Count) $ResourceType file(s) under '$Path'. Ensure -Path points to the template root containing platform subfolders rather than a platform subfolder itself."
     }
 
-    Write-Verbose "Filtered to $($filteredTemplates.Count) $ResourceType template(s) for platforms: $($Platform -join ', ')"
+    Write-Verbose "Filtered to $filteredCount $ResourceType file(s) for platforms: $($Platform -join ', ')"
 
     return $filteredTemplates
 }

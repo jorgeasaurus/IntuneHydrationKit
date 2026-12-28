@@ -2,6 +2,7 @@
 
 BeforeAll {
     . $PSScriptRoot/../../Private/Hydration/Get-HydrationMarkerSet.ps1
+    . $PSScriptRoot/../../Private/Hydration/Get-HydrationImportPrefix.ps1
     . $PSScriptRoot/../../Private/Hydration/Test-HydrationKitObject.ps1
     . $PSScriptRoot/../../Private/Hydration/Test-HydrationTemplateNameMatch.ps1
     . $PSScriptRoot/../../Private/MobileApps/Get-HydrationMobileAppBaseName.ps1
@@ -86,6 +87,18 @@ Describe 'Resolve-HydrationDeleteDecision' {
         $result.NeedsFullObject | Should -BeFalse
         $result.Reason | Should -Be 'Delete'
         $result.MatchesTemplateName | Should -BeTrue
+    }
+
+    It 'Should reject a name-only resource <Label>' -ForEach @(
+        @{ Label = 'without the import prefix'; Name = 'Windows Filter'; Prefix = '[IHD] ' }
+        @{ Label = 'when the prefix differs in case'; Name = '[ihd] Windows Filter'; Prefix = '[IHD] ' }
+        @{ Label = 'when no prefix is set'; Name = 'Windows Filter'; Prefix = '' }
+    ) {
+        [void]$script:names.Add('[ihd] Windows Filter')
+        $result = Resolve-HydrationDeleteDecision -Name $Name -KnownTemplateNames $script:names -NameOnly -NamePrefix $Prefix
+
+        $result.IsMatch | Should -BeFalse
+        $result.Reason | Should -Be 'ImportPrefixMissing'
     }
 
     It 'Should reject marker-only deletes when the name is out of scope' {

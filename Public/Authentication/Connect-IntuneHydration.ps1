@@ -1,4 +1,4 @@
-function Connect-IntuneHydration {
+﻿function Connect-IntuneHydration {
     <#
     .SYNOPSIS
         Connects to Microsoft Graph with required scopes for Intune hydration
@@ -117,6 +117,7 @@ function Connect-IntuneHydration {
             $connectParams['TenantId'] = $TenantId
         }
 
+        $browserConnection = $null
         if ($isInteractiveAuth) {
             $browserTenantId = if ($TenantId) { $TenantId } else { 'organizations' }
             $browserConnection = Connect-HydrationGraphViaBrowser -TenantId $browserTenantId -Scopes $resolvedScopes -Environment $Environment -ForceConsent:$ForceConsent
@@ -144,10 +145,26 @@ function Connect-IntuneHydration {
             AccessTokenAppOnly = $accessTokenPermission.AppOnly
             AccessTokenScopes  = $accessTokenPermission.Scopes
         }
+        if ($browserConnection -and $browserConnection.PSObject.Properties['RefreshToken']) {
+            $connectionStateParams['RefreshToken'] = $browserConnection.RefreshToken
+            $connectionStateParams['TokenExpiresAt'] = $browserConnection.TokenExpiresAt
+            $connectionStateParams['TokenAuthorityHost'] = $browserConnection.TokenAuthorityHost
+            $connectionStateParams['TokenClientId'] = $browserConnection.TokenClientId
+            $connectionStateParams['TokenScopes'] = @($browserConnection.TokenScopes)
+        }
         $null = Set-HydrationConnectionState @connectionStateParams
 
         Write-Information (Format-HydrationDisplayMessage -Message "Successfully connected to tenant: $(Get-ObfuscatedTenantId -TenantId $connectedTenantId) ($Environment)" -Style 'Success' -Emoji '✅') -InformationAction Continue
     } catch {
+        if ($script:HydrationState) {
+            $script:HydrationState.Connected = $false
+            $script:HydrationState.RefreshToken = $null
+            $script:HydrationState.TokenExpiresAt = $null
+            $script:HydrationState.TokenRefreshRetryAfter = $null
+            $script:HydrationState.TokenAuthorityHost = $null
+            $script:HydrationState.TokenClientId = $null
+            $script:HydrationState.TokenScopes = @()
+        }
         $errorRecord = [System.Management.Automation.ErrorRecord]::new(
             [System.Exception]::new("Failed to connect to Microsoft Graph: $($_.Exception.Message)", $_.Exception),
             'GraphConnectionFailed',

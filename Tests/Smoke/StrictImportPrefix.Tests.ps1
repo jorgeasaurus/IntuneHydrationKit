@@ -282,9 +282,14 @@ BeforeAll {
             SeedExtra = {
                 param($Tenant)
                 $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'deviceManagement/depOnboardingSettings' -Object @{ id = 'token-1'; displayName = 'Hostile DEP token' }
-                $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'groups' -Object @{ displayName = '[IHD] Windows Autopilot device preparation'; description = $script:SeedMarker; securityEnabled = $true } -Seeded
+                $ihdPrepGroupId = Add-HostileTenantObject -Tenant $Tenant -Collection 'groups' -Object @{ displayName = '[IHD] Windows Autopilot device preparation'; description = $script:SeedMarker; securityEnabled = $true } -Seeded
                 $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'groups' -Object @{ displayName = 'Windows Autopilot device preparation'; description = $script:SeedMarker; securityEnabled = $true } -Seeded
                 $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'groups' -Object @{ id = 'smoke-device-preparation-group'; displayName = '[smokeps] Windows Autopilot device preparation'; description = $script:SeedMarker; securityEnabled = $true }
+                foreach ($policy in @($Tenant.Collections['deviceManagement/configurationPolicies'])) {
+                    if ($policy['name'] -eq '[IHD] Windows Autopilot device preparation - User Driven') {
+                        $policy['enrollmentTimeDeviceMembershipTargets'] = @(@{ targetType = 'staticSecurityGroup'; targetId = $ihdPrepGroupId })
+                    }
+                }
             }
             Write     = {
                 param($Root)
@@ -325,6 +330,8 @@ Describe 'Import prefix against a hostile tenant: <TypeName>' -ForEach @(
     Context 'Control: the default prefix [IHD]' {
         BeforeAll {
             $script:Run = Invoke-HostileScenario -Type $script:ObjectTypes[$TypeName] -Prefix '[IHD] '
+            # Types without a marker field: a bare name may be an admin's own object, so delete leaves it.
+            $script:NameOnlyType = [bool]@($script:ObjectTypes[$TypeName].Sets | Where-Object { $_.NameOnly })
         }
 
         It 'Should skip every template as already existing because of the [IHD] and bare objects' {
@@ -333,24 +340,31 @@ Describe 'Import prefix against a hostile tenant: <TypeName>' -ForEach @(
                 $result.Action | Should -BeExactly 'Skipped' -Because "'$($result.Name)' already exists in the tenant"
                 $result.Status | Should -BeLike '*already exists*'
             }
-            @($script:Run.Create.Requests | Where-Object Method -NE 'GET') | Should -HaveCount 0
+            @($script:Run.Create.Requests | Where-Object { $_.Method -ne 'GET' -and $_.Path -notlike '*/retrieveEnrollmentTimeDeviceMembershipTarget' }) | Should -HaveCount 0
         }
 
-        It 'Should plan to delete the [IHD] and bare objects' {
+        It 'Should plan to delete the [IHD] objects and only the bare objects that carry the marker' {
             $planned = @($script:Run.DeletePlan.Results | Where-Object Action -EQ 'WouldDelete' | ForEach-Object Name)
 
             foreach ($name in $script:Run.TemplateNames) {
-                $planned | Should -Contain $name -Because 'today a bare-named object is a delete candidate'
+                if ($script:NameOnlyType) {
+                    $planned | Should -Not -Contain $name -Because 'nothing proves the kit created it'
+                } else {
+                    $planned | Should -Contain $name -Because 'a bare-named object with the marker is a delete candidate'
+                }
             }
             @($planned | Where-Object { $_ -like '`[IHD`] *' }).Count | Should -BeGreaterThan 0
             @($script:Run.DeletePlan.Requests | Where-Object Method -NE 'GET') | Should -HaveCount 0
         }
 
-        It 'Should delete the [IHD] objects and the bare objects it counts as its own' {
+        It 'Should delete the [IHD] objects and only the bare objects that carry the marker' {
             $deleted = Get-DeletedId -Requests $script:Run.Delete.Requests
 
-            foreach ($id in @($script:Run.Tenant.Variants.Prefixed) + @($script:Run.Tenant.Variants.Bare)) {
+            foreach ($id in $script:Run.Tenant.Variants.Prefixed) {
                 $deleted | Should -Contain $id
+            }
+            foreach ($id in $script:Run.Tenant.Variants.Bare) {
+                if ($script:NameOnlyType) { $deleted | Should -Not -Contain $id } else { $deleted | Should -Contain $id }
             }
         }
 

@@ -1,4 +1,4 @@
-#Requires -Modules Pester
+﻿#Requires -Modules Pester
 
 BeforeAll {
     # Import the module
@@ -511,6 +511,75 @@ Describe 'Test-IntunePrerequisites' {
                                 servicePlans     = @(@{
                                         servicePlanName    = 'INTUNE_A'
                                         provisioningStatus = 'Pending'
+                                    })
+                            })
+                    }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            { Test-IntunePrerequisites } | Should -Throw '*Intune*'
+        }
+
+        It 'Should allow Intune licenses in Warning (grace period) capabilityStatus' {
+            Mock Invoke-MgGraphRequest {
+                param($Uri)
+
+                if ($Uri -like '*organization*') {
+                    return @{ value = @(@{ displayName = 'Test' }) }
+                } elseif ($Uri -like '*subscribedSkus*') {
+                    return @{
+                        value = @(@{
+                                capabilityStatus = 'Warning'
+                                skuPartNumber    = 'SPE_E3'
+                                servicePlans     = @(@{
+                                        servicePlanName    = 'INTUNE_A'
+                                        provisioningStatus = 'Success'
+                                    })
+                            })
+                    }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            { Test-IntunePrerequisites } | Should -Not -Throw
+        }
+
+        It 'Should reject Suspended Intune licenses' {
+            Mock Invoke-MgGraphRequest {
+                param($Uri)
+
+                if ($Uri -like '*organization*') {
+                    return @{ value = @(@{ displayName = 'Test' }) }
+                } elseif ($Uri -like '*subscribedSkus*') {
+                    return @{
+                        value = @(@{
+                                capabilityStatus = 'Suspended'
+                                skuPartNumber    = 'SPE_E3'
+                                servicePlans     = @(@{
+                                        servicePlanName    = 'INTUNE_A'
+                                        provisioningStatus = 'Success'
+                                    })
+                            })
+                    }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            { Test-IntunePrerequisites } | Should -Throw '*Intune*'
+        }
+
+        It 'Should reject tenants with only AAD_PREMIUM (Entra ID P1) and no Intune service plan' {
+            Mock Invoke-MgGraphRequest {
+                param($Uri)
+
+                if ($Uri -like '*organization*') {
+                    return @{ value = @(@{ displayName = 'Test' }) }
+                } elseif ($Uri -like '*subscribedSkus*') {
+                    return @{
+                        value = @(@{
+                                capabilityStatus = 'Enabled'
+                                skuPartNumber    = 'AAD_PREMIUM'
+                                servicePlans     = @(@{
+                                        servicePlanName    = 'AAD_PREMIUM'
+                                        provisioningStatus = 'Success'
                                     })
                             })
                     }

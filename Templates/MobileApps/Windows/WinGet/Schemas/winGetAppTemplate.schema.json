@@ -318,7 +318,15 @@
                 "strategy": {
                     "type": "string",
                     "const": "generated"
-                }
+                },
+                  "registryDisplayNames": {
+                    "type": "array",
+                    "description": "Names the app uses in the uninstall registry when they differ from displayName.",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
             }
         },
         "requirements": {

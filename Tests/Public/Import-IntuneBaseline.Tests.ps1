@@ -81,6 +81,90 @@ Describe 'Import-IntuneBaseline' {
 
             { Import-IntuneBaseline -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } | Should -Throw '*not found*'
         }
+
+        It 'Should throw instead of falling back to bundled templates when an explicit BaselinePath does not exist in create or delete mode' {
+            Mock Invoke-MgGraphRequest {} -ModuleName IntuneHydrationKit
+            Mock Invoke-GraphBatchOperation {} -ModuleName IntuneHydrationKit
+
+            $missingPath = Join-Path 'TestDrive:' 'DoesNotExist-OIB'
+
+            { Import-IntuneBaseline -BaselinePath $missingPath -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } |
+                Should -Throw -ErrorId 'BaselinePathNotFound,Import-IntuneBaseline'
+            { Import-IntuneBaseline -BaselinePath $missingPath -RemoveExisting -TenantId '00000000-0000-0000-0000-000000000001' -Confirm:$false -ErrorAction Stop } |
+                Should -Throw -ErrorId 'BaselinePathNotFound,Import-IntuneBaseline'
+
+            $filePath = Join-Path 'TestDrive:' 'not-a-directory.json'
+            '{}' | Set-Content -Path $filePath
+            { Import-IntuneBaseline -BaselinePath $filePath -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } |
+                Should -Throw -ErrorId 'BaselinePathNotFound,Import-IntuneBaseline'
+
+            $wildcardPath = Join-Path 'TestDrive:' '*'
+            { Import-IntuneBaseline -BaselinePath $wildcardPath -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } |
+                Should -Throw -ErrorId 'BaselinePathNotFound,Import-IntuneBaseline'
+
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+        }
+
+        It 'Should skip a <Layout> template that needs the tenant GUID when TenantId is a domain' -ForEach @(
+            @{ Layout = 'IntuneManagement'; Folder = 'WINDOWS/IntuneManagement/SettingsCatalog' }
+            @{ Layout = 'NativeImport'; Folder = 'BYOD/AppProtection' }
+        ) {
+            Mock Invoke-GraphBatchOperation {} -ModuleName IntuneHydrationKit
+            $root = Join-Path $TestDrive "OrgIdDomain-$Layout"
+            $null = New-Item -Path (Join-Path $root $Folder) -ItemType Directory -Force
+            $type = if ($Layout -eq 'IntuneManagement') { '#microsoft.graph.deviceManagementConfigurationPolicy' } else { '#microsoft.graph.iosManagedAppProtection' }
+            @{ '@odata.type' = $type; name = 'Needs GUID'; displayName = 'Needs GUID'; note = '%OrganizationId%' } |
+                ConvertTo-Json | Set-Content -LiteralPath (Join-Path $root $Folder 'needs-guid.json')
+
+            $results = @(Import-IntuneBaseline -BaselinePath $root -TenantId 'contoso.onmicrosoft.com' -Confirm:$false)
+
+            $results | Should -HaveCount 1
+            $results[0].Action | Should -Be 'Skipped'
+            $results[0].Status | Should -BeLike '*tenant ID as a GUID*'
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+
+            # A policy that is already there needs no GUID
+            Mock Get-GraphPagedResults {
+                param($Uri, $ProcessItems)
+                $items = @(@{ id = 'p-1'; name = '[IHD] Needs GUID'; displayName = '[IHD] Needs GUID'; description = 'Imported by Intune Hydration Kit' })
+                if ($ProcessItems) { & $ProcessItems $items } else { $items }
+            } -ModuleName IntuneHydrationKit
+            $rerun = @(Import-IntuneBaseline -BaselinePath $root -TenantId 'contoso.onmicrosoft.com' -Confirm:$false)
+            $rerun | Should -HaveCount 1
+            $rerun[0].Status | Should -Be 'Already exists'
+        }
+
+        It 'Should import and delete end-to-end when an explicit BaselinePath contains literal brackets' {
+            $bracketDir = Join-Path $TestDrive '[IHD] CustomBaseline'
+            $policyDir = Join-Path $bracketDir 'WINDOWS' 'IntuneManagement'
+            $null = [System.IO.Directory]::CreateDirectory($policyDir)
+            $policyJson = @{
+                '@odata.type' = '#microsoft.graph.windows10GeneralConfiguration'
+                displayName   = 'Bracketed Baseline Policy'
+                description   = ''
+            } | ConvertTo-Json
+            [System.IO.File]::WriteAllText((Join-Path $policyDir 'Bracketed.json'), $policyJson)
+
+            Mock Get-GraphPagedResults {
+                param($Uri, $ProcessItems)
+                $items = @(
+                    @{ id = 'p-bracket'; displayName = '[IHD] Bracketed Baseline Policy'; description = 'Imported by Intune Hydration Kit' }
+                )
+                if ($ProcessItems) {
+                    if ($Uri -like '*deviceConfigurations*') { & $ProcessItems @() }
+                    return
+                }
+                if ($Uri -like '*deviceConfigurations*') { return $items }
+                return @()
+            } -ModuleName IntuneHydrationKit
+
+            $createResult = @(Import-IntuneBaseline -BaselinePath $bracketDir -TenantId '00000000-0000-0000-0000-000000000001' -WhatIf)
+            @($createResult | Where-Object { $_.Action -eq 'WouldCreate' }).Name | Should -Contain '[IHD] Bracketed Baseline Policy'
+
+            $deleteResult = @(Import-IntuneBaseline -BaselinePath $bracketDir -RemoveExisting -TenantId '00000000-0000-0000-0000-000000000001' -WhatIf)
+            @($deleteResult | Where-Object { $_.Action -eq 'WouldDelete' }).Name | Should -Contain '[IHD] Bracketed Baseline Policy'
+        }
     }
 
     Context 'Platform Filtering' {
@@ -430,6 +514,53 @@ Describe 'Import-IntuneBaseline' {
 
             $skipped = @($result | Where-Object { $_.Action -eq 'Skipped' -and $_.Status -eq 'Already exists' })
             $skipped.Count | Should -BeGreaterOrEqual 1
+        }
+    }
+
+    Context 'Delete Mode Platform Scoping Under Parent Folders Named Like Platforms' {
+        BeforeAll {
+            $script:WinParentBaseline = Join-Path -Path $TestDrive -ChildPath 'Windows/Temp/OpenIntuneBaseline'
+            $winSettingsDir = Join-Path -Path $script:WinParentBaseline -ChildPath 'WINDOWS/IntuneManagement/SettingsCatalog'
+            $macSettingsDir = Join-Path -Path $script:WinParentBaseline -ChildPath 'MACOS/IntuneManagement/SettingsCatalog'
+            [System.IO.Directory]::CreateDirectory($winSettingsDir) | Out-Null
+            [System.IO.Directory]::CreateDirectory($macSettingsDir) | Out-Null
+
+            [System.IO.File]::WriteAllText(
+                (Join-Path -Path $winSettingsDir -ChildPath 'WinPolicy.json'),
+                '{"@odata.type":"#microsoft.graph.deviceManagementConfigurationPolicy","name":"Win Baseline Policy","description":"Windows policy"}'
+            )
+            [System.IO.File]::WriteAllText(
+                (Join-Path -Path $macSettingsDir -ChildPath 'MacPolicy.json'),
+                '{"@odata.type":"#microsoft.graph.deviceManagementConfigurationPolicy","name":"Mac Baseline Policy","description":"macOS policy"}'
+            )
+        }
+
+        It 'Should delete only Windows policies and keep macOS policies when BaselinePath is inside a Windows parent folder' {
+            Mock Get-GraphPagedResults {
+                param($Uri)
+                if ($Uri -like '*configurationPolicies*') {
+                    return @(
+                        @{ id = 'win-id'; name = '[IHD] Win Baseline Policy'; description = 'Imported by Intune Hydration Kit' }
+                        @{ id = 'mac-id'; name = '[IHD] Mac Baseline Policy'; description = 'Imported by Intune Hydration Kit' }
+                    )
+                }
+                return @()
+            } -ModuleName IntuneHydrationKit
+
+            $script:DeletedIds = @()
+            Mock Invoke-GraphBatchOperation {
+                param($Items)
+                $script:DeletedIds = @($Items | ForEach-Object { $_.Id })
+                return @($Items | ForEach-Object {
+                        New-HydrationResult -Name $_.Name -Id $_.Id -Type 'BaselinePolicy' -Action 'Deleted' -Status 'Success'
+                    })
+            } -ModuleName IntuneHydrationKit
+
+            $results = Import-IntuneBaseline -BaselinePath $script:WinParentBaseline -TenantId '00000000-0000-0000-0000-000000000001' -Platform 'Windows' -RemoveExisting
+
+            $script:DeletedIds | Should -Be @('win-id')
+            $script:DeletedIds | Should -Not -Contain 'mac-id'
+            @($results | Where-Object { $_.Action -eq 'Deleted' }) | Should -HaveCount 1
         }
     }
 }

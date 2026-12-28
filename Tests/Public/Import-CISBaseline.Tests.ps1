@@ -81,6 +81,53 @@ Describe 'Import-CISBaseline' {
 
             { Import-CISBaseline -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } | Should -Throw '*not found*'
         }
+
+        It 'Should throw instead of falling back to bundled templates when an explicit BaselinePath does not exist' {
+            Mock Invoke-MgGraphRequest {} -ModuleName IntuneHydrationKit
+            Mock Invoke-GraphBatchOperation {} -ModuleName IntuneHydrationKit
+
+            $missingPath = Join-Path 'TestDrive:' 'DoesNotExist-CIS'
+
+            { Import-CISBaseline -BaselinePath $missingPath -TenantId '00000000-0000-0000-0000-000000000001' -ErrorAction Stop } |
+                Should -Throw -ErrorId 'BaselinePathNotFound,Import-CISBaseline'
+
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+        }
+
+        It 'Should import and delete end-to-end when an explicit BaselinePath contains literal brackets' {
+            $bracketDir = Join-Path $TestDrive '[IHD] CustomCIS'
+            $catDir = Join-Path $bracketDir '8.0 - Windows 11 Benchmarks'
+            $null = [System.IO.Directory]::CreateDirectory($catDir)
+            $policyJson = @{
+                '@odata.type' = '#microsoft.graph.deviceManagementConfigurationPolicy'
+                name          = 'Bracketed CIS Policy'
+                description   = ''
+                platforms     = 'windows10'
+                technologies  = 'mdm'
+                settings      = @()
+            } | ConvertTo-Json
+            [System.IO.File]::WriteAllText((Join-Path $catDir 'BracketedCIS.json'), $policyJson)
+
+            Mock Get-GraphPagedResults {
+                param($Uri, $ProcessItems)
+                $items = @(
+                    @{ id = 'cis-bracket'; name = '[IHD] Bracketed CIS Policy'; description = 'Imported by Intune Hydration Kit' }
+                )
+                if ($ProcessItems) {
+                    if ($Uri -like '*configurationPolicies*') { & $ProcessItems @() }
+                    return
+                }
+                if ($Uri -like '*configurationPolicies*') { return $items }
+                return @()
+            } -ModuleName IntuneHydrationKit
+
+            $createResult = @(Import-CISBaseline -BaselinePath $bracketDir -TenantId '00000000-0000-0000-0000-000000000001' -WhatIf)
+            @($createResult | Where-Object { $_.Action -eq 'WouldCreate' }).Name | Should -Contain '[IHD] Bracketed CIS Policy'
+
+            $deleteResult = @(Import-CISBaseline -BaselinePath $bracketDir -RemoveExisting -TenantId '00000000-0000-0000-0000-000000000001' -WhatIf)
+            @($deleteResult | Where-Object { $_.Action -eq 'WouldDelete' }).Name | Should -Contain '[IHD] Bracketed CIS Policy'
+        }
     }
 
     Context 'Flat Folder Traversal' {
@@ -615,7 +662,38 @@ Describe 'Import-CISBaseline' {
 
             Import-CISBaseline -BaselinePath $baseDir -TenantId '00000000-0000-0000-0000-000000000001' | Out-Null
 
-            $script:queriedUris | Should -Contain "beta/deviceManagement/compliancePolicies?`$filter=name eq '[IHD] Linux Compliance Policy'&`$top=1"
+            $expectedFilter = [System.Uri]::EscapeDataString("name eq '[IHD] Linux Compliance Policy'")
+            $script:queriedUris | Should -Contain "beta/deviceManagement/compliancePolicies?`$filter=$expectedFilter&`$top=1"
+        }
+
+        It 'Should URL-encode percent signs in CIS fallback OData filters' {
+            $baseDir = Join-Path 'TestDrive:' 'CISFallbackPercentFilter'
+            $catDir = Join-Path $baseDir '8.0 - Windows 11 Benchmarks'
+            New-Item -Path $catDir -ItemType Directory -Force | Out-Null
+
+            Set-Content -Path (Join-Path $catDir 'PercentPolicy.json') -Value (@{
+                    '@odata.type' = '#microsoft.graph.deviceManagementConfigurationPolicy'
+                    name          = "Log to '%SystemRoot%\System32\logfiles'"
+                    platforms     = 'windows10'
+                    technologies  = 'mdm'
+                    settings      = @()
+                } | ConvertTo-Json -Depth 10)
+
+            $script:queriedPercentUris = @()
+
+            Mock Get-GraphPagedResults { throw 'List unavailable' } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Uri)
+                $script:queriedPercentUris += $Uri
+                return @{ value = @() }
+            } -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'GET' }
+            Mock Invoke-GraphBatchOperation { return @() } -ModuleName IntuneHydrationKit
+
+            Import-CISBaseline -BaselinePath $baseDir -TenantId '00000000-0000-0000-0000-000000000001' | Out-Null
+
+            $script:queriedPercentUris | Should -Not -BeNullOrEmpty
+            $script:queriedPercentUris[0] | Should -BeLike '*%25SystemRoot%25*'
+            [System.Uri]::UnescapeDataString($script:queriedPercentUris[0]) | Should -BeLike "*%SystemRoot%*"
         }
     }
 
@@ -1117,5 +1195,260 @@ Describe 'Import-CISBaseline Graph host in @odata.bind references' {
 
         (Get-FileHash -LiteralPath $script:OneDriveCopy).Hash | Should -Be $script:OneDriveHash
         (Get-FileHash -LiteralPath $script:OneDriveTemplate.FullName).Hash | Should -Be $script:OneDriveHash
+    }
+}
+
+Describe 'Import-CISBaseline placeholder substitution and skip guards' {
+    BeforeEach {
+        $script:PlaceholderTenantId = '11111111-2222-3333-4444-555555555555'
+        $script:PostedItems = [System.Collections.Generic.List[object]]::new()
+        Mock Get-MgContext { [PSCustomObject]@{ Environment = 'Global'; TenantId = $script:PlaceholderTenantId } } -ModuleName IntuneHydrationKit
+        Mock Invoke-MgGraphRequest { return @{ value = @() } } -ModuleName IntuneHydrationKit
+        Mock Get-GraphPagedResults { return @() } -ModuleName IntuneHydrationKit
+        Mock Write-HydrationLog -ModuleName IntuneHydrationKit
+        Mock Invoke-GraphBatchOperation {
+            param($Items)
+            foreach ($item in $Items) {
+                $script:PostedItems.Add($item)
+                [PSCustomObject]@{ Name = $item.Name; Type = 'CISBaselinePolicy'; Action = 'Created'; Status = 'Success' }
+            }
+        } -ModuleName IntuneHydrationKit
+    }
+
+    It 'Substitutes %OrganizationId% with TenantId in bundled OneDrive and Teams CIS templates' {
+        $repoCisPath = Join-Path $PSScriptRoot '..\..\Templates\CISBaselines'
+        $templates = @(
+            (Get-Item -LiteralPath (Join-Path $repoCisPath '8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Windows OneDrive automatically.json'))
+            (Get-Item -LiteralPath (Join-Path $repoCisPath '8.0 - Windows 11 Benchmarks/Microsoft Teams/Baseline - Teams - Restrict sign in to Teams to accounts in specific tenants.json'))
+            (Get-Item -LiteralPath (Join-Path $repoCisPath '8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Restrict sign in to Teams to accounts in specific tenants.json'))
+        )
+
+        $testRoot = Join-Path 'TestDrive:' 'CISOrgIdReplace'
+        $catDir = Join-Path $testRoot '8.0 - Windows 11 Benchmarks'
+        New-Item -Path $catDir -ItemType Directory -Force | Out-Null
+        foreach ($file in $templates) {
+            Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $catDir $file.Name)
+        }
+
+        $results = @(Import-CISBaseline -BaselinePath $testRoot -TenantId $script:PlaceholderTenantId)
+
+        $script:PostedItems.Count | Should -Be 3
+        @($results | Where-Object { $_.Action -eq 'Created' }).Count | Should -Be 3
+        foreach ($posted in $script:PostedItems) {
+            $posted.BodyJson | Should -Match ([regex]::Escape($script:PlaceholderTenantId))
+            $posted.BodyJson | Should -Not -Match '%OrganizationId%'
+            $posted.BodyJson | Should -Not -Match 'YOURTENANTID'
+        }
+    }
+
+    It 'Skips a template that needs the tenant GUID when TenantId is a domain' {
+        $source = Join-Path $PSScriptRoot '..\..\Templates\CISBaselines\8.0 - Windows 11 Benchmarks/Intune Modern Workplace Windows 11/Baseline - Windows OneDrive automatically.json'
+        $testRoot = Join-Path 'TestDrive:' 'CISOrgIdDomain'
+        $catDir = Join-Path $testRoot '8.0 - Windows 11 Benchmarks'
+        New-Item -Path $catDir -ItemType Directory -Force | Out-Null
+        Copy-Item -LiteralPath $source -Destination $catDir
+
+        $results = @(Import-CISBaseline -BaselinePath $testRoot -TenantId 'contoso.onmicrosoft.com')
+
+        $script:PostedItems.Count | Should -Be 0
+        $results | Should -HaveCount 1
+        $results[0].Action | Should -Be 'Skipped'
+        $results[0].Status | Should -BeLike '*%OrganizationId%*'
+    }
+
+    It 'Skips CIS templates with unfilled placeholders in both live and WhatIf modes and imports once customized' {
+        $testRoot = Join-Path 'TestDrive:' 'CISPlaceholderSkip'
+        $catDir = Join-Path $testRoot '4.0 - CIS Benchmarks'
+        New-Item -Path $catDir -ItemType Directory -Force | Out-Null
+
+        $bannerTemplatePath = Join-Path $catDir 'LogonBanner.json'
+        @{
+            '@odata.type' = '#microsoft.graph.deviceManagementConfigurationPolicy'
+            name          = 'CISv4 - WIN - L1 - Logon Banner Title'
+            description   = ''
+            platforms     = 'windows10'
+            technologies  = 'mdm'
+            settings      = @(
+                @{
+                    '@odata.type'   = '#microsoft.graph.deviceManagementConfigurationSetting'
+                    settingInstance = @{
+                        '@odata.type'       = '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance'
+                        settingDefinitionId = 'device_vendor_msft_policy_config_localpoliciessecurityoptions_interactivelogon_messagetitleforusersattemptingtologon'
+                        simpleSettingValue  = @{
+                            '@odata.type' = '#microsoft.graph.deviceManagementConfigurationStringSettingValue'
+                            value         = '<YOURTITLE>'
+                        }
+                    }
+                }
+            )
+        } | ConvertTo-Json -Depth 10 | Set-Content -Path $bannerTemplatePath -Encoding utf8
+
+        $liveResults = @(Import-CISBaseline -BaselinePath $testRoot -TenantId $script:PlaceholderTenantId)
+        $liveResults.Count | Should -Be 1
+        $liveResults[0].Action | Should -Be 'Skipped'
+        $liveResults[0].Status | Should -BeLike '*Requires customization*<YOURTITLE>*'
+        $script:PostedItems.Count | Should -Be 0
+
+        $whatIfResults = @(Import-CISBaseline -BaselinePath $testRoot -TenantId $script:PlaceholderTenantId -WhatIf)
+        $whatIfResults.Count | Should -Be 1
+        $whatIfResults[0].Action | Should -Be 'Skipped'
+        $whatIfResults[0].Status | Should -BeLike '*Requires customization*<YOURTITLE>*'
+
+        # Once customized, the template imports cleanly
+        $customized = (Get-Content -LiteralPath $bannerTemplatePath -Raw).Replace('<YOURTITLE>', 'Your Organization Security Notice')
+        Set-Content -Path $bannerTemplatePath -Value $customized -Encoding utf8
+
+        $afterCustomResults = @(Import-CISBaseline -BaselinePath $testRoot -TenantId $script:PlaceholderTenantId)
+        $afterCustomResults.Count | Should -Be 1
+        $afterCustomResults[0].Action | Should -Be 'Created'
+        $script:PostedItems.Count | Should -Be 1
+        $script:PostedItems[0].BodyJson | Should -Match 'Your Organization Security Notice'
+    }
+
+    It 'Reports Already exists on rerun when a customized policy already exists even if the template has a placeholder' {
+        $testRoot = Join-Path 'TestDrive:' 'CISPlaceholderExisting'
+        $catDir = Join-Path $testRoot '4.0 - CIS Benchmarks'
+        New-Item -Path $catDir -ItemType Directory -Force | Out-Null
+
+        @{
+            '@odata.type' = '#microsoft.graph.deviceManagementConfigurationPolicy'
+            name          = 'CISv4 - WIN - L1 - Logon Banner Title'
+            description   = ''
+            platforms     = 'windows10'
+            technologies  = 'mdm'
+            settings      = @(
+                @{
+                    '@odata.type'   = '#microsoft.graph.deviceManagementConfigurationSetting'
+                    settingInstance = @{
+                        '@odata.type'       = '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance'
+                        settingDefinitionId = 'device_vendor_msft_policy_config_localpoliciessecurityoptions_interactivelogon_messagetitleforusersattemptingtologon'
+                        simpleSettingValue  = @{
+                            '@odata.type' = '#microsoft.graph.deviceManagementConfigurationStringSettingValue'
+                            value         = '<YOURTITLE>'
+                        }
+                    }
+                }
+            )
+        } | ConvertTo-Json -Depth 10 | Set-Content -Path (Join-Path $catDir 'LogonBanner.json') -Encoding utf8
+
+        Mock Get-GraphPagedResults {
+            param($Uri, $ProcessItems)
+            if ($ProcessItems -and $Uri -like '*configurationPolicies*') {
+                & $ProcessItems @(@{ id = 'existing-banner-1'; name = '[IHD] CISv4 - WIN - L1 - Logon Banner Title'; description = 'Imported by Intune Hydration Kit' })
+            }
+            return @()
+        } -ModuleName IntuneHydrationKit
+        Mock Test-GraphResourceExists { return $true } -ModuleName IntuneHydrationKit
+
+        $rerunResults = @(Import-CISBaseline -BaselinePath $testRoot -TenantId $script:PlaceholderTenantId)
+        $rerunResults.Count | Should -Be 1
+        $rerunResults[0].Action | Should -Be 'Skipped'
+        $rerunResults[0].Status | Should -Be 'Already exists'
+        $script:PostedItems.Count | Should -Be 0
+    }
+
+    It 'Still deletes previously-imported placeholder policies in RemoveExisting mode' {
+        $testRoot = Join-Path 'TestDrive:' 'CISPlaceholderDelete'
+        $catDir = Join-Path $testRoot '4.0 - CIS Benchmarks'
+        New-Item -Path $catDir -ItemType Directory -Force | Out-Null
+
+        @{
+            '@odata.type' = '#microsoft.graph.deviceManagementConfigurationPolicy'
+            name          = 'CISv4 - WIN - L1 - Logon Banner Title'
+            description   = ''
+            platforms     = 'windows10'
+            technologies  = 'mdm'
+            settings      = @(
+                @{
+                    '@odata.type'   = '#microsoft.graph.deviceManagementConfigurationSetting'
+                    settingInstance = @{
+                        '@odata.type'      = '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance'
+                        simpleSettingValue = @{
+                            '@odata.type' = '#microsoft.graph.deviceManagementConfigurationStringSettingValue'
+                            value         = '<YOURTITLE>'
+                        }
+                    }
+                }
+            )
+        } | ConvertTo-Json -Depth 10 | Set-Content -Path (Join-Path $catDir 'LogonBanner.json') -Encoding utf8
+
+        $script:DeletedItems = [System.Collections.Generic.List[object]]::new()
+        Mock Get-HydrationDeleteCandidates {
+            param($KnownTemplateNames)
+            if ($KnownTemplateNames.Contains('CISv4 - WIN - L1 - Logon Banner Title')) {
+                return @(@{ Name = '[IHD] CISv4 - WIN - L1 - Logon Banner Title'; Id = 'old-banner-1'; Url = '/deviceManagement/configurationPolicies/old-banner-1' })
+            }
+            return @()
+        } -ModuleName IntuneHydrationKit
+        Mock Invoke-GraphBatchOperation {
+            param($Items)
+            foreach ($item in $Items) {
+                $script:DeletedItems.Add($item)
+                [PSCustomObject]@{ Name = $item.Name; Type = 'CISBaselinePolicy'; Action = 'Deleted'; Status = 'Success' }
+            }
+        } -ModuleName IntuneHydrationKit
+
+        $deleteResults = @(Import-CISBaseline -BaselinePath $testRoot -TenantId $script:PlaceholderTenantId -RemoveExisting)
+        $script:DeletedItems.Count | Should -Be 1
+        $deleteResults[0].Action | Should -Be 'Deleted'
+    }
+
+    It 'Queues only one policy when a baseline folder contains duplicate template names' {
+        $testRoot = Join-Path 'TestDrive:' 'CISDuplicateInRun'
+        $catA = Join-Path $testRoot 'CategoryA'
+        $catB = Join-Path $testRoot 'CategoryB'
+        New-Item -Path $catA, $catB -ItemType Directory -Force | Out-Null
+
+        $policyJson = @{
+            '@odata.type' = '#microsoft.graph.deviceManagementConfigurationPolicy'
+            name          = 'Baseline - Duplicate Policy'
+            description   = ''
+            platforms     = 'windows10'
+            technologies  = 'mdm'
+            settings      = @()
+        } | ConvertTo-Json -Depth 10
+
+        Set-Content -Path (Join-Path $catA 'CopyA.json') -Value $policyJson -Encoding utf8
+        Set-Content -Path (Join-Path $catB 'CopyB.json') -Value $policyJson -Encoding utf8
+
+        $results = @(Import-CISBaseline -BaselinePath $testRoot -TenantId $script:PlaceholderTenantId)
+
+        $script:PostedItems.Count | Should -Be 1
+        @($results | Where-Object { $_.Action -eq 'Created' }).Count | Should -Be 1
+        $skipped = @($results | Where-Object { $_.Action -eq 'Skipped' })
+        $skipped.Count | Should -Be 1
+        $skipped[0].Status | Should -Be 'Duplicate template name already queued'
+    }
+
+    It 'Treats case-differing template names as distinct when StrictImportPrefix is enabled' {
+        $testRoot = Join-Path 'TestDrive:' 'CISStrictCaseDuplicate'
+        $catDir = Join-Path $testRoot 'CategoryA'
+        New-Item -Path $catDir -ItemType Directory -Force | Out-Null
+
+        foreach ($pair in @(
+                @{ File = 'Lower.json'; Name = 'Baseline - Case Policy' }
+                @{ File = 'Upper.json'; Name = 'Baseline - CASE Policy' }
+            )) {
+            @{
+                '@odata.type' = '#microsoft.graph.deviceManagementConfigurationPolicy'
+                name          = $pair.Name
+                description   = ''
+                platforms     = 'windows10'
+                technologies  = 'mdm'
+                settings      = @()
+            } | ConvertTo-Json -Depth 10 | Set-Content -Path (Join-Path $catDir $pair.File) -Encoding utf8
+        }
+
+        $mod = Get-Module IntuneHydrationKit
+        $priorStrict = & $mod { $script:StrictImportPrefix }
+        try {
+            & $mod { $script:StrictImportPrefix = $true }
+            $results = @(Import-CISBaseline -BaselinePath $testRoot -TenantId $script:PlaceholderTenantId)
+        } finally {
+            & $mod { param($v) $script:StrictImportPrefix = $v } $priorStrict
+        }
+
+        $script:PostedItems.Count | Should -Be 2
+        @($results | Where-Object { $_.Action -eq 'Created' }).Count | Should -Be 2
     }
 }

@@ -44,6 +44,9 @@
 
             Write-Verbose "Checking for Intune Provisioning Client service principal..."
             try {
+                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                    $null = Update-HydrationGraphTokenIfNeeded
+                }
                 $spResponse = Invoke-MgGraphRequest -Method GET -Uri "v1.0/servicePrincipals?`$filter=appId eq '$intuneProvisioningClientAppId'" -ErrorAction Stop
                 $existingSP = $spResponse.value | Select-Object -First 1
 
@@ -54,7 +57,7 @@
                     # Create the service principal
                     Write-Verbose "Service principal not found, creating..."
                     if ($PSCmdlet.ShouldProcess("Intune Provisioning Client", "Create service principal")) {
-                        $newSP = Invoke-MgGraphRequest -Method POST -Uri "v1.0/servicePrincipals" -Body @{ appId = $intuneProvisioningClientAppId } -ErrorAction Stop
+                        $newSP = Invoke-HydrationGraphPost -Uri "v1.0/servicePrincipals" -Body @{ appId = $intuneProvisioningClientAppId } -ErrorAction Stop
                         $servicePrincipalId = $newSP.id
                         Write-Verbose "Created service principal: $servicePrincipalId"
                     }
@@ -75,7 +78,8 @@
         if ($script:StrictImportPrefix -ne $true) {
             $nameFilter += " or displayName eq '$safeOrigName'"
         }
-        $allMatches = Get-GraphPagedResults -Uri "v1.0/groups?`$select=id,displayName,description&`$filter=$nameFilter"
+        $encodedFilter = [System.Uri]::EscapeDataString($nameFilter)
+        $allMatches = Get-GraphPagedResults -Uri "v1.0/groups?`$select=id,displayName,description&`$filter=$encodedFilter"
         if ($script:StrictImportPrefix -eq $true) {
             # Graph matches names without case; a strict run owns only the exact prefixed name.
             $allMatches = @($allMatches | Where-Object { $_.displayName -ceq $finalDisplayName })
@@ -107,6 +111,9 @@
                     # Read the owners first: the helper returns $null both when it adds the owner and when the
                     # owner is already there, and only the read tells the two apart.
                     try {
+                        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                            $null = Update-HydrationGraphTokenIfNeeded
+                        }
                         $owners = Invoke-MgGraphRequest -Method GET -Uri "v1.0/groups/$($existingGroup.id)/owners?`$select=id" -ErrorAction Stop
                         if (@($owners.value | Where-Object { $_.id -eq $servicePrincipalId }).Count -gt 0) {
                             Write-Verbose "Service principal is already an owner of $DisplayName"
@@ -140,7 +147,10 @@
             }
 
             Write-Verbose "Creating group with body: $($groupBody | ConvertTo-Json -Compress)"
-            $newGroup = Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
+            $newGroup = Invoke-HydrationGraphPost -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop
 
             # Add service principal as owner if required
             if ($RequiresServicePrincipalOwner -and $servicePrincipalId) {

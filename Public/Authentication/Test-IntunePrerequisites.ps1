@@ -55,6 +55,9 @@
 
     try {
         # Check organization info and licenses
+        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+            $null = Update-HydrationGraphTokenIfNeeded
+        }
         $org = Invoke-MgGraphRequest -Method GET -Uri "beta/organization?`$select=id,displayName" -ErrorAction Stop
         $orgDetails = $org.value[0]
 
@@ -66,7 +69,6 @@
             'INTUNE_A',           # Intune Plan 1
             'INTUNE_EDU',         # Intune for Education
             'INTUNE_SMBIZ',       # Intune Small Business
-            'AAD_PREMIUM',        # Azure AD Premium (includes some Intune features)
             'EMSPREMIUM'          # Enterprise Mobility + Security
         )
 

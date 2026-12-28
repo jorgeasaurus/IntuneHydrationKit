@@ -16,12 +16,17 @@ BeforeAll {
     . (Join-Path $script:ModuleRoot 'Private/Auth/Get-HydrationTenantIdFromAccessToken.ps1')
     . (Join-Path $script:ModuleRoot 'Private/Auth/Get-HydrationTokenViaBrowser.ps1')
     . (Join-Path $script:ModuleRoot 'Private/Auth/Connect-HydrationGraphViaBrowser.ps1')
+    . (Join-Path $script:ModuleRoot 'Private/Auth/Set-HydrationConnectionState.ps1')
+    . (Join-Path $script:ModuleRoot 'Private/Auth/Update-HydrationGraphTokenIfNeeded.ps1')
 
     if (-not (Get-Command Connect-MgGraph -ErrorAction SilentlyContinue)) {
         function Connect-MgGraph { }
     }
     if (-not (Get-Command Disconnect-MgGraph -ErrorAction SilentlyContinue)) {
         function Disconnect-MgGraph { }
+    }
+    if (-not (Get-Command Get-MgContext -ErrorAction SilentlyContinue)) {
+        function Get-MgContext { }
     }
     if (-not (Get-Command Format-HydrationDisplayMessage -ErrorAction SilentlyContinue)) {
         function Format-HydrationDisplayMessage {
@@ -38,6 +43,12 @@ Describe 'Browser authentication helpers' {
 
             $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($PayloadJson)).TrimEnd('=').Replace('+', '-').Replace('/', '_')
             return "header.$payload.signature"
+        }
+
+        function ConvertTo-TestSecureString {
+            param([string]$Value)
+
+            ConvertTo-SecureString -String $Value -AsPlainText -Force
         }
     }
 
@@ -201,6 +212,42 @@ Describe 'Browser authentication helpers' {
         }
     }
 
+    Context 'Get-HydrationTokenViaBrowser' {
+        It 'Should launch the browser with WhatIf and Confirm disabled even when WhatIfPreference is active' {
+            $script:capturedStartProcessParams = @{}
+            Mock Start-Process {
+                foreach ($key in $PesterBoundParameters.Keys) {
+                    $script:capturedStartProcessParams[$key] = $PesterBoundParameters[$key]
+                }
+                throw 'browser-launch-verified'
+            }
+
+            $originalWhatIfPreference = $WhatIfPreference
+            $originalConfirmPreference = $ConfirmPreference
+            try {
+                $WhatIfPreference = $true
+                $ConfirmPreference = 'Low'
+
+                {
+                    Get-HydrationTokenViaBrowser `
+                        -ClientId '14d82eec-204b-4c2f-b7e8-296a70dab67e' `
+                        -TenantId 'organizations' `
+                        -AuthorityHost 'https://login.microsoftonline.com' `
+                        -Scopes @('https://graph.microsoft.com/User.Read')
+                } | Should -Throw '*browser-launch-verified*'
+            } finally {
+                $WhatIfPreference = $originalWhatIfPreference
+                $ConfirmPreference = $originalConfirmPreference
+            }
+
+            $script:capturedStartProcessParams['FilePath'] | Should -Match '^https://login\.microsoftonline\.com/organizations/oauth2/v2\.0/authorize\?'
+            $script:capturedStartProcessParams.ContainsKey('WhatIf') | Should -BeTrue
+            [bool]$script:capturedStartProcessParams['WhatIf'] | Should -BeFalse
+            $script:capturedStartProcessParams.ContainsKey('Confirm') | Should -BeTrue
+            [bool]$script:capturedStartProcessParams['Confirm'] | Should -BeFalse
+        }
+    }
+
     Context 'Connect-HydrationGraphViaBrowser' {
         BeforeEach {
             Mock Get-HydrationGraphEnvironmentInfo {
@@ -270,6 +317,190 @@ Describe 'Browser authentication helpers' {
             Should -Invoke Get-HydrationTokenViaBrowser -Times 1 -ParameterFilter {
                 $ForceConsent -eq $true
             }
+        }
+
+        It 'Should request offline_access and capture SecureString refresh token and expiry metadata' {
+            $expUnix = [DateTimeOffset]::UtcNow.AddHours(1).ToUnixTimeSeconds()
+            $token = New-TestJwt -PayloadJson "{`"tid`":`"12345678-1234-1234-1234-123456789abc`",`"exp`":$expUnix}"
+            $script:capturedScopes = $null
+            Mock Get-HydrationTokenViaBrowser {
+                param($Scopes)
+                $script:capturedScopes = $Scopes
+                return [pscustomobject]@{
+                    access_token  = $token
+                    refresh_token = 'initial-refresh-token'
+                    expires_in    = 3600
+                }
+            }
+            Mock Connect-MgGraph { }
+
+            $result = Connect-HydrationGraphViaBrowser -TenantId 'organizations' -Scopes @('User.Read') -Environment Global
+
+            $script:capturedScopes | Should -Contain 'offline_access'
+            $result.RefreshToken | Should -BeOfType [SecureString]
+            ([System.Net.NetworkCredential]::new('', $result.RefreshToken).Password) | Should -Be 'initial-refresh-token'
+            $result.TokenExpiresAt | Should -Be ([DateTimeOffset]::FromUnixTimeSeconds($expUnix))
+            $result.TokenAuthorityHost | Should -Be 'https://login.microsoftonline.com'
+            $result.TokenScopes | Should -Contain 'offline_access'
+        }
+    }
+
+    Context 'Update-HydrationGraphTokenIfNeeded' {
+        BeforeEach {
+            Mock Disconnect-MgGraph { }
+            Mock Connect-MgGraph { }
+            Mock Get-MgContext {
+                [pscustomobject]@{
+                    TenantId    = '12345678-1234-1234-1234-123456789abc'
+                    AuthType    = 'UserProvidedAccessToken'
+                    Environment = 'Global'
+                }
+            }
+            $script:HydrationState = @{
+                Connected              = $true
+                TenantId               = '12345678-1234-1234-1234-123456789abc'
+                Environment            = 'Global'
+                AccessToken            = $false
+                AccessTokenAppOnly     = $false
+                AccessTokenScopes      = @()
+                RefreshToken           = (ConvertTo-TestSecureString -Value 'rt-1')
+                TokenExpiresAt         = [DateTimeOffset]::UtcNow.AddMinutes(40)
+                TokenRefreshRetryAfter = $null
+                TokenAuthorityHost     = 'https://login.microsoftonline.com'
+                TokenClientId          = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
+                TokenScopes            = @('https://graph.microsoft.com/User.Read', 'offline_access')
+            }
+        }
+
+        It 'Should do nothing when token is not within expiry buffer' {
+            Mock Invoke-HydrationOAuthTokenRequest { throw 'Should not be called' }
+
+            $refreshed = Update-HydrationGraphTokenIfNeeded -BufferSeconds 300
+
+            $refreshed | Should -BeFalse
+            Should -Invoke Invoke-HydrationOAuthTokenRequest -Times 0
+            Should -Invoke Connect-MgGraph -Times 0
+        }
+
+        It 'Should refresh access token, rotate refresh token, and reconnect Graph when nearing expiry' {
+            $script:HydrationState.TokenExpiresAt = [DateTimeOffset]::UtcNow.AddMinutes(2)
+            $newExp = [DateTimeOffset]::UtcNow.AddMinutes(60).ToUnixTimeSeconds()
+            $newJwt = New-TestJwt -PayloadJson "{`"tid`":`"12345678-1234-1234-1234-123456789abc`",`"exp`":$newExp}"
+            $script:capturedRefreshBody = $null
+
+            Mock Invoke-HydrationOAuthTokenRequest {
+                param($Body)
+                $script:capturedRefreshBody = $Body
+                return [pscustomobject]@{
+                    access_token  = $newJwt
+                    refresh_token = 'rt-2'
+                    expires_in    = 3600
+                }
+            }
+
+            $refreshed = Update-HydrationGraphTokenIfNeeded -BufferSeconds 300
+
+            $refreshed | Should -BeTrue
+            $script:capturedRefreshBody.grant_type | Should -Be 'refresh_token'
+            $script:capturedRefreshBody.refresh_token | Should -Be 'rt-1'
+            $script:capturedRefreshBody.scope | Should -Match 'offline_access'
+            ([System.Net.NetworkCredential]::new('', $script:HydrationState.RefreshToken).Password) | Should -Be 'rt-2'
+            $script:HydrationState.TokenExpiresAt | Should -Be ([DateTimeOffset]::FromUnixTimeSeconds($newExp))
+            $script:HydrationState.TokenRefreshRetryAfter | Should -BeNullOrEmpty
+            Should -Invoke Disconnect-MgGraph -Times 0
+            Should -Invoke Connect-MgGraph -Times 1
+        }
+
+        It 'Should warn, back off briefly, and keep existing session intact on transient refresh failure' {
+            $script:HydrationState.TokenExpiresAt = [DateTimeOffset]::UtcNow.AddMinutes(2)
+            Mock Invoke-HydrationOAuthTokenRequest { throw 'AADSTS70000: transient failure' }
+
+            $first = Update-HydrationGraphTokenIfNeeded -BufferSeconds 300 -WarningAction SilentlyContinue
+            $second = Update-HydrationGraphTokenIfNeeded -BufferSeconds 300 -WarningAction SilentlyContinue
+
+            $first | Should -BeFalse
+            $second | Should -BeFalse
+            $script:HydrationState.RefreshToken | Should -Not -BeNullOrEmpty
+            $script:HydrationState.TokenRefreshRetryAfter | Should -Not -BeNullOrEmpty
+            Should -Invoke Invoke-HydrationOAuthTokenRequest -Times 1
+            Should -Invoke Disconnect-MgGraph -Times 0
+            Should -Invoke Connect-MgGraph -Times 0
+        }
+
+        It 'Should clear refresh token state when Entra returns invalid_grant in ErrorDetails' {
+            $script:HydrationState.TokenExpiresAt = [DateTimeOffset]::UtcNow.AddMinutes(2)
+            Mock Invoke-HydrationOAuthTokenRequest {
+                $err = [System.Management.Automation.ErrorRecord]::new(
+                    [System.Net.Http.HttpRequestException]::new('Response status code does not indicate success: 400 (Bad Request).'),
+                    'WebCmdletWebResponseException',
+                    [System.Management.Automation.ErrorCategory]::InvalidOperation,
+                    $null
+                )
+                $err.ErrorDetails = [System.Management.Automation.ErrorDetails]::new('{"error":"invalid_grant","error_description":"AADSTS700082: The refresh token has expired due to inactivity."}')
+                throw $err
+            }
+
+            $refreshed = Update-HydrationGraphTokenIfNeeded -BufferSeconds 300 -WarningAction SilentlyContinue -WarningVariable refreshWarning
+
+            "$refreshWarning" | Should -Match 'Sign in again'
+            $refreshed | Should -BeFalse
+            $script:HydrationState.RefreshToken | Should -BeNullOrEmpty
+            $script:HydrationState.TokenRefreshRetryAfter | Should -BeNullOrEmpty
+            Should -Invoke Connect-MgGraph -Times 0
+        }
+
+        It 'Should clear refresh token state when Entra returns invalid_grant in exception message' {
+            $script:HydrationState.TokenExpiresAt = [DateTimeOffset]::UtcNow.AddMinutes(2)
+            Mock Invoke-HydrationOAuthTokenRequest { throw 'Token endpoint returned invalid_grant: token revoked' }
+
+            $refreshed = Update-HydrationGraphTokenIfNeeded -BufferSeconds 300 -WarningAction SilentlyContinue
+
+            $refreshed | Should -BeFalse
+            $script:HydrationState.RefreshToken | Should -BeNullOrEmpty
+            Should -Invoke Connect-MgGraph -Times 0
+        }
+
+        It 'Should reject an already-expired refreshed token before reconnecting Graph' {
+            $script:HydrationState.TokenExpiresAt = [DateTimeOffset]::UtcNow.AddMinutes(2)
+            $pastExp = [DateTimeOffset]::UtcNow.AddMinutes(-5).ToUnixTimeSeconds()
+            $expiredJwt = New-TestJwt -PayloadJson "{`"tid`":`"12345678-1234-1234-1234-123456789abc`",`"exp`":$pastExp}"
+            Mock Invoke-HydrationOAuthTokenRequest {
+                return [pscustomobject]@{
+                    access_token = $expiredJwt
+                }
+            }
+
+            $refreshed = Update-HydrationGraphTokenIfNeeded -BufferSeconds 300 -WarningAction SilentlyContinue
+
+            $refreshed | Should -BeFalse
+            Should -Invoke Connect-MgGraph -Times 0
+        }
+
+        It 'Should clear refresh state and skip refresh when live Graph context is missing or points to another tenant/auth type (<Case>)' -ForEach @(
+            @{ Case = 'disconnected context'; Context = $null }
+            @{ Case = 'different tenant'; Context = [pscustomobject]@{ TenantId = '99999999-9999-9999-9999-999999999999'; AuthType = 'UserProvidedAccessToken' } }
+            @{ Case = 'different auth type'; Context = [pscustomobject]@{ TenantId = '12345678-1234-1234-1234-123456789abc'; AuthType = 'AppOnly' } }
+        ) {
+            $script:HydrationState.TokenExpiresAt = [DateTimeOffset]::UtcNow.AddMinutes(2)
+            Mock Get-MgContext { $Context }
+            Mock Invoke-HydrationOAuthTokenRequest { throw 'Should not be called' }
+
+            $refreshed = Update-HydrationGraphTokenIfNeeded -BufferSeconds 300
+
+            $refreshed | Should -BeFalse
+            $script:HydrationState.RefreshToken | Should -BeNullOrEmpty
+            $script:HydrationState.TokenExpiresAt | Should -BeNullOrEmpty
+            Should -Invoke Invoke-HydrationOAuthTokenRequest -Times 0
+            Should -Invoke Connect-MgGraph -Times 0
+        }
+
+        It 'Should clear refresh token state when Set-HydrationConnectionState is called without a refresh token' {
+            $null = Set-HydrationConnectionState -TenantId '12345678-1234-1234-1234-123456789abc' -Environment Global -AccessToken $true
+
+            $script:HydrationState.RefreshToken | Should -BeNullOrEmpty
+            $script:HydrationState.TokenExpiresAt | Should -BeNullOrEmpty
+            $script:HydrationState.TokenRefreshRetryAfter | Should -BeNullOrEmpty
+            Update-HydrationGraphTokenIfNeeded | Should -BeFalse
         }
     }
 }
