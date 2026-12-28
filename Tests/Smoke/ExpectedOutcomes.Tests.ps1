@@ -117,6 +117,29 @@ Describe 'smoke/expected-outcomes.json' {
         Get-ExpectedOutcomeProblem -Document $document | Should -BeNullOrEmpty
     }
 
+    It 'Should expect both tools to skip exactly the CIS templates with unfilled placeholders' {
+        . (Join-Path $script:RepoRoot 'Private/Baselines/Get-HydrationTemplatePlaceholder.ps1')
+        $templatesRoot = (Resolve-Path (Join-Path $script:RepoRoot 'Templates')).Path
+        $withPlaceholder = foreach ($file in Get-ChildItem -LiteralPath (Join-Path $templatesRoot 'CISBaselines') -Filter '*.json' -File -Recurse) {
+            # Both tools fill in %OrganizationId% before they look for placeholders.
+            $json = (Get-Content -LiteralPath $file.FullName -Raw -Encoding utf8).Replace('%OrganizationId%', 'tenant', [System.StringComparison]::OrdinalIgnoreCase)
+            if (@(Get-HydrationTemplatePlaceholder -PolicyContent ($json | ConvertFrom-Json)).Count -gt 0) {
+                [System.IO.Path]::GetRelativePath($templatesRoot, $file.FullName).Replace('\', '/')
+            }
+        }
+        $document = Read-SmokeJson -Path (Join-Path $script:RepoRoot 'smoke/expected-outcomes.json')
+
+        $withPlaceholder | Should -Not -BeNullOrEmpty
+        foreach ($tool in 'module', 'webapp') {
+            $expectedSkips = @($document.entries | Where-Object {
+                    $_.category -ceq 'cisBaselines' -and $_.phase -ceq 'create' -and $_.expect[$tool] -and
+                    $_.expect[$tool].outcome -ceq 'skipped-other' -and $_.expect[$tool].messagePattern -ceq '^Requires customization: unfilled placeholder'
+                } | ForEach-Object { $_.templatePath })
+
+            Compare-Object -ReferenceObject @($withPlaceholder) -DifferenceObject $expectedSkips -CaseSensitive | Should -BeNullOrEmpty -Because "the $tool skips these templates"
+        }
+    }
+
     It 'Should accept empty lists' {
         $document = Read-SmokeJson -Path (Join-Path $script:RepoRoot 'smoke/expected-outcomes.json')
         $document.notComparable = @()

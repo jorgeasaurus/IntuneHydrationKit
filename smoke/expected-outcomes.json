@@ -180,10 +180,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURID>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURID>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -197,10 +198,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURID>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURID>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -214,10 +216,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURID>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURID>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -231,10 +234,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (YOUR ICCID); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (YOUR ICCID); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -248,10 +252,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (YOUR ICCID); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (YOUR ICCID); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -265,10 +270,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURIDENTIFIER>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURIDENTIFIER>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -282,10 +288,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURHOMEPAGE>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURHOMEPAGE>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -299,10 +306,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (YOURKERBEROSREALM); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (YOURKERBEROSREALM); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -316,10 +324,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (YOURREALM); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (YOURREALM); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -333,10 +342,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (YOURHOMEPAGEURL); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (YOURHOMEPAGEURL); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -350,10 +360,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUREXTENTIONID>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUREXTENTIONID>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -367,10 +378,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURSITE>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURSITE>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -384,10 +396,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUR EXTENSION>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUR EXTENSION>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -401,10 +414,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURALLOWEDEXTENTIONS>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURALLOWEDEXTENTIONS>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -418,10 +432,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURTRUSTEDCALLER>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURTRUSTEDCALLER>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -435,10 +450,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURACT>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURACT>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -452,10 +468,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUROBJECT>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUROBJECT>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -469,10 +486,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUROWNTOKEN>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUROWNTOKEN>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -486,10 +504,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURDELEGATION>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURDELEGATION>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -503,10 +522,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUROWENTEXT>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUROWENTEXT>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -520,10 +540,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURTITLE>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURTITLE>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -537,10 +558,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURCDATA>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOURCDATA>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -554,10 +576,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUROBJECT>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUROBJECT>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -571,10 +594,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (YOURDOMAIN); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (YOURDOMAIN); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -588,10 +612,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUR WIFI NETWORK>, <YOUR WIFI PASSWORD>, <YOUR SSID>); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (<YOUR WIFI NETWORK>, <YOUR WIFI PASSWORD>, <YOUR SSID>); both tools skip it until customized.",
       "added": "2026-12-23"
     },
     {
@@ -605,10 +630,11 @@
           "messagePattern": "^Requires customization: unfilled placeholder"
         },
         "webapp": {
-          "outcome": "created"
+          "outcome": "skipped-other",
+          "messagePattern": "^Requires customization: unfilled placeholder"
         }
       },
-      "reason": "Template contains unfilled org-specific placeholder(s) (FolderName, FolderID); the module skips it until customized.",
+      "reason": "Template contains unfilled org-specific placeholder(s) (FolderName, FolderID); both tools skip it until customized.",
       "added": "2026-12-23"
     }
   ]
