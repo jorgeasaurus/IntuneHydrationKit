@@ -45,7 +45,7 @@ function Initialize-HydrationLogging {
 
     # Clear existing log file
     if (Test-Path -Path $script:CurrentLogFile) {
-        Clear-Content -Path $script:CurrentLogFile
+        Clear-Content -Path $script:CurrentLogFile -WhatIf:$false
     }
 
     Write-HydrationLog -Message "Logging initialized at: $($script:CurrentLogFile)" -Level Info
