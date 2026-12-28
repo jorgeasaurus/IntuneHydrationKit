@@ -2,7 +2,7 @@
     # Module manifest for IntuneHydrationKit
 
     # Version number of this module
-    ModuleVersion     = '1.5.3'
+    ModuleVersion     = '1.6.0'
 
     # ID used to uniquely identify this module
     GUID              = 'f755f41b-d5fc-48db-8b11-62b7ed71b1cd'
@@ -85,6 +85,24 @@
 
             # Release notes for this module
             ReleaseNotes = @'
+
+## v1.6.0
+
+### Behavior Changes
+- Omitted keys in the `imports` section of settings files now default to `false` instead of `true` (`settings.example.json` still explicitly enables the ten standard workloads).
+- `Import-HydrationSettings` now throws on unknown settings keys and suggests the expected spelling for case mismatches.
+- Delete mode for Conditional Access policies and notification templates now requires the import prefix (`[IHD] ` by default) to prevent deleting unowned objects.
+
+### Upgrade & Action Required
+- WinGet install, uninstall, detection, and remediation scripts now bootstrap WinGet under `%ProgramFiles%\IntuneHydrationKit\WinGet` instead of `%ProgramData%\Microsoft.DesktopAppInstaller`.
+- **WinGet remediations** auto-update on your next import run.
+- **WinGet Win32 apps deployed by earlier versions** keep their previous scripts until you delete and re-import them (note that deleting an app removes its Intune assignments, so capture assignments first).
+- Tenants that previously imported the older Dell-only Windows Custom Compliance policy or CIS baseline policies with literal placeholders should delete and re-import those policies to pick up the updated templates.
+
+### Reliability & Compatibility Fixes
+- Interactive browser sign-in now automatically refreshes OAuth tokens on long runs and launches the browser cleanly under `-WhatIf` / `-Confirm`.
+- Creating Graph `POST` calls now route through `Invoke-HydrationGraphPost` (retrying only HTTP `429`, avoiding duplicate creates after `503`/`504`) and all importers fail closed when existing objects cannot be listed.
+- Restored PowerShell 7.0/7.1 compatibility (removed .NET 5+ `HashData` and `$PSStyle` usage), tightened WinGet registry detection and remediation error handling, deduplicated bundled CIS templates, and fixed `%OrganizationId%` substitution, Autopilot Device Preparation assignment repair, and OData `$filter` URL encoding.
 
 ## v1.5.3
 
