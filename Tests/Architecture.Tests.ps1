@@ -775,9 +775,9 @@ Describe 'Architecture Contracts' {
 
             $updateFilterStateFromLiteral = {
                 param([string]$text, [bool]$currentState)
-                $matches = [regex]::Matches($text, '(?i)(?:`\$|\$)filter=')
-                if ($matches.Count -gt 0) {
-                    $last = $matches[$matches.Count - 1]
+                $filterMatches = [regex]::Matches($text, '(?i)`\$filter=')
+                if ($filterMatches.Count -gt 0) {
+                    $last = $filterMatches[$filterMatches.Count - 1]
                     $afterLast = $text.Substring($last.Index + $last.Length)
                     return ($afterLast -notmatch '&')
                 }
@@ -797,11 +797,10 @@ Describe 'Architecture Contracts' {
                 return $rootAst
             }
 
-            $violations = [System.Collections.Generic.List[string]]::new()
-            foreach ($file in $sourceFiles) {
-                $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
-                $relPath = [System.IO.Path]::GetRelativePath($script:RepoRoot, $file.FullName)
+            $findODataFilterViolations = {
+                param($ast, [string]$relPath)
                 $normalizedRelPath = $relPath -replace '\\', '/'
+                $found = [System.Collections.Generic.List[string]]::new()
 
                 # 1. Walk NestedExpressions in source-offset order, tracking in-filter state from literal text
                 #    slices between expressions so quotes inside subexpressions never truncate scanning.
@@ -826,8 +825,19 @@ Describe 'Architecture Contracts' {
                             $inFilter = & $updateFilterStateFromLiteral $literalSlice $inFilter
                         }
 
+                        if ($nested -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                            $nested.VariablePath.UserPath -eq 'filter' -and
+                            $strText.Substring($nested.Extent.EndOffset - $strStart).StartsWith('=')) {
+                            $found.Add("$($relPath):$($strNode.Extent.StartLineNumber) interpolates `$filter as a variable; escape it as ```$filter=")
+                            $inFilter = $true
+                            if ($nested.Extent.EndOffset -gt $prevOffset) {
+                                $prevOffset = $nested.Extent.EndOffset
+                            }
+                            continue
+                        }
+
                         if ($inFilter -and -not (& $isSafeFilterExpr $nested $scopeAst $normalizedRelPath)) {
-                            $violations.Add("$($relPath):$($strNode.Extent.StartLineNumber) embeds unencoded expression '$($nested.Extent.Text)' into `$filter=")
+                            $found.Add("$($relPath):$($strNode.Extent.StartLineNumber) embeds unencoded expression '$($nested.Extent.Text)' into `$filter=")
                         }
 
                         if ($nested.Extent.EndOffset -gt $prevOffset) {
@@ -859,7 +869,26 @@ Describe 'Architecture Contracts' {
                     }, $true)
 
                 foreach ($binNode in $filterBinaries) {
-                    $violations.Add("$($relPath):$($binNode.Extent.StartLineNumber) constructs OData `$filter= via '$($binNode.Operator)'; use an expandable string with [System.Uri]::EscapeDataString(...) instead")
+                    $found.Add("$($relPath):$($binNode.Extent.StartLineNumber) constructs OData `$filter= via '$($binNode.Operator)'; use an expandable string with [System.Uri]::EscapeDataString(...) instead")
+                }
+
+                return $found
+            }
+
+            # Self-test: pin detection of un-backticked $filter= and trailing unencoded variables
+            $selfTestAst = [System.Management.Automation.Language.Parser]::ParseInput(
+                'function Get-Sample { $raw = "x"; "groups?$filter=displayName eq ''$raw''" }',
+                [ref]$null,
+                [ref]$null
+            )
+            @(& $findODataFilterViolations $selfTestAst 'SelfTest.ps1').Count | Should -Be 2
+
+            $violations = [System.Collections.Generic.List[string]]::new()
+            foreach ($file in $sourceFiles) {
+                $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+                $relPath = [System.IO.Path]::GetRelativePath($script:RepoRoot, $file.FullName)
+                foreach ($v in @(& $findODataFilterViolations $ast $relPath)) {
+                    $violations.Add($v)
                 }
             }
 
