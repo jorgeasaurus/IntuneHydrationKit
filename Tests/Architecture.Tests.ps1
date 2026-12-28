@@ -38,6 +38,240 @@ BeforeAll {
                 }, $true)
         )
     }
+
+    # Returns one message per OData $filter= that embeds an unencoded value or is built with + or -f.
+    # -AllowedStaticVariable lists 'relative/path.ps1:variableName' entries with static, safe values.
+    function Get-ODataFilterViolation {
+        param(
+            [Parameter(Mandatory)]
+            [System.Management.Automation.Language.Ast]$Ast,
+
+            [Parameter(Mandatory)]
+            [string]$RelativePath,
+
+            [string[]]$AllowedStaticVariable = @()
+        )
+
+        $allowedStaticEntries = [System.Collections.Generic.HashSet[string]]::new(
+            [string[]]@($AllowedStaticVariable),
+            [System.StringComparer]::OrdinalIgnoreCase
+        )
+
+        $unwrapExpression = {
+            param($node)
+            $current = $node
+            while ($null -ne $current) {
+                if ($current -is [System.Management.Automation.Language.PipelineAst] -and $current.PipelineElements.Count -eq 1) {
+                    $current = $current.PipelineElements[0]
+                    continue
+                }
+                if ($current -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                    $current = $current.Expression
+                    continue
+                }
+                if ($current -is [System.Management.Automation.Language.ParenExpressionAst]) {
+                    $current = $current.Pipeline
+                    continue
+                }
+                if ($current -is [System.Management.Automation.Language.SubExpressionAst] -and
+                    $current.SubExpression.Statements.Count -eq 1) {
+                    $current = $current.SubExpression.Statements[0]
+                    continue
+                }
+                if ($current -is [System.Management.Automation.Language.ConvertExpressionAst]) {
+                    $current = $current.Child
+                    continue
+                }
+                break
+            }
+            return $current
+        }
+
+        $isDirectEscapeCall = {
+            param($node)
+            $expr = & $unwrapExpression $node
+            return (
+                $expr -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+                $expr.Static -and
+                $expr.Expression.Extent.Text -match '\[\s*(?:(?:global::)?System\.)?Uri\s*\]$' -and
+                $expr.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                $expr.Member.Value -eq 'EscapeDataString'
+            )
+        }
+
+        $isInScope = {
+            param($node, $scopeAst)
+            $cursor = $node.Parent
+            while ($null -ne $cursor -and $cursor -ne $scopeAst) {
+                if ($cursor -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return $false }
+                $cursor = $cursor.Parent
+            }
+            return $true
+        }
+
+        $isEncodedFilterVar = {
+            param($varName, $scopeAst, $normalizedRelPath)
+            if ($allowedStaticEntries.Contains("${normalizedRelPath}:$varName")) { return $true }
+
+            # Reject parameter bindings or foreach loop variables with this name in scope
+            $nonEscapeBindings = $scopeAst.FindAll({
+                    param($n)
+                    if (-not (& $isInScope $n $scopeAst)) { return $false }
+                    if ($n -is [System.Management.Automation.Language.ParameterAst] -and
+                        $n.Name.VariablePath.UserPath -eq $varName) {
+                        return $true
+                    }
+                    if ($n -is [System.Management.Automation.Language.ForEachStatementAst] -and
+                        $n.Variable.VariablePath.UserPath -eq $varName) {
+                        return $true
+                    }
+                    return $false
+                }, $true)
+            if ($nonEscapeBindings.Count -gt 0) { return $false }
+
+            $matchingAssignments = $scopeAst.FindAll({
+                    param($n)
+                    if ($n -isnot [System.Management.Automation.Language.AssignmentStatementAst]) { return $false }
+                    if (-not (& $isInScope $n $scopeAst)) { return $false }
+                    $lhs = & $unwrapExpression $n.Left
+                    if ($lhs -is [System.Management.Automation.Language.VariableExpressionAst]) {
+                        return $lhs.VariablePath.UserPath -eq $varName
+                    }
+                    if ($lhs -is [System.Management.Automation.Language.ArrayLiteralAst]) {
+                        return $lhs.FindAll({
+                                param($v)
+                                $v -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                                $v.VariablePath.UserPath -eq $varName
+                            }, $true).Count -gt 0
+                    }
+                    return $false
+                }, $true)
+
+            if ($matchingAssignments.Count -eq 0) { return $false }
+            foreach ($assignment in $matchingAssignments) {
+                $lhs = & $unwrapExpression $assignment.Left
+                if ($lhs -isnot [System.Management.Automation.Language.VariableExpressionAst]) {
+                    return $false
+                }
+                if (-not (& $isDirectEscapeCall $assignment.Right)) {
+                    return $false
+                }
+            }
+            return $true
+        }
+
+        $isSafeFilterExpr = $null
+        $isSafeFilterExpr = {
+            param($node, $scopeAst, $normalizedRelPath)
+            $expr = & $unwrapExpression $node
+            if ($null -eq $expr) { return $false }
+            if ($expr -is [System.Management.Automation.Language.ConstantExpressionAst]) { return $true }
+            if (& $isDirectEscapeCall $expr) { return $true }
+            if ($expr -is [System.Management.Automation.Language.VariableExpressionAst]) {
+                return (& $isEncodedFilterVar $expr.VariablePath.UserPath $scopeAst $normalizedRelPath)
+            }
+            return $false
+        }
+
+        $updateFilterStateFromLiteral = {
+            param([string]$text, [bool]$currentState)
+            $filterMatches = [regex]::Matches($text, '(?i)`\$filter=')
+            if ($filterMatches.Count -gt 0) {
+                $last = $filterMatches[$filterMatches.Count - 1]
+                $afterLast = $text.Substring($last.Index + $last.Length)
+                return ($afterLast -notmatch '&')
+            }
+            if ($currentState -and $text -match '&') {
+                return $false
+            }
+            return $currentState
+        }
+
+        $getEnclosingScope = {
+            param($node, $rootAst)
+            $enclosingFn = $node.Parent
+            while ($null -ne $enclosingFn -and $enclosingFn -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                $enclosingFn = $enclosingFn.Parent
+            }
+            if ($null -ne $enclosingFn) { return $enclosingFn.Body }
+            return $rootAst
+        }
+
+        $normalizedRelPath = $RelativePath -replace '\\', '/'
+        $found = [System.Collections.Generic.List[string]]::new()
+
+        # 1. Walk NestedExpressions in source-offset order, tracking in-filter state from literal text
+        #    slices between expressions so quotes inside subexpressions never truncate scanning.
+        $filterStrings = $Ast.FindAll({
+                param($node)
+                $node -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and
+                $node.Extent.Text -match '(?i)(?:`\$|\$)filter='
+            }, $true)
+
+        foreach ($strNode in $filterStrings) {
+            $scopeAst = & $getEnclosingScope $strNode $Ast
+            $inFilter = $false
+            $strText = $strNode.Extent.Text
+            $strStart = $strNode.Extent.StartOffset
+            $prevOffset = $strStart
+            $orderedNested = @($strNode.NestedExpressions | Sort-Object { $_.Extent.StartOffset })
+
+            foreach ($nested in $orderedNested) {
+                $sliceLen = $nested.Extent.StartOffset - $prevOffset
+                if ($sliceLen -gt 0) {
+                    $literalSlice = $strText.Substring($prevOffset - $strStart, $sliceLen)
+                    $inFilter = & $updateFilterStateFromLiteral $literalSlice $inFilter
+                }
+
+                if ($nested -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                    $nested.VariablePath.UserPath -eq 'filter' -and
+                    $strText.Substring($nested.Extent.EndOffset - $strStart).StartsWith('=')) {
+                    $found.Add("$($RelativePath):$($strNode.Extent.StartLineNumber) interpolates `$filter as a variable; escape it as ```$filter=")
+                    $inFilter = $true
+                    if ($nested.Extent.EndOffset -gt $prevOffset) {
+                        $prevOffset = $nested.Extent.EndOffset
+                    }
+                    continue
+                }
+
+                if ($inFilter -and -not (& $isSafeFilterExpr $nested $scopeAst $normalizedRelPath)) {
+                    $found.Add("$($RelativePath):$($strNode.Extent.StartLineNumber) embeds unencoded expression '$($nested.Extent.Text)' into `$filter=")
+                }
+
+                if ($nested.Extent.EndOffset -gt $prevOffset) {
+                    $prevOffset = $nested.Extent.EndOffset
+                }
+            }
+        }
+
+        # 2. Forbid building $filter= URIs via string concatenation (+) or format (-f);
+        #    require expandable strings with a direct EscapeDataString variable validated in step 1.
+        $filterBinaries = $Ast.FindAll({
+                param($node)
+                if ($node -isnot [System.Management.Automation.Language.BinaryExpressionAst]) { return $false }
+                if ($node.Operator -ne [System.Management.Automation.Language.TokenKind]::Plus -and
+                    $node.Operator -ne [System.Management.Automation.Language.TokenKind]::Format) {
+                    return $false
+                }
+                if ($node.Parent -is [System.Management.Automation.Language.BinaryExpressionAst] -and
+                    ($node.Parent.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus -or
+                     $node.Parent.Operator -eq [System.Management.Automation.Language.TokenKind]::Format)) {
+                    return $false
+                }
+                return $node.FindAll({
+                        param($n)
+                        ($n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
+                         $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and
+                        $n.Extent.Text -match '(?i)(?:`\$|\$)filter='
+                    }, $true).Count -gt 0
+            }, $true)
+
+        foreach ($binNode in $filterBinaries) {
+            $found.Add("$($RelativePath):$($binNode.Extent.StartLineNumber) constructs OData `$filter= via '$($binNode.Operator)'; use an expandable string with [System.Uri]::EscapeDataString(...) instead")
+        }
+
+        return $found
+    }
 }
 
 Describe 'Architecture Contracts' {
@@ -645,11 +879,6 @@ Describe 'Architecture Contracts' {
         }
 
         It 'Should URL-encode dynamic OData $filter expressions in Public/ and Private/' {
-            $sourceFiles = @(
-                Get-ChildItem -Path (Join-Path $script:RepoRoot 'Public') -Filter '*.ps1' -File -Recurse
-                Get-ChildItem -Path (Join-Path $script:RepoRoot 'Private') -Filter '*.ps1' -File -Recurse
-            )
-
             # File-scoped static enum/GUID filter interpolations with no user/template string values
             $allowedStaticFilterVars = @(
                 'Public/Groups/New-IntuneStaticGroup.ps1:intuneProvisioningClientAppId'
@@ -657,238 +886,12 @@ Describe 'Architecture Contracts' {
                 'Private/Groups/Invoke-GroupBatchImport.ps1:typeFilter'
             )
 
-            $unwrapExpression = {
-                param($node)
-                $current = $node
-                while ($null -ne $current) {
-                    if ($current -is [System.Management.Automation.Language.PipelineAst] -and $current.PipelineElements.Count -eq 1) {
-                        $current = $current.PipelineElements[0]
-                        continue
-                    }
-                    if ($current -is [System.Management.Automation.Language.CommandExpressionAst]) {
-                        $current = $current.Expression
-                        continue
-                    }
-                    if ($current -is [System.Management.Automation.Language.ParenExpressionAst]) {
-                        $current = $current.Pipeline
-                        continue
-                    }
-                    if ($current -is [System.Management.Automation.Language.SubExpressionAst] -and
-                        $current.SubExpression.Statements.Count -eq 1) {
-                        $current = $current.SubExpression.Statements[0]
-                        continue
-                    }
-                    if ($current -is [System.Management.Automation.Language.ConvertExpressionAst]) {
-                        $current = $current.Child
-                        continue
-                    }
-                    break
-                }
-                return $current
-            }
-
-            $isDirectEscapeCall = {
-                param($node)
-                $expr = & $unwrapExpression $node
-                return (
-                    $expr -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
-                    $expr.Static -and
-                    $expr.Expression.Extent.Text -match '\[\s*(?:(?:global::)?System\.)?Uri\s*\]$' -and
-                    $expr.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
-                    $expr.Member.Value -eq 'EscapeDataString'
-                )
-            }
-
-            $isInScope = {
-                param($node, $scopeAst)
-                $cursor = $node.Parent
-                while ($null -ne $cursor -and $cursor -ne $scopeAst) {
-                    if ($cursor -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return $false }
-                    $cursor = $cursor.Parent
-                }
-                return $true
-            }
-
-            $isEncodedFilterVar = {
-                param($varName, $scopeAst, $normalizedRelPath)
-                if ("${normalizedRelPath}:$varName" -in $allowedStaticFilterVars) { return $true }
-
-                # Reject parameter bindings or foreach loop variables with this name in scope
-                $nonEscapeBindings = $scopeAst.FindAll({
-                        param($n)
-                        if (-not (& $isInScope $n $scopeAst)) { return $false }
-                        if ($n -is [System.Management.Automation.Language.ParameterAst] -and
-                            $n.Name.VariablePath.UserPath -eq $varName) {
-                            return $true
-                        }
-                        if ($n -is [System.Management.Automation.Language.ForEachStatementAst] -and
-                            $n.Variable.VariablePath.UserPath -eq $varName) {
-                            return $true
-                        }
-                        return $false
-                    }, $true)
-                if ($nonEscapeBindings.Count -gt 0) { return $false }
-
-                $matchingAssignments = $scopeAst.FindAll({
-                        param($n)
-                        if ($n -isnot [System.Management.Automation.Language.AssignmentStatementAst]) { return $false }
-                        if (-not (& $isInScope $n $scopeAst)) { return $false }
-                        $lhs = & $unwrapExpression $n.Left
-                        if ($lhs -is [System.Management.Automation.Language.VariableExpressionAst]) {
-                            return $lhs.VariablePath.UserPath -eq $varName
-                        }
-                        if ($lhs -is [System.Management.Automation.Language.ArrayLiteralAst]) {
-                            return $lhs.FindAll({
-                                    param($v)
-                                    $v -is [System.Management.Automation.Language.VariableExpressionAst] -and
-                                    $v.VariablePath.UserPath -eq $varName
-                                }, $true).Count -gt 0
-                        }
-                        return $false
-                    }, $true)
-
-                if ($matchingAssignments.Count -eq 0) { return $false }
-                foreach ($assignment in $matchingAssignments) {
-                    $lhs = & $unwrapExpression $assignment.Left
-                    if ($lhs -isnot [System.Management.Automation.Language.VariableExpressionAst]) {
-                        return $false
-                    }
-                    if (-not (& $isDirectEscapeCall $assignment.Right)) {
-                        return $false
-                    }
-                }
-                return $true
-            }
-
-            $isSafeFilterExpr = $null
-            $isSafeFilterExpr = {
-                param($node, $scopeAst, $normalizedRelPath)
-                $expr = & $unwrapExpression $node
-                if ($null -eq $expr) { return $false }
-                if ($expr -is [System.Management.Automation.Language.ConstantExpressionAst]) { return $true }
-                if (& $isDirectEscapeCall $expr) { return $true }
-                if ($expr -is [System.Management.Automation.Language.VariableExpressionAst]) {
-                    return (& $isEncodedFilterVar $expr.VariablePath.UserPath $scopeAst $normalizedRelPath)
-                }
-                return $false
-            }
-
-            $updateFilterStateFromLiteral = {
-                param([string]$text, [bool]$currentState)
-                $filterMatches = [regex]::Matches($text, '(?i)`\$filter=')
-                if ($filterMatches.Count -gt 0) {
-                    $last = $filterMatches[$filterMatches.Count - 1]
-                    $afterLast = $text.Substring($last.Index + $last.Length)
-                    return ($afterLast -notmatch '&')
-                }
-                if ($currentState -and $text -match '&') {
-                    return $false
-                }
-                return $currentState
-            }
-
-            $getEnclosingScope = {
-                param($node, $rootAst)
-                $enclosingFn = $node.Parent
-                while ($null -ne $enclosingFn -and $enclosingFn -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) {
-                    $enclosingFn = $enclosingFn.Parent
-                }
-                if ($null -ne $enclosingFn) { return $enclosingFn.Body }
-                return $rootAst
-            }
-
-            $findODataFilterViolations = {
-                param($ast, [string]$relPath)
-                $normalizedRelPath = $relPath -replace '\\', '/'
-                $found = [System.Collections.Generic.List[string]]::new()
-
-                # 1. Walk NestedExpressions in source-offset order, tracking in-filter state from literal text
-                #    slices between expressions so quotes inside subexpressions never truncate scanning.
-                $filterStrings = $ast.FindAll({
-                        param($node)
-                        $node -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and
-                        $node.Extent.Text -match '(?i)(?:`\$|\$)filter='
-                    }, $true)
-
-                foreach ($strNode in $filterStrings) {
-                    $scopeAst = & $getEnclosingScope $strNode $ast
-                    $inFilter = $false
-                    $strText = $strNode.Extent.Text
-                    $strStart = $strNode.Extent.StartOffset
-                    $prevOffset = $strStart
-                    $orderedNested = @($strNode.NestedExpressions | Sort-Object { $_.Extent.StartOffset })
-
-                    foreach ($nested in $orderedNested) {
-                        $sliceLen = $nested.Extent.StartOffset - $prevOffset
-                        if ($sliceLen -gt 0) {
-                            $literalSlice = $strText.Substring($prevOffset - $strStart, $sliceLen)
-                            $inFilter = & $updateFilterStateFromLiteral $literalSlice $inFilter
-                        }
-
-                        if ($nested -is [System.Management.Automation.Language.VariableExpressionAst] -and
-                            $nested.VariablePath.UserPath -eq 'filter' -and
-                            $strText.Substring($nested.Extent.EndOffset - $strStart).StartsWith('=')) {
-                            $found.Add("$($relPath):$($strNode.Extent.StartLineNumber) interpolates `$filter as a variable; escape it as ```$filter=")
-                            $inFilter = $true
-                            if ($nested.Extent.EndOffset -gt $prevOffset) {
-                                $prevOffset = $nested.Extent.EndOffset
-                            }
-                            continue
-                        }
-
-                        if ($inFilter -and -not (& $isSafeFilterExpr $nested $scopeAst $normalizedRelPath)) {
-                            $found.Add("$($relPath):$($strNode.Extent.StartLineNumber) embeds unencoded expression '$($nested.Extent.Text)' into `$filter=")
-                        }
-
-                        if ($nested.Extent.EndOffset -gt $prevOffset) {
-                            $prevOffset = $nested.Extent.EndOffset
-                        }
-                    }
-                }
-
-                # 2. Forbid building $filter= URIs via string concatenation (+) or format (-f);
-                #    require expandable strings with a direct EscapeDataString variable validated in step 1.
-                $filterBinaries = $ast.FindAll({
-                        param($node)
-                        if ($node -isnot [System.Management.Automation.Language.BinaryExpressionAst]) { return $false }
-                        if ($node.Operator -ne [System.Management.Automation.Language.TokenKind]::Plus -and
-                            $node.Operator -ne [System.Management.Automation.Language.TokenKind]::Format) {
-                            return $false
-                        }
-                        if ($node.Parent -is [System.Management.Automation.Language.BinaryExpressionAst] -and
-                            ($node.Parent.Operator -eq [System.Management.Automation.Language.TokenKind]::Plus -or
-                             $node.Parent.Operator -eq [System.Management.Automation.Language.TokenKind]::Format)) {
-                            return $false
-                        }
-                        return $node.FindAll({
-                                param($n)
-                                ($n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
-                                 $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and
-                                $n.Extent.Text -match '(?i)(?:`\$|\$)filter='
-                            }, $true).Count -gt 0
-                    }, $true)
-
-                foreach ($binNode in $filterBinaries) {
-                    $found.Add("$($relPath):$($binNode.Extent.StartLineNumber) constructs OData `$filter= via '$($binNode.Operator)'; use an expandable string with [System.Uri]::EscapeDataString(...) instead")
-                }
-
-                return $found
-            }
-
-            # Self-test: pin detection of un-backticked $filter= and trailing unencoded variables
-            $selfTestAst = [System.Management.Automation.Language.Parser]::ParseInput(
-                'function Get-Sample { $raw = "x"; "groups?$filter=displayName eq ''$raw''" }',
-                [ref]$null,
-                [ref]$null
-            )
-            @(& $findODataFilterViolations $selfTestAst 'SelfTest.ps1').Count | Should -Be 2
-
             $violations = [System.Collections.Generic.List[string]]::new()
-            foreach ($file in $sourceFiles) {
-                $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+            foreach ($file in $script:AllModuleFiles) {
+                $ast = Get-ParsedFileAst -Path $file.FullName
                 $relPath = [System.IO.Path]::GetRelativePath($script:RepoRoot, $file.FullName)
-                foreach ($v in @(& $findODataFilterViolations $ast $relPath)) {
-                    $violations.Add($v)
+                foreach ($violation in @(Get-ODataFilterViolation -Ast $ast -RelativePath $relPath -AllowedStaticVariable $allowedStaticFilterVars)) {
+                    $violations.Add($violation)
                 }
             }
 
@@ -930,6 +933,104 @@ Describe 'Architecture Contracts' {
 
             $examplePath = Join-Path $script:RepoRoot 'settings.example.json'
             { Import-HydrationSettings -Path $examplePath } | Should -Not -Throw
+        }
+    }
+
+    # Each case pins one rule of Get-ODataFilterViolation that an earlier version of the guard missed.
+    Context 'OData $filter= Guard Self-Tests' {
+        It 'Should flag <Name>' -ForEach @(
+            @{
+                Name     = 'a filter value that is never encoded'
+                Source   = 'function Get-Sample { param($Raw) $value = $Raw; "groups?`$filter=displayName eq ''$value''" }'
+                Expected = @('embeds unencoded expression ''$value''')
+            }
+            @{
+                Name     = 'an unencoded value next to an encoded one'
+                Source   = 'function Get-Sample { param($Raw) $safe = [System.Uri]::EscapeDataString($Raw); "groups?`$filter=displayName eq ''$safe'' or mailNickname eq ''$Raw''" }'
+                Expected = @('embeds unencoded expression ''$Raw''')
+            }
+            @{
+                Name     = 'a variable that is encoded and then overwritten with a raw value'
+                Source   = 'function Get-Sample { param($Raw) $value = [System.Uri]::EscapeDataString($Raw); $value = $Raw; "groups?`$filter=displayName eq ''$value''" }'
+                Expected = @('embeds unencoded expression ''$value''')
+            }
+            @{
+                Name     = 'EscapeDataString called on another type'
+                Source   = 'function Get-Sample { param($Raw) $value = [MyEncoder]::EscapeDataString($Raw); "groups?`$filter=displayName eq ''$value''" }'
+                Expected = @('embeds unencoded expression ''$value''')
+            }
+            @{
+                Name     = 'EscapeDataString called on an instance'
+                Source   = 'function Get-Sample { param($Raw, $Encoder) $value = $Encoder.EscapeDataString($Raw); "groups?`$filter=displayName eq ''$value''" }'
+                Expected = @('embeds unencoded expression ''$value''')
+            }
+            @{
+                Name     = 'a filter built with +'
+                Source   = 'function Get-Sample { param($Raw) $value = [System.Uri]::EscapeDataString($Raw); ''groups?$filter=displayName eq '' + $value }'
+                Expected = @('constructs OData $filter= via ''Plus''')
+            }
+            @{
+                Name     = 'a filter built with -f'
+                Source   = 'function Get-Sample { param($Raw) $value = [System.Uri]::EscapeDataString($Raw); ''groups?$filter=displayName eq {0}'' -f $value }'
+                Expected = @('constructs OData $filter= via ''Format''')
+            }
+            @{
+                Name     = 'an unencoded value after a subexpression that contains quotes'
+                Source   = 'function Get-Sample { param($Map, $Raw) "groups?`$filter=id eq ''$([System.Uri]::EscapeDataString($Map["key"]))'' or displayName eq ''$Raw''" }'
+                Expected = @('embeds unencoded expression ''$Raw''')
+            }
+            @{
+                Name     = 'a filter without the backtick and the unencoded value after it'
+                Source   = 'function Get-Sample { $raw = "x"; "groups?$filter=displayName eq ''$raw''" }'
+                Expected = @('interpolates $filter as a variable', 'embeds unencoded expression ''$raw''')
+            }
+            @{
+                Name     = 'an allowlisted variable name used in another file'
+                Source   = 'function Get-Sample { param($Raw) $typeFilter = $Raw; "groups?`$filter=$typeFilter" }'
+                Allowed  = @('Private/Other.ps1:typeFilter')
+                Expected = @('embeds unencoded expression ''$typeFilter''')
+            }
+        ) {
+            $ast = [System.Management.Automation.Language.Parser]::ParseInput($Source, [ref]$null, [ref]$null)
+            $violations = @(Get-ODataFilterViolation -Ast $ast -RelativePath 'Private/Sample.ps1' -AllowedStaticVariable @($Allowed | Where-Object { $_ }))
+
+            $violations.Count | Should -Be $Expected.Count -Because ($violations -join '; ')
+            for ($i = 0; $i -lt $Expected.Count; $i++) {
+                $violations[$i] | Should -BeLike "Private/Sample.ps1:1 $($Expected[$i])*"
+            }
+        }
+
+        It 'Should accept <Name>' -ForEach @(
+            @{
+                Name   = 'an escaped filter whose value is encoded in a variable'
+                Source = 'function Get-Sample { param($Raw) $value = [System.Uri]::EscapeDataString($Raw); "groups?`$filter=displayName eq ''$value''" }'
+            }
+            @{
+                Name   = 'an inline call to [Uri]::EscapeDataString'
+                Source = 'function Get-Sample { param($Raw) "groups?`$filter=displayName eq ''$([Uri]::EscapeDataString($Raw))''" }'
+            }
+            @{
+                Name   = 'encoded values around a subexpression that contains quotes'
+                Source = 'function Get-Sample { param($Map, $Raw) $value = [System.Uri]::EscapeDataString($Raw); "groups?`$filter=id eq ''$([System.Uri]::EscapeDataString($Map["key"]))'' or displayName eq ''$value''" }'
+            }
+            @{
+                Name   = 'an unencoded value in a later query parameter'
+                Source = 'function Get-Sample { param($Raw, $Top) $value = [System.Uri]::EscapeDataString($Raw); "groups?`$filter=displayName eq ''$value''&`$top=$Top" }'
+            }
+            @{
+                Name   = '+ and -f in a string without a filter'
+                Source = 'function Get-Sample { param($Id) (''groups/'' + $Id); (''groups/{0}'' -f $Id) }'
+            }
+            @{
+                Name    = 'an allowlisted variable in its own file'
+                Source  = 'function Get-Sample { param($Raw) $typeFilter = $Raw; "groups?`$filter=$typeFilter" }'
+                Allowed = @('Private/Sample.ps1:typeFilter')
+            }
+        ) {
+            $ast = [System.Management.Automation.Language.Parser]::ParseInput($Source, [ref]$null, [ref]$null)
+            $violations = @(Get-ODataFilterViolation -Ast $ast -RelativePath 'Private/Sample.ps1' -AllowedStaticVariable @($Allowed | Where-Object { $_ }))
+
+            $violations | Should -BeNullOrEmpty
         }
     }
 }
