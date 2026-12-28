@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-28
+
 ### Changed
 
 - **Omitted `imports` keys default to `false`**: In `settings.schema.json`, workloads omitted from the `imports` section now default to `false` instead of `true`. Previously, a minimal settings file such as `{"imports": {"mobileApps": true}}` implicitly enabled ten workloads (including in delete mode). `settings.example.json` continues to explicitly enable the ten standard workloads.
