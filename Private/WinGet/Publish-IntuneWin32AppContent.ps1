@@ -108,7 +108,8 @@ function Publish-IntuneWin32AppContent {
                 }
 
                 $currentState = if ($currentFile) { [string]$currentFile.uploadState } else { '' }
-                if ($currentState -in @('commitFilePending', 'commitFileSuccess')) {
+                # Any commit state shows that Intune took the commit. The wait below handles the outcome, a rejection included.
+                if ($currentState -clike 'commitFile*') {
                     Write-Verbose "commit returned HTTP $($commitDetail.HttpStatus) for '$contentFileId', but uploadState is already '$currentState'; waiting for commit completion."
                     break
                 }

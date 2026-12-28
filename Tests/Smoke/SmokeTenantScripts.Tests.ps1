@@ -104,7 +104,6 @@ Describe 'Invoke-SmokeGraphRequest' {
 
     It 'Sends <Method> again after <Case>' -ForEach @(
         @{ Method = 'GET'; Case = 'a lost connection'; Exception = [System.Net.Http.HttpRequestException]::new('An error occurred while sending the request.') }
-        @{ Method = 'DELETE'; Case = 'a lost connection'; Exception = [System.Net.Http.HttpRequestException]::new('An error occurred while sending the request.') }
         @{ Method = 'GET'; Case = 'a timeout'; Exception = [System.Threading.Tasks.TaskCanceledException]::new('The request was canceled.') }
     ) {
         $script:RequestState.Exception = $Exception
@@ -113,6 +112,14 @@ Describe 'Invoke-SmokeGraphRequest' {
 
         $script:RequestState.Calls | Should -Be 2
         Should -Invoke Invoke-RestMethod -ModuleName SmokeTenant -Times 2 -Exactly -ParameterFilter { $TimeoutSec -eq 60 }
+    }
+
+    It 'Sends DELETE only once when the connection is lost' {
+        $script:RequestState.Exception = [System.Net.Http.HttpRequestException]::new('Connection lost')
+
+        { Invoke-SmokeGraphRequest -Method DELETE -Uri 'https://graph.microsoft.com/beta/groups/1' -AccessToken $script:Token } | Should -Throw '*Connection lost*'
+
+        $script:RequestState.Calls | Should -Be 1
     }
 
     It 'Stops after three retries of a lost connection' {
@@ -503,6 +510,36 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
         $run.ExitCode | Should -Be 1
         (Read-SmokeJson -Path $reportPath).findings | Should -Be 1
         $run.Output | Should -Match 'The tool delete left 1 objects'
+    }
+
+    It 'Reports a DELETE with a lost response as <Outcome> when the object is <State>' -ForEach @(
+        @{ State = 'gone'; Outcome = 'deleted'; Other = 'failed' }
+        @{ State = 'still there'; Outcome = 'failed'; Other = 'deleted' }
+    ) {
+        $tenant = New-TestTenant
+        $id = Add-TestObject -Tenant $tenant -Collection 'groups' -Name '[smokeps] Leftover'
+        $seen = @{ Deleted = $false }
+        $tenant.Rules.Add({
+                param($Tenant, $Method, $Path)
+                $null = $Tenant
+                if ($Path -ne "groups/$id") { return }
+                if ($Method -eq 'DELETE') {
+                    $seen.Deleted = $true
+                    throw [System.Net.Http.HttpRequestException]::new('Connection lost')
+                }
+                if ($seen.Deleted -and $State -eq 'gone') {
+                    return @{ Status = 404; Body = @{ error = @{ code = 'NotFound'; message = 'gone' } } }
+                }
+            }.GetNewClosure())
+        $reportPath = Join-Path $TestDrive "sweep-lost-$Outcome.json"
+
+        $run = Invoke-TestScript -Name 'Remove-SmokeObject.ps1' -Parameters @{ Tag = '[smokeps]'; ExpectEmpty = $true; AccessToken = $script:Token; OutFile = $reportPath }
+        $report = Read-SmokeJson -Path $reportPath
+
+        @($report.$Outcome) | Should -HaveCount 1
+        @($report.$Outcome)[0].id | Should -Be $id
+        @($report.$Other) | Should -HaveCount 0
+        $run.ExitCode | Should -Be 1
     }
 
     It 'Counts a collection it cannot list as a failure, and still sweeps the others' {

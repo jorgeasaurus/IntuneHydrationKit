@@ -195,8 +195,22 @@ foreach ($collection in $collections) {
             $report.deleted.Add($record)
         } catch {
             if (-not (Test-GraphResourceNotFound -ErrorRecord $_)) {
-                $record['reason'] = $_.Exception.Message
-                $report.failed.Add($record)
+                $deleteError = $_
+                $isGone = $false
+                if ((Get-SmokeHttpStatus -ErrorRecord $deleteError) -eq 0) {
+                    # The response was lost. The object existed right before, so if it is gone now, this DELETE removed it.
+                    try {
+                        $null = Invoke-SmokeGraphRequest -Method GET -Uri $uri -AccessToken $AccessToken
+                    } catch {
+                        $isGone = Test-GraphResourceNotFound -ErrorRecord $_
+                    }
+                }
+                if ($isGone) {
+                    $report.deleted.Add($record)
+                } else {
+                    $record['reason'] = $deleteError.Exception.Message
+                    $report.failed.Add($record)
+                }
             }
         }
     }

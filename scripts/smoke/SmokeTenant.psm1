@@ -172,7 +172,7 @@ function Test-SmokeCollectionUnavailable {
 function Invoke-SmokeGraphRequest {
     <#
     .SYNOPSIS
-        Sends one Graph request with the token. Retries 429, 5xx, and a lost or stalled connection up to three times.
+        Sends one Graph request with the token. Retries 429 and 5xx up to three times, and for GET also a lost or stalled connection.
     .DESCRIPTION
         Refuses any method other than GET while $env:SMOKE_GRAPH_READ_ONLY is 'true'. Errors are thrown
         unchanged; Get-SmokeHttpStatus reads their status.
@@ -198,14 +198,19 @@ function Invoke-SmokeGraphRequest {
         throw "Refused $Method $Uri. SMOKE_GRAPH_READ_ONLY is 'true', so only GET requests are allowed."
     }
 
+    # Without a timeout, one stalled request holds the job until its time limit. From PowerShell 7.4, TimeoutSec
+    # covers only the wait for the response headers, and OperationTimeoutSeconds covers a stalled body.
+    $timeout = @{ TimeoutSec = 60 }
+    if ((Get-Command -Name Microsoft.PowerShell.Utility\Invoke-RestMethod).Parameters.ContainsKey('OperationTimeoutSeconds')) {
+        $timeout['OperationTimeoutSeconds'] = 60
+    }
     for ($attempt = 0; ; $attempt++) {
         try {
-            # Without a timeout, one stalled request holds the job until its time limit.
-            return Invoke-RestMethod -Method $Method -Uri $Uri -Authentication Bearer -Token $AccessToken -TimeoutSec 60 -ErrorAction Stop
+            return Invoke-RestMethod -Method $Method -Uri $Uri -Authentication Bearer -Token $AccessToken @timeout -ErrorAction Stop
         } catch {
             $status = Get-SmokeHttpStatus -ErrorRecord $_
-            # GET and DELETE are safe to send again: a DELETE that did arrive makes the next one answer not-found.
-            $isConnectionFailure = $status -eq 0 -and (
+            # A DELETE is not sent again: a not-found answer to the second one would hide that the first one worked.
+            $isConnectionFailure = $Method -eq 'GET' -and $status -eq 0 -and (
                 $_.Exception -is [System.Net.Http.HttpRequestException] -or
                 $_.Exception -is [System.OperationCanceledException] -or
                 $_.Exception -is [System.TimeoutException] -or

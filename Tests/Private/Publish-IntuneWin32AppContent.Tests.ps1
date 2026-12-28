@@ -306,9 +306,10 @@ Describe 'Publish-IntuneWin32AppContent single content version' {
         #   commitFile*         The commit is accepted and the file ends in that state.
         # Later content versions get an upload URL that Azure Storage accepts.
         function Initialize-FakeTenant {
-            param([string]$Outcome)
+            param([string]$Outcome, [switch]$CommitAnswers503)
 
             $script:outcome = $Outcome
+            $script:commitAnswers503 = [bool]$CommitAnswers503
             $script:files = @{}
             $script:versionCount = 0
             $script:graphCalls = [System.Collections.Generic.List[string]]::new()
@@ -350,6 +351,11 @@ Describe 'Publish-IntuneWin32AppContent single content version' {
                     }
                     if ($action -eq '/commit') {
                         $script:files[$n].uploadState = if ($outcome -like 'commitFile*') { $outcome } else { 'commitFileSuccess' }
+                        if ($script:commitAnswers503) {
+                            $ex = [System.Exception]::new('Service unavailable')
+                            $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 503 -Force
+                            throw [System.Management.Automation.ErrorRecord]::new($ex, 'ServerError', 'InvalidOperation', $null)
+                        }
                         return @{}
                     }
                     return [pscustomobject]$script:files[$n]
@@ -414,11 +420,13 @@ Describe 'Publish-IntuneWin32AppContent single content version' {
         $allText | Should -Not -Match 'BADSIG|sig='
     }
 
-    It 'Should throw IntuneWin32ContentAttemptFailed when Intune ends the commit with <State>' -ForEach @(
-        @{ State = 'commitFileFailed' }
-        @{ State = 'commitFileTimedOut' }
+    It 'Should throw IntuneWin32ContentAttemptFailed when Intune ends the commit with <State> (commit answers 503: <Answers503>)' -ForEach @(
+        @{ State = 'commitFileFailed'; Answers503 = $false }
+        @{ State = 'commitFileTimedOut'; Answers503 = $false }
+        @{ State = 'commitFileFailed'; Answers503 = $true }
+        @{ State = 'commitFileTimedOut'; Answers503 = $true }
     ) {
-        Initialize-FakeTenant -Outcome $State
+        Initialize-FakeTenant -Outcome $State -CommitAnswers503:$Answers503
 
         $thrown = Get-PublishError
 
