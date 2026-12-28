@@ -99,7 +99,7 @@ function Invoke-IntuneWinGetAppTemplate {
         $payload = New-IntuneWin32AppPayload -Configuration $configuration -PackageFileName ([System.IO.Path]::GetFileName($packagePath)) -SetupFilePath 'Install-WinGetPackage.ps1' -ScriptRootPath $contentRoot -IconBase64 $iconAsset.Base64 -IconMimeType $iconAsset.MimeType
         Write-Debug "Created Win32 app payload for '$DisplayName' with AppVersion='$($payload.appVersion)', Rules=$(@($payload.rules).Count), ScopeTags=$(@($payload.roleScopeTagIds).Count)."
 
-        # A failed or refused SAS renewal, or a refused content version, cannot be retried on the same app.
+        # A failed or refused SAS renewal, a refused content version, or a rejected commit cannot be retried on the same app.
         # Each app attempt deletes the app, waits until it is gone, and creates a new one from the same payload.
         $policy = Get-IntuneWin32UploadPolicy
         $attemptReasons = [System.Collections.Generic.List[string]]::new()
@@ -139,7 +139,12 @@ function Invoke-IntuneWinGetAppTemplate {
             $attemptList = "Attempts: $($attemptReasons -join ', ')"
             $newAttemptError = {
                 param([string]$Message, [string]$ErrorId)
-                $exception = [Microsoft.PowerShell.Commands.HttpResponseException]::new($Message, [System.Net.Http.HttpResponseMessage]::new($attemptFailure.Exception.Response.StatusCode))
+                # A rejected commit is a content state, not an HTTP error, so it has no status to pass on.
+                $exception = if ($attemptFailure.Exception -is [Microsoft.PowerShell.Commands.HttpResponseException]) {
+                    [Microsoft.PowerShell.Commands.HttpResponseException]::new($Message, [System.Net.Http.HttpResponseMessage]::new($attemptFailure.Exception.Response.StatusCode))
+                } else {
+                    [System.InvalidOperationException]::new($Message)
+                }
                 [System.Management.Automation.ErrorRecord]::new($exception, $ErrorId, [System.Management.Automation.ErrorCategory]::InvalidResult, $null)
             }
             if ($attempt -ge $policy.appAttempts) {

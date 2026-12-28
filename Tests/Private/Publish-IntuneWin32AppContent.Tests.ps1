@@ -303,11 +303,13 @@ Describe 'Publish-IntuneWin32AppContent single content version' {
         #   requestTimeout      The file never reaches azureStorageUriRequestSuccess.
         #   notCommitted        POST contentVersions answers the content-not-committed 400.
         #   otherBadRequest     POST contentVersions answers another 400.
+        #   commitFile*         The commit is accepted and the file ends in that state.
         # Later content versions get an upload URL that Azure Storage accepts.
         function Initialize-FakeTenant {
-            param([string]$Outcome)
+            param([string]$Outcome, [switch]$CommitAnswers503)
 
             $script:outcome = $Outcome
+            $script:commitAnswers503 = [bool]$CommitAnswers503
             $script:files = @{}
             $script:versionCount = 0
             $script:graphCalls = [System.Collections.Generic.List[string]]::new()
@@ -330,7 +332,7 @@ Describe 'Publish-IntuneWin32AppContent single content version' {
                     $outcome = if ($n -eq 1) { $script:outcome } else { 'ok' }
                     $action = $Matches['action']
                     if ($Method -eq 'POST' -and -not $Uri.Contains('/file-')) {
-                        $sig = if ($outcome -eq 'ok') { "GOODSIG$n" } else { "BADSIG$n" }
+                        $sig = if ($outcome -eq 'ok' -or $outcome -like 'commitFile*') { "GOODSIG$n" } else { "BADSIG$n" }
                         $state = if ($outcome -eq 'requestTimeout') { 'azureStorageUriRequestPending' } else { 'azureStorageUriRequestSuccess' }
                         $script:files[$n] = @{ uploadState = $state; azureStorageUri = "https://fakeacct01.blob.core.windows.net/c/v$n.bin?sv=1&sr=b&sig=$sig" }
                         return @{ id = "file-$n" }
@@ -348,7 +350,12 @@ Describe 'Publish-IntuneWin32AppContent single content version' {
                         return @{}
                     }
                     if ($action -eq '/commit') {
-                        $script:files[$n].uploadState = 'commitFileSuccess'
+                        $script:files[$n].uploadState = if ($outcome -like 'commitFile*') { $outcome } else { 'commitFileSuccess' }
+                        if ($script:commitAnswers503) {
+                            $ex = [System.Exception]::new('Service unavailable')
+                            $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 503 -Force
+                            throw [System.Management.Automation.ErrorRecord]::new($ex, 'ServerError', 'InvalidOperation', $null)
+                        }
                         return @{}
                     }
                     return [pscustomobject]$script:files[$n]
@@ -411,6 +418,32 @@ Describe 'Publish-IntuneWin32AppContent single content version' {
 
         $allText = ($script:logged -join "`n") + "`n" + ($thrown | Out-String) + "`n" + $thrown.Exception.Message
         $allText | Should -Not -Match 'BADSIG|sig='
+    }
+
+    It 'Should throw IntuneWin32ContentAttemptFailed when Intune ends the commit with <State> (commit answers 503: <Answers503>)' -ForEach @(
+        @{ State = 'commitFileFailed'; Answers503 = $false }
+        @{ State = 'commitFileTimedOut'; Answers503 = $false }
+        @{ State = 'commitFileFailed'; Answers503 = $true }
+        @{ State = 'commitFileTimedOut'; Answers503 = $true }
+    ) {
+        Initialize-FakeTenant -Outcome $State -CommitAnswers503:$Answers503
+
+        $thrown = Get-PublishError
+
+        $thrown.FullyQualifiedErrorId | Should -BeLike 'IntuneWin32ContentAttemptFailed*'
+        $thrown.TargetObject | Should -BeExactly $State
+        $thrown.Exception.Message | Should -BeLike "*upload state '$State'*"
+        @($script:graphCalls | Where-Object { $_ -like 'POST */commit' }) | Should -HaveCount 1
+        @($script:graphCalls | Where-Object { $_ -like 'PATCH *' }) | Should -HaveCount 0
+    }
+
+    It 'Should pass a commit wait timeout through' {
+        Initialize-FakeTenant -Outcome 'commitFilePending'
+
+        $thrown = Get-PublishError
+
+        $thrown.Exception.Message | Should -BeLike "*Timed out waiting for upload state 'commitFileSuccess'*"
+        $thrown.FullyQualifiedErrorId | Should -Not -BeLike 'IntuneWin32ContentAttempt*'
     }
 
     It 'Should classify the content-not-committed 400 and post contentVersions once' {

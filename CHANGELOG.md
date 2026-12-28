@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A WinGet app is retried when Intune rejects its upload**: When Intune ended an upload with `commitFileFailed` or `commitFileTimedOut`, the app failed after one attempt. The import now removes the app and creates it again, up to three attempts, as it does for other upload failures.
+
 ## [1.6.0] - 2026-12-28
 
 ### Changed
