@@ -108,7 +108,8 @@ function Publish-IntuneWin32AppContent {
                 }
 
                 $currentState = if ($currentFile) { [string]$currentFile.uploadState } else { '' }
-                if ($currentState -in @('commitFilePending', 'commitFileSuccess')) {
+                # Any commit state shows that Intune took the commit. The wait below handles the outcome, a rejection included.
+                if ($currentState -clike 'commitFile*') {
                     Write-Verbose "commit returned HTTP $($commitDetail.HttpStatus) for '$contentFileId', but uploadState is already '$currentState'; waiting for commit completion."
                     break
                 }
@@ -123,7 +124,15 @@ function Publish-IntuneWin32AppContent {
         }
         Write-Debug "Submitted commit for content file '$contentFileId' in content version '$contentVersionId'."
 
-        Wait-IntuneWin32ContentState -AppId $AppId -ContentVersionId $contentVersionId -FileId $contentFileId -DesiredState 'commitFileSuccess' -TimeoutSeconds $TimeoutSeconds | Out-Null
+        try {
+            Wait-IntuneWin32ContentState -AppId $AppId -ContentVersionId $contentVersionId -FileId $contentFileId -DesiredState 'commitFileSuccess' -TimeoutSeconds $TimeoutSeconds | Out-Null
+        } catch {
+            if ($_.FullyQualifiedErrorId -notlike 'IntuneWin32ContentTerminalState*') {
+                throw
+            }
+            # Intune can reject a complete upload. The file cannot leave this state, so the caller creates a new app.
+            throw [System.Management.Automation.ErrorRecord]::new($_.Exception, 'IntuneWin32ContentAttemptFailed', [System.Management.Automation.ErrorCategory]::InvalidResult, $_.TargetObject)
+        }
         Write-Debug "Win32 content file '$contentFileId' committed successfully."
         Invoke-HydrationGraphRequest -Method PATCH -Uri $appUri -Body @{
             '@odata.type'           = '#microsoft.graph.win32LobApp'

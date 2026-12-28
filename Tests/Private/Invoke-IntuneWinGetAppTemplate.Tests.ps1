@@ -465,6 +465,10 @@ Describe 'Invoke-IntuneWinGetAppTemplate' {
                             return [pscustomobject]@{ ContentVersionId = 'content-1'; ContentFileId = 'file-1'; UploadedChunkCount = 1; PackagePath = 'package' }
                         }
                         if ($outcome -eq 'other') { throw 'Graph refused the content file.' }
+                        if ($outcome -like 'commitFile*') {
+                            # A content state has no HTTP response.
+                            throw [System.Management.Automation.ErrorRecord]::new([System.InvalidOperationException]::new("Intune reported Win32 content upload state '$outcome'."), 'IntuneWin32ContentAttemptFailed', [System.Management.Automation.ErrorCategory]::InvalidResult, $outcome)
+                        }
                         $null = Get-Command -Name Invoke-WebRequest
                         $status = if ($outcome -eq 'contentNotCommitted') { 400 } else { 403 }
                         throw [System.Management.Automation.ErrorRecord]::new(
@@ -503,6 +507,8 @@ Describe 'Invoke-IntuneWinGetAppTemplate' {
         It 'Should recreate after <Reason>' -ForEach @(
             @{ Reason = 'renewalRefused' }
             @{ Reason = 'contentNotCommitted' }
+            @{ Reason = 'commitFileFailed' }
+            @{ Reason = 'commitFileTimedOut' }
         ) {
             $run = Invoke-AttemptScenario -Outcomes $Reason, 'ok'
 
@@ -524,6 +530,23 @@ Describe 'Invoke-IntuneWinGetAppTemplate' {
             $run.Logged | Should -Contain '  Win32 app attempt: attempt=3/3 reason=azureStorageUriRenewalFailed appCleanup=deleted'
             $run.Logged | Should -Contain "  Failed: Test App - $script:E1"
             ($run.Logged -join "`n") + "`n" + $run.Result.Status | Should -Not -Match 'sig='
+        }
+
+        It 'Should fail with the attempt list and no HTTP status after 3 rejected commits' {
+            $run = Invoke-AttemptScenario -Outcomes 'commitFileFailed', 'commitFileFailed', 'commitFileFailed'
+
+            $run.Result.Action | Should -BeExactly 'Failed'
+            $run.Result.Status | Should -BeLike '*3 of 3 app attempts. Attempts: 1=commitFileFailed, 2=commitFileFailed, 3=commitFileFailed*'
+            $run.Result.HttpStatus | Should -BeNullOrEmpty
+            $run.Result.Attempts | Should -Be 3
+            @($run.Calls | Where-Object { $_ -like 'DELETE *' }) | Should -Be @('DELETE app-1', 'DELETE app-2', 'DELETE app-3')
+        }
+
+        It 'Should report a rejected commit when the deleted app never disappears' {
+            $run = Invoke-AttemptScenario -Outcomes 'commitFileFailed', 'ok' -NeverGone
+
+            $run.Result.Action | Should -BeExactly 'Failed'
+            $run.Result.Status | Should -BeLike '*app attempt 1 of 3 (commitFileFailed)*still in the tenant*'
         }
 
         It 'Should post the same payload for every attempt' {
