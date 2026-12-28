@@ -43,6 +43,15 @@ Describe 'Invoke-HydrationGraphPost' {
         (Get-MgRequestContext).MaxRetry | Should -Be 4
     }
 
+    It 'Should leave the SDK resend on with -AllowResend' {
+        Mock Invoke-MgGraphRequest { $script:maxRetryDuringCall = (Get-MgRequestContext).MaxRetry; @{ id = 'x' } }
+
+        $null = Invoke-HydrationGraphPost -Uri 'beta/$batch' -Body @{} -AllowResend
+
+        $script:maxRetryDuringCall | Should -Be 4
+        (Get-MgRequestContext).MaxRetry | Should -Be 4
+    }
+
     It 'Should retry a throttled POST' {
         $exception = New-TestHttpException -Status 429
         Mock Invoke-MgGraphRequest { $script:calls++; if ($script:calls -lt 3) { throw $exception }; @{ id = 'x' } }

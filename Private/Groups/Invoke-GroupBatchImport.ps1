@@ -199,7 +199,8 @@ function Invoke-GroupBatchImport {
             if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                 $null = Update-HydrationGraphTokenIfNeeded
             }
-            $batchResponse = Invoke-HydrationGraphPost -Uri "beta/`$batch" -Body $batchBody -MaxThrottleRetries 0 -ErrorAction Stop
+            # This batch holds only GET requests and this step has no retry loop, so the SDK may resend it
+            $batchResponse = Invoke-HydrationGraphPost -Uri "beta/`$batch" -Body $batchBody -AllowResend -MaxThrottleRetries 0 -ErrorAction Stop
             $responseState = Resolve-HydrationBatchResponse -BatchEntries $batchEntries -Responses @(Get-HydrationGroupBatchResponses -BatchResponse $batchResponse)
             $results += New-HydrationBatchCorrelationFailure -ResponseState $responseState -ResultTypeName $resultTypeName -StatusPrefix 'Existence check'
 

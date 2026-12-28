@@ -173,6 +173,7 @@ Describe 'Get-HydrationTemplatePlaceholder' {
         @{ Value = 'YourPhoneId' }
         @{ Value = 'REPLACE_EXISTING' }
         @{ Value = '<rule><YourPhone model="x"/></rule>' }
+        @{ Value = '<YourPhone>allowed</YourPhone>' }
     ) {
         $policy = [PSCustomObject]@{ omaSettings = @([PSCustomObject]@{ value = $Value }) }
 
@@ -186,6 +187,12 @@ Describe 'Get-HydrationTemplatePlaceholder' {
         @{ Value = 'https://<YOURSITE>/start' }
         @{ Value = 'YOURDOMAIN' }
         @{ Value = 'YOUR_DOMAIN' }
+        @{ Value = 'YOUR-DOMAIN' }
+        @{ Value = 'YOUR ICCID' }
+        @{ Value = 'YOUR TENANT ID' }
+        @{ Value = 'https://<YourTenant>.sharepoint.com' }
+        @{ Value = 'YourGroupId' }
+        @{ Value = 'REPLACE_TENANT' }
         @{ Value = 'YourTenantID' }
         @{ Value = 'REPLACE_WITH_DOMAIN' }
     ) {

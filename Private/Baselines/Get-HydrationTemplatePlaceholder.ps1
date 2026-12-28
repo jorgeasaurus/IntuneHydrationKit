@@ -55,8 +55,9 @@ function Get-HydrationTemplatePlaceholder {
             return $false
         }
 
-        # A token is the whole value, or all caps inside a longer value. <YourPhone .../> in XML is not one.
-        if ($Value -match '^\s*<YOUR[^<>/=]+>\s*$' -or $Value -cmatch '<YOUR[A-Z0-9 _-]+>') {
+        # The rules below exclude known real values. A missed placeholder would reach the tenant, which is worse than a needless skip.
+        # An XML element such as <YourPhone model="x"/> is not a token.
+        if ($Value -match '<YOUR[^<>/=]+>' -and $Value -notmatch '</YOUR') {
             return $true
         }
 
@@ -64,16 +65,18 @@ function Get-HydrationTemplatePlaceholder {
             return $true
         }
 
-        # Text with spaces, such as 'YOUR DEVICE IS MANAGED', is a real value. 'YOUR ICCID' is the one bundled token with a space.
-        if ($Value -cmatch '^\s*(?:YOUR[A-Z0-9_]{3,}|YOUR ICCID)\s*$') {
+        # 'YOURDOMAIN', 'YOUR-DOMAIN', 'YOUR ICCID' and 'YOUR TENANT ID' are tokens. Longer text, such as 'YOUR DEVICE IS MANAGED', is not.
+        if ($Value -cmatch '^\s*YOUR(?!(?:S|SELF|-PC)\s*$)[A-Z0-9_-]+\s*$' -or
+            $Value -cmatch '^\s*YOUR (?!(?:ORGANI[SZ]ATION|COMPANY|DEVICE|COMPUTER|PHONE|PC)\s*$)[A-Z0-9_-]+\s*$' -or
+            $Value -cmatch '^\s*YOUR(?: [A-Z0-9_-]+)+ (?:ID|NAME|DOMAIN|URL|KEY|TOKEN|PASSWORD|SSID)\s*$') {
             return $true
         }
 
-        if ($Value -cmatch '^\s*Your(?:Own)?[A-Z][A-Za-z0-9]*(?:ID|(?<=Tenant|Client|App|Object|Organization)Id|Domain|Tenant|Realm|Site|Url|URL|Title|Text|Token|Password|Network|Ssid|SSID)\s*$') {
+        if ($Value -cmatch '^\s*Your(?!PhoneId\s*$)(?:Own)?[A-Z][A-Za-z0-9]*(?:ID|Id|Domain|Tenant|Realm|Site|Url|URL|Title|Text|Token|Password|Network|Ssid|SSID)\s*$') {
             return $true
         }
 
-        if ($Value -cmatch '\bREPLACE_(?:WITH|ME|THIS)[A-Z0-9_]*\b') {
+        if ($Value -cmatch '\bREPLACE_(?!EXISTING\b)[A-Z0-9_]+\b') {
             return $true
         }
 

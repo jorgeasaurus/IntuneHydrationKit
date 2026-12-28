@@ -1019,6 +1019,14 @@ Describe 'Invoke-GroupBatchImport' {
             )
         }
 
+        It 'Should let the SDK resend the read-only existence check' {
+            Mock Invoke-HydrationGraphPost { throw 'stop after the first request' }
+
+            $null = Invoke-GroupBatchImport -GroupDefinitions @(@{ displayName = 'Any Group'; description = 'x'; membershipRule = 'x' }) -GroupType 'Dynamic' -WarningAction SilentlyContinue
+
+            Should -Invoke Invoke-HydrationGraphPost -Times 1 -Exactly -ParameterFilter { $AllowResend }
+        }
+
         It 'Should handle existence check failures' {
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
                 return @{

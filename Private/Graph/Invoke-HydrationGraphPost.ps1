@@ -20,6 +20,8 @@ function Invoke-HydrationGraphPost {
         Retries after HTTP 429. Use 0 when the caller has its own retry loop.
     .PARAMETER RetryDelaySeconds
         Base delay when Graph sends no Retry-After. Doubles with each retry.
+    .PARAMETER AllowResend
+        Leaves the SDK resend on. Only for a POST that creates nothing, such as a batch of GET requests.
     .EXAMPLE
         Invoke-HydrationGraphPost -Uri 'beta/groups' -Body $groupBody
     #>
@@ -43,7 +45,10 @@ function Invoke-HydrationGraphPost {
 
         [Parameter()]
         [ValidateRange(0, 60)]
-        [int]$RetryDelaySeconds = 2
+        [int]$RetryDelaySeconds = 2,
+
+        [Parameter()]
+        [switch]$AllowResend
     )
 
     $requestParams = @{ Method = 'POST'; Uri = $Uri; ErrorAction = 'Stop' }
@@ -53,8 +58,10 @@ function Invoke-HydrationGraphPost {
         }
     }
 
-    $previousMaxRetry = (Get-MgRequestContext).MaxRetry
-    $null = Set-MgRequestContext -MaxRetry 0
+    if (-not $AllowResend) {
+        $previousMaxRetry = (Get-MgRequestContext).MaxRetry
+        $null = Set-MgRequestContext -MaxRetry 0
+    }
     try {
         for ($attempt = 0; ; $attempt++) {
             try {
@@ -76,6 +83,8 @@ function Invoke-HydrationGraphPost {
             }
         }
     } finally {
-        $null = Set-MgRequestContext -MaxRetry $previousMaxRetry
+        if (-not $AllowResend) {
+            $null = Set-MgRequestContext -MaxRetry $previousMaxRetry
+        }
     }
 }
