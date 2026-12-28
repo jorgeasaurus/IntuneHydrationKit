@@ -86,7 +86,7 @@ function Import-HydrationEnrollmentStatusPage {
         if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
             $null = Update-HydrationGraphTokenIfNeeded
         }
-        $newESP = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/deviceEnrollmentConfigurations" -Body $espBody -ErrorAction Stop
+        $newESP = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/deviceEnrollmentConfigurations" -Body $espBody -ErrorAction Stop
 
         Write-HydrationLog -Message "  Created: $ProfileName" -Level Info
         return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'EnrollmentStatusPage' -Id $newESP.id -Action 'Created' -Status 'Success'

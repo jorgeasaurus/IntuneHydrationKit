@@ -421,7 +421,7 @@ Describe 'Import-IntuneWinGetApp' {
         $script:capturedInstallScript | Should -Match 'Install-WinGetSystemBootstrap'
         $script:capturedInstallScript | Should -Match 'Get-UserWinGetExecutablePath'
         $script:capturedInstallScript | Should -Match 'winget\.exe could not be located for this user context'
-        $script:capturedInstallScript | Should -Match 'NT AUTHORITY\\SYSTEM'
+        $script:capturedInstallScript | Should -Match 'GetCurrent\(\)\.IsSystem'
         $script:capturedUninstallScript | Should -Match "\$operationName = 'Uninstall'"
         $script:capturedUninstallScript | Should -Match "\$packageIdentifier = 'Contoso.App'"
         $script:capturedUninstallScript | Should -Match "\$operationName -eq 'Install'"
@@ -433,7 +433,7 @@ Describe 'Import-IntuneWinGetApp' {
         $script:capturedDetectionScript | Should -Not -Match '--source winget'
         $script:capturedDetectionScript | Should -Match 'Test-InstalledApplicationRegistry'
         $script:capturedDetectionScript | Should -Match 'Install-WinGetSystemBootstrap'
-        $script:capturedDetectionScript | Should -Match 'NT AUTHORITY\\SYSTEM'
+        $script:capturedDetectionScript | Should -Match 'GetCurrent\(\)\.IsSystem'
         (Join-Path $script:generatedScriptsRoot 'WinGetApps/contoso-app/Install-WinGetPackage.ps1') | Should -Exist
         (Join-Path $script:generatedScriptsRoot 'WinGetApps/contoso-app/Uninstall-WinGetPackage.ps1') | Should -Exist
         (Join-Path $script:generatedScriptsRoot 'WinGetApps/contoso-app/Detection/Detect-WinGetPackage.ps1') | Should -Exist
@@ -750,6 +750,12 @@ Describe 'Import-IntuneWinGetApp' {
             $result[0].Action | Should -Be 'Failed'
             $result[0].Status | Should -BeLike '*Missing or blank packageIdentifier*'
             Should -Not -Invoke Publish-IntuneWin32AppContent -ModuleName IntuneHydrationKit
+
+            Mock Sync-IntuneWinGetProactiveRemediation -ModuleName IntuneHydrationKit
+            $withRemediation = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot -TemplateId 'space-template' -RemediationEnabled)
+            $withRemediation | Should -HaveCount 1
+            $withRemediation[0].Action | Should -Be 'Failed'
+            Should -Not -Invoke Sync-IntuneWinGetProactiveRemediation -ModuleName IntuneHydrationKit
         }
 
         It 'Should process template with valid packageIdentifier normally' {
@@ -1068,7 +1074,7 @@ Describe 'Import-IntuneWinGetApp incomplete app recovery' {
         Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 0 -ModuleName IntuneHydrationKit
     }
 
-    It 'Should report WouldCreate without deleting an incomplete owned app in WhatIf mode' {
+    It 'Should report WouldDelete and WouldCreate without deleting an incomplete owned app in WhatIf mode' {
         Mock Invoke-HydrationGraphRequest {
             param($Method, $Uri)
             if ($Method -eq 'GET' -and $Uri.StartsWith('beta/deviceAppManagement/mobileApps?')) {
@@ -1106,8 +1112,8 @@ Describe 'Import-IntuneWinGetApp incomplete app recovery' {
 
         $result = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot -WhatIf)
 
-        $result | Should -HaveCount 1
-        $result[0].Action | Should -Be 'WouldCreate'
+        $result.Action | Should -Be @('WouldDelete', 'WouldCreate')
+        $result[0].Id | Should -Be 'broken-app-whatif'
         $script:deletedIncompleteUris | Should -BeNullOrEmpty
         Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 0 -ModuleName IntuneHydrationKit
     }
@@ -1328,7 +1334,7 @@ Describe 'Import-IntuneWinGetApp incomplete app recovery' {
         Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 1 -ModuleName IntuneHydrationKit
     }
 
-    It 'Should skip instead of deleting when full detail lookup fails with a non-404 error on a notPublished owned app' {
+    It 'Should report Failed without deleting or creating when full detail lookup fails with a non-404 error on a notPublished owned app' {
         Mock Invoke-HydrationGraphRequest {
             param($Method, $Uri)
             if ($Method -eq 'GET' -and $Uri.StartsWith('beta/deviceAppManagement/mobileApps?')) {
@@ -1359,7 +1365,8 @@ Describe 'Import-IntuneWinGetApp incomplete app recovery' {
         $result = @(Import-IntuneWinGetApp -WorkingDirectory $script:workingRoot)
 
         $result | Should -HaveCount 1
-        $result[0].Action | Should -Be 'Skipped'
+        $result[0].Action | Should -Be 'Failed'
+        $result[0].Status | Should -BeLike 'Could not verify the content state*'
         $result[0].Id | Should -Be 'unverified-app-1'
         $script:deletedIncompleteUris | Should -BeNullOrEmpty
         Should -Invoke Invoke-IntuneWinGetAppTemplate -Exactly 0 -ModuleName IntuneHydrationKit

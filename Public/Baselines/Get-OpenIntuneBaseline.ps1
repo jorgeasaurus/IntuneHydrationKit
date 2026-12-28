@@ -304,6 +304,12 @@
             $stagingPath
         }
 
+        # An archive without content must not replace what is there
+        if ($initialState.HasExistingContent -and
+            (-not [System.IO.Directory]::Exists($sourceRoot) -or [System.Linq.Enumerable]::Count([System.IO.Directory]::EnumerateFiles($sourceRoot, '*', [System.IO.SearchOption]::AllDirectories)) -eq 0)) {
+            throw "The archive from $zipUrl contains no files. '$DestinationPath' was not changed."
+        }
+
         # Re-check path safety and destination state right before placement to avoid TOCTOU races during download
         & $assertSafeDestinationPath -TargetPath $resolvedDestinationPath -DisplayPath $DestinationPath
 
@@ -351,43 +357,46 @@
                 # Move existing destination aside on the same volume so a failed placement can roll back
                 $parentDir = Split-Path -Path $resolvedDestinationPath -Parent
                 $backupPath = [System.IO.Path]::Combine($parentDir, ".oib-backup-$runId")
-                $backupCreated = $false
+                $placementStarted = $false
+                $placed = $false
 
-                if ([System.IO.Directory]::Exists($resolvedDestinationPath)) {
-                    [System.IO.Directory]::Move($resolvedDestinationPath, $backupPath)
-                    $backupCreated = $true
-                } elseif ([System.IO.File]::Exists($resolvedDestinationPath)) {
-                    [System.IO.File]::Move($resolvedDestinationPath, $backupPath)
-                    $backupCreated = $true
-                } elseif (Test-Path -LiteralPath $resolvedDestinationPath) {
-                    Remove-Item -LiteralPath $resolvedDestinationPath -Recurse -Force -Confirm:$false -ErrorAction Stop
-                }
-
+                # The finally block also runs on Ctrl+C, so a stopped run puts the previous content back
                 try {
-                    if ([System.IO.Directory]::Exists($sourceRoot)) {
-                        Move-HydrationDirectory -SourcePath $sourceRoot -DestinationPath $resolvedDestinationPath
+                    if ([System.IO.Directory]::Exists($resolvedDestinationPath)) {
+                        [System.IO.Directory]::Move($resolvedDestinationPath, $backupPath)
+                    } elseif ([System.IO.File]::Exists($resolvedDestinationPath)) {
+                        [System.IO.File]::Move($resolvedDestinationPath, $backupPath)
+                    } elseif (Test-Path -LiteralPath $resolvedDestinationPath) {
+                        Remove-Item -LiteralPath $resolvedDestinationPath -Recurse -Force -Confirm:$false -ErrorAction Stop
                     }
-                } catch {
-                    $placementError = $_
-                    if (Test-Path -LiteralPath $resolvedDestinationPath) {
-                        Remove-Item -LiteralPath $resolvedDestinationPath -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
-                    }
-                    if ($backupCreated) {
-                        try {
-                            if ([System.IO.Directory]::Exists($backupPath)) {
-                                [System.IO.Directory]::Move($backupPath, $resolvedDestinationPath)
-                            } elseif ([System.IO.File]::Exists($backupPath)) {
-                                [System.IO.File]::Move($backupPath, $resolvedDestinationPath)
+
+                    $placementStarted = $true
+                    Move-HydrationDirectory -SourcePath $sourceRoot -DestinationPath $resolvedDestinationPath
+                    $placed = $true
+                } finally {
+                    $backupExists = Test-Path -LiteralPath $backupPath
+                    if (-not $placed) {
+                        if (($placementStarted -or $backupExists) -and (Test-Path -LiteralPath $resolvedDestinationPath)) {
+                            Remove-Item -LiteralPath $resolvedDestinationPath -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
+                        }
+                        if ($backupExists) {
+                            try {
+                                if ([System.IO.Directory]::Exists($backupPath)) {
+                                    [System.IO.Directory]::Move($backupPath, $resolvedDestinationPath)
+                                } else {
+                                    [System.IO.File]::Move($backupPath, $resolvedDestinationPath)
+                                }
+                            } catch {
+                                Write-Warning "Failed to restore previous destination from '$backupPath': $($_.Exception.Message)"
                             }
+                        }
+                    } elseif ($backupExists) {
+                        try {
+                            Remove-Item -LiteralPath $backupPath -Recurse -Force -Confirm:$false -ErrorAction Stop
                         } catch {
-                            Write-Warning "Failed to restore previous destination from '$backupPath': $($_.Exception.Message)"
+                            Write-Warning "Could not remove the backup of the previous destination at '$backupPath': $($_.Exception.Message)"
                         }
                     }
-                    throw $placementError
-                }
-
-                if ($backupCreated -and (Test-Path -LiteralPath $backupPath)) {
-                    Remove-Item -LiteralPath $backupPath -Recurse -Force -Confirm:$false -ErrorAction SilentlyContinue
                 }
             }
         } else {

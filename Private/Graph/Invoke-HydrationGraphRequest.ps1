@@ -152,6 +152,11 @@ function Invoke-HydrationGraphRequest {
             if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                 $null = Update-HydrationGraphTokenIfNeeded
             }
+            if ($Method -eq 'POST') {
+                $postParams = $invokeParams.Clone()
+                $postParams.Remove('Method')
+                return Invoke-HydrationGraphPost @postParams -MaxThrottleRetries 0
+            }
             return Invoke-MgGraphRequest @invokeParams
         } catch {
             $graphErrorRecord = Resolve-GraphErrorRecord -ErrorRecord $_

@@ -89,7 +89,7 @@ function Import-IntuneWinGetApp {
     if ($RemoveExisting) {
         $results += Remove-IntuneWinGetApps -ExistingApps $existingApps -KnownTemplateNames $knownTemplateNames -CommandRuntime $PSCmdlet -WhatIfEnabled:$WhatIfPreference
 
-        if ($RemediationEnabled.IsPresent) {
+        if ($RemediationEnabled.IsPresent -and $templates.Count -gt 0) {
             $results += Sync-IntuneWinGetProactiveRemediation -Templates $templates -RemoveExisting -CommandRuntime $PSCmdlet -WhatIfEnabled:$WhatIfPreference
         }
         return $results
@@ -113,12 +113,23 @@ function Import-IntuneWinGetApp {
             [void]$variantSet.Add($variant)
         }
 
-        $matchingOwnedApps = @($existingApps.Items | Where-Object { $_.IsOwned -and $variantSet.Contains([string]$_.DisplayName) })
-        $completeOwnedApp = $matchingOwnedApps | Where-Object { -not $_.IsIncomplete } | Select-Object -First 1
+        $matchingApps = @($existingApps.Items | Where-Object { $variantSet.Contains([string]$_.DisplayName) })
+        $matchingOwnedApps = @($matchingApps | Where-Object { $_.IsOwned })
+        $completeOwnedApp = $matchingOwnedApps | Where-Object { -not $_.IsIncomplete -and -not $_.VerificationFailed } | Select-Object -First 1
         if ($completeOwnedApp) {
             Write-Debug "Create decision: skipping '$displayName' because matching WinGet-owned app '$($completeOwnedApp.DisplayName)' already exists with AppId='$($completeOwnedApp.Id)'."
             Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
             $results += New-HydrationResult -Name $displayName -Id $completeOwnedApp.Id -Path $template.TemplatePath -Type 'WinGetWin32App' -Action 'Skipped' -Status 'Already exists'
+            continue
+        }
+
+        # Without the full object, neither the owner nor the content state of the app is known. Creating could
+        # duplicate it, and 'Already exists' could hide a broken upload.
+        $unverifiedApp = $matchingApps | Where-Object { $_.VerificationFailed } | Select-Object -First 1
+        if ($unverifiedApp) {
+            $message = "Could not verify the content state of existing app '$($unverifiedApp.Id)'. Rerun to check it again."
+            Write-HydrationLog -Message "  Failed: $displayName - $message" -Level Warning
+            $results += New-HydrationResult -Name $displayName -Id $unverifiedApp.Id -Path $template.TemplatePath -Type 'WinGetWin32App' -Action 'Failed' -Status $message
             continue
         }
 
@@ -149,6 +160,9 @@ function Import-IntuneWinGetApp {
         if (-not $PSCmdlet.ShouldProcess($displayName, $shouldProcessAction)) {
             if ($WhatIfPreference) {
                 Write-Debug "Create decision: WhatIf prevented creation for '$displayName'."
+                foreach ($incompleteApp in $incompleteOwnedApps) {
+                    $results += Add-HydrationDryRunResult -Action 'WouldDelete' -Name $incompleteApp.DisplayName -Id $incompleteApp.Id -Type 'WinGetWin32App'
+                }
                 $results += Add-HydrationDryRunResult -Action 'WouldCreate' -Name $displayName -Path $template.TemplatePath -Type 'WinGetWin32App'
             }
 
@@ -202,7 +216,8 @@ function Import-IntuneWinGetApp {
         $results += Invoke-IntuneWinGetAppTemplate @importParams
     }
 
-    if ($RemediationEnabled.IsPresent) {
+    # Without a valid template there is no package list to sync
+    if ($RemediationEnabled.IsPresent -and $templates.Count -gt 0) {
         $results += Sync-IntuneWinGetProactiveRemediation -Templates $templates -CommandRuntime $PSCmdlet -WhatIfEnabled:$WhatIfPreference
     }
 

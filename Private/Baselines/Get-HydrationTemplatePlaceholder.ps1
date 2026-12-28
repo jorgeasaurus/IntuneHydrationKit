@@ -55,7 +55,9 @@ function Get-HydrationTemplatePlaceholder {
             return $false
         }
 
-        if ($Value -match '(?i)<YOUR[^<>]+>') {
+        # The rules below exclude known real values. A missed placeholder would reach the tenant, which is worse than a needless skip.
+        # An XML element such as <YourPhone model="x"/> is not a token.
+        if ($Value -match '<YOUR[^<>/=]+>' -and $Value -notmatch '</YOUR') {
             return $true
         }
 
@@ -63,15 +65,20 @@ function Get-HydrationTemplatePlaceholder {
             return $true
         }
 
-        if ($Value -cmatch '^\s*YOUR(?:[ _-]?[A-Z0-9])+\s*$') {
+        # An all-caps value that starts with YOUR is a token, unless it is a known real value or reads as a sentence,
+        # such as 'YOUR DEVICE IS MANAGED'.
+        $trimmedValue = $Value.Trim()
+        if ($trimmedValue -cmatch '^YOUR[A-Z0-9 _-]+$' -and
+            $trimmedValue -cnotmatch '^YOUR(?:S|SELF|-PC| ORGANI[SZ]ATION)$' -and
+            $trimmedValue -cnotmatch ' (?:IS|ARE|WAS|HAS|HAVE|WILL|MUST|MAY|CAN|SHOULD) ') {
             return $true
         }
 
-        if ($Value -cmatch '^\s*Your(?:Own)?[A-Z][A-Za-z0-9]*(?:ID|Id|Domain|Tenant|Realm|Site|Url|URL|Title|Text|Token|Password|Network|Ssid|SSID)\s*$') {
+        if ($Value -cmatch '^\s*Your(?!PhoneId\s*$)(?:Own)?[A-Z][A-Za-z0-9]*(?:ID|Id|Domain|Tenant|Realm|Site|Url|URL|Title|Text|Token|Password|Network|Ssid|SSID)\s*$') {
             return $true
         }
 
-        if ($Value -cmatch '\bREPLACE_[A-Z0-9_]+\b') {
+        if ($Value -cmatch '\bREPLACE_(?!EXISTING\b)[A-Z0-9_]+\b') {
             return $true
         }
 

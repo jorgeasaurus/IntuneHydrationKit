@@ -87,6 +87,10 @@ function Import-IntuneNotificationTemplate {
 
             $deleteDecision = Resolve-HydrationDeleteDecision -Name $templateName -KnownTemplateNames $templateNames -NameOnly
             if (-not $deleteDecision.IsMatch) {
+                if ($deleteDecision.Reason -eq 'ImportPrefixMissing') {
+                    Write-HydrationLog -Message "  Skipped: $templateName - not deleted because the $($deleteDecision.Message)" -Level Warning
+                    $results += New-HydrationResult -Name $templateName -Id $templateInfo.Id -Type 'NotificationTemplate' -Action 'Skipped' -Status "Not deleted: $($deleteDecision.Message). Delete it by hand if the kit created it"
+                }
                 Write-Verbose "Skipping '$templateName' - $($deleteDecision.Message)"
                 continue
             }
@@ -175,7 +179,7 @@ function Import-IntuneNotificationTemplate {
                 if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                     $null = Update-HydrationGraphTokenIfNeeded
                 }
-                $newTemplate = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/notificationMessageTemplates" -Body ($importBody | ConvertTo-Json -Depth 50) -ContentType "application/json" -ErrorAction Stop
+                $newTemplate = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/notificationMessageTemplates" -Body ($importBody | ConvertTo-Json -Depth 50) -ContentType "application/json" -ErrorAction Stop
                 Write-HydrationLog -Message "  Created: $displayName" -Level Info
 
                 # Create localized messages if present
@@ -183,7 +187,7 @@ function Import-IntuneNotificationTemplate {
                 foreach ($loc in $localizedMessages) {
                     try {
                         $locBody = $loc | ConvertTo-Json -Depth 20
-                        $null = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/notificationMessageTemplates/$($newTemplate.id)/localizedNotificationMessages" -Body $locBody -ContentType "application/json" -ErrorAction Stop
+                        $null = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/notificationMessageTemplates/$($newTemplate.id)/localizedNotificationMessages" -Body $locBody -ContentType "application/json" -ErrorAction Stop
                     } catch {
                         $locale = if ($loc.locale) { $loc.locale } else { 'unknown-locale' }
                         $errorDetail = Get-GraphErrorDetail -ErrorRecord $_

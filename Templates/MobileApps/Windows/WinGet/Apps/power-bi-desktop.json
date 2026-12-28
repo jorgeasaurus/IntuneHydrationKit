@@ -31,7 +31,11 @@
         "behavior": "allow"
     },
     "detection": {
-        "strategy": "generated"
+        "strategy": "generated",
+        "registryDisplayNames": [
+            "Microsoft Power BI Desktop",
+            "Microsoft PowerBI Desktop"
+        ]
     },
     "requirements": {
         "minimumSupportedWindowsRelease": "W10_22H2",

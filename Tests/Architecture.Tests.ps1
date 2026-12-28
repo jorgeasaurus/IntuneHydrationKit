@@ -740,6 +740,26 @@ Describe 'Architecture Contracts' {
             $violations | Should -BeNullOrEmpty
         }
 
+        It 'Should send every POST that creates an object through Invoke-HydrationGraphPost' {
+            # The Graph SDK resends a POST after 503 and 504, which can create a duplicate. The calls allowed
+            # here create nothing: they read or set the group of a device preparation policy, or add an owner.
+            $allowed = @('Import-HydrationDevicePreparationPolicy.ps1', 'Add-HydrationGroupServicePrincipalOwner.ps1')
+            $violations = foreach ($folder in 'Public', 'Private') {
+                foreach ($file in Get-ChildItem -Path (Join-Path $script:RepoRoot $folder) -Filter '*.ps1' -File -Recurse) {
+                    if ($file.Name -in $allowed) { continue }
+                    $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+                    $ast.FindAll({
+                            param($node)
+                            $node -is [System.Management.Automation.Language.CommandAst] -and
+                            $node.GetCommandName() -eq 'Invoke-MgGraphRequest' -and
+                            $node.Extent.Text -match '-Method\s+\W?POST'
+                        }, $true) | ForEach-Object { "$($file.Name):$($_.Extent.StartLineNumber)" }
+                }
+            }
+
+            $violations | Should -BeNullOrEmpty
+        }
+
         It 'Should check interactive token refresh in every function that calls Invoke-MgGraphRequest' {
             $sourceFiles = @(
                 Get-ChildItem -Path (Join-Path $script:RepoRoot 'Public') -Filter '*.ps1' -File -Recurse

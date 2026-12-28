@@ -1,6 +1,7 @@
 #Requires -Modules Pester
 
 BeforeAll {
+    . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphPost.ps1
     . $PSScriptRoot/../../Private/Groups/Invoke-GroupBatchImport.ps1
     . $PSScriptRoot/../../Private/Hydration/New-HydrationResult.ps1
     . $PSScriptRoot/../../Private/Hydration/New-HydrationDescription.ps1
@@ -310,5 +311,30 @@ Describe 'Invoke-GroupBatchImport delete mode' {
         Invoke-GroupBatchImport -GroupType 'Static' -Delete
 
         Should -Invoke Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like "*NOT groupTypes/any(c:c eq 'DynamicMembership')*" } -Times 1
+    }
+
+    It 'Should not delete any group when the confirmation is declined' {
+        # -Confirm cannot be answered in a test, so ShouldProcess is declined by the non-interactive host.
+        $script = {
+            param($Root)
+            Import-Module "$Root/IntuneHydrationKit.psd1" -Force
+            & (Get-Module IntuneHydrationKit) {
+                $script:Deletes = 0
+                function Get-MgContext { @{ Environment = 'Global' } }
+                function Invoke-MgGraphRequest {
+                    param($Method, $Uri, $Body, $Headers, $ErrorAction)
+                    if ($Method -eq 'GET') { return @{ value = @(@{ id = 'g1'; displayName = '[IHD] G'; description = 'Imported by Intune Hydration Kit' }) } }
+                    $script:Deletes++
+                    return @{ responses = @(@{ id = '1'; status = 204 }) }
+                }
+                try { $null = Invoke-GroupBatchImport -GroupType Dynamic -Delete -KnownNames ([System.Collections.Generic.HashSet[string]]@('G')) -Confirm -ErrorAction Stop } catch { Write-Output "prompted: $($_.Exception.Message)" }
+                Write-Output "deletes=$script:Deletes"
+            }
+        }
+        $root = (Resolve-Path "$PSScriptRoot/../..").Path
+        $output = (& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -Command $script -args $root) -join "`n"
+
+        $output | Should -Match 'prompted: .*NonInteractive'
+        $output | Should -Match 'deletes=0'
     }
 }

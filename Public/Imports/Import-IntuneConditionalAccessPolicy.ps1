@@ -141,7 +141,7 @@ function Import-IntuneConditionalAccessPolicy {
             $results += New-HydrationLookupFailedResult -Name 'Conditional Access policies' -Type 'ConditionalAccessPolicy' -Delete -ErrorRecord $listState.ErrorRecord
         }
 
-        $loggedEnabledSkipKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $loggedSkipKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $completedDeleteKeys = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         $maxDeletePasses = 5
 
@@ -161,6 +161,10 @@ function Import-IntuneConditionalAccessPolicy {
 
                 $deleteDecision = Resolve-HydrationDeleteDecision -Name $policyName -KnownTemplateNames $templateNameSet -NameOnly -NamePrefix $Prefix
                 if (-not $deleteDecision.IsMatch) {
+                    if ($deleteDecision.Reason -eq 'ImportPrefixMissing' -and $loggedSkipKeys.Add($policyKey)) {
+                        Write-HydrationLog -Message "  Skipped: $policyName - not deleted because the $($deleteDecision.Message)" -Level Warning
+                        $skipResults += New-HydrationResult -Name $policyName -Id $policyInfo.Id -Type 'ConditionalAccessPolicy' -Action 'Skipped' -Status "Not deleted: $($deleteDecision.Message). Delete it by hand if the kit created it"
+                    }
                     Write-Verbose "Skipping '$policyName' - $($deleteDecision.Message)"
                     continue
                 }
@@ -170,7 +174,7 @@ function Import-IntuneConditionalAccessPolicy {
                 }
 
                 if ($policyInfo.State -ne 'disabled') {
-                    if ($loggedEnabledSkipKeys.Add($policyKey)) {
+                    if ($loggedSkipKeys.Add($policyKey)) {
                         Write-HydrationLog -Message "  Skipped: $policyName - policy is not disabled (state: $($policyInfo.State))" -Level Warning
                         $skipResults += New-HydrationResult -Name $policyName -Id $policyInfo.Id -Type 'ConditionalAccessPolicy' -Action 'Skipped' -Status "Not deleted: policy is $($policyInfo.State) (must be disabled)"
                     }

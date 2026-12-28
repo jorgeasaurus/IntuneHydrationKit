@@ -280,7 +280,9 @@ function Import-CISBaseline {
         try {
             $jsonContent = Get-Content -LiteralPath $jsonFile.FullName -Raw -Encoding utf8
             $jsonContent = $jsonContent.TrimStart([char]0xFEFF)
-            if (-not [string]::IsNullOrWhiteSpace($TenantId) -and $jsonContent.IndexOf('%OrganizationId%', [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            # Connect-IntuneHydration also accepts a tenant domain. These settings need the GUID, so without one the
+            # token stays and the placeholder check below skips the template.
+            if ($TenantId -match '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' -and $jsonContent.IndexOf('%OrganizationId%', [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
                 Write-Verbose "Replacing %OrganizationId% with tenant ID in $policyName"
                 $jsonContent = $jsonContent.Replace('%OrganizationId%', $TenantId, [System.StringComparison]::OrdinalIgnoreCase)
             }

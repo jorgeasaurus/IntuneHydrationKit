@@ -440,8 +440,9 @@ Describe 'Browser authentication helpers' {
                 throw $err
             }
 
-            $refreshed = Update-HydrationGraphTokenIfNeeded -BufferSeconds 300 -WarningAction SilentlyContinue
+            $refreshed = Update-HydrationGraphTokenIfNeeded -BufferSeconds 300 -WarningAction SilentlyContinue -WarningVariable refreshWarning
 
+            "$refreshWarning" | Should -Match 'Sign in again'
             $refreshed | Should -BeFalse
             $script:HydrationState.RefreshToken | Should -BeNullOrEmpty
             $script:HydrationState.TokenRefreshRetryAfter | Should -BeNullOrEmpty

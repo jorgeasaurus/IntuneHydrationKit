@@ -106,6 +106,35 @@ Describe 'Import-IntuneBaseline' {
             Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
         }
 
+        It 'Should skip a <Layout> template that needs the tenant GUID when TenantId is a domain' -ForEach @(
+            @{ Layout = 'IntuneManagement'; Folder = 'WINDOWS/IntuneManagement/SettingsCatalog' }
+            @{ Layout = 'NativeImport'; Folder = 'BYOD/AppProtection' }
+        ) {
+            Mock Invoke-GraphBatchOperation {} -ModuleName IntuneHydrationKit
+            $root = Join-Path $TestDrive "OrgIdDomain-$Layout"
+            $null = New-Item -Path (Join-Path $root $Folder) -ItemType Directory -Force
+            $type = if ($Layout -eq 'IntuneManagement') { '#microsoft.graph.deviceManagementConfigurationPolicy' } else { '#microsoft.graph.iosManagedAppProtection' }
+            @{ '@odata.type' = $type; name = 'Needs GUID'; displayName = 'Needs GUID'; note = '%OrganizationId%' } |
+                ConvertTo-Json | Set-Content -LiteralPath (Join-Path $root $Folder 'needs-guid.json')
+
+            $results = @(Import-IntuneBaseline -BaselinePath $root -TenantId 'contoso.onmicrosoft.com' -Confirm:$false)
+
+            $results | Should -HaveCount 1
+            $results[0].Action | Should -Be 'Skipped'
+            $results[0].Status | Should -BeLike '*tenant ID as a GUID*'
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+
+            # A policy that is already there needs no GUID
+            Mock Get-GraphPagedResults {
+                param($Uri, $ProcessItems)
+                $items = @(@{ id = 'p-1'; name = '[IHD] Needs GUID'; displayName = '[IHD] Needs GUID'; description = 'Imported by Intune Hydration Kit' })
+                if ($ProcessItems) { & $ProcessItems $items } else { $items }
+            } -ModuleName IntuneHydrationKit
+            $rerun = @(Import-IntuneBaseline -BaselinePath $root -TenantId 'contoso.onmicrosoft.com' -Confirm:$false)
+            $rerun | Should -HaveCount 1
+            $rerun[0].Status | Should -Be 'Already exists'
+        }
+
         It 'Should import and delete end-to-end when an explicit BaselinePath contains literal brackets' {
             $bracketDir = Join-Path $TestDrive '[IHD] CustomBaseline'
             $policyDir = Join-Path $bracketDir 'WINDOWS' 'IntuneManagement'

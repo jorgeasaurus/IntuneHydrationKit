@@ -1,6 +1,7 @@
 ﻿#Requires -Modules Pester
 
 BeforeAll {
+    . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphPost.ps1
     . $PSScriptRoot/../../Private/Graph/Invoke-GraphBatchOperation.ps1
     . $PSScriptRoot/../../Private/Graph/Get-GraphStatusCode.ps1
     . $PSScriptRoot/../../Private/Graph/Get-HydrationBatchRetryAfterSeconds.ps1

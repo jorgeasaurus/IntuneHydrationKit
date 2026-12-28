@@ -134,6 +134,10 @@ function Invoke-GroupBatchImport {
             return $results
         }
 
+        if (-not $PSCmdlet.ShouldProcess("$($groupsToDelete.Count) $GroupType groups", 'Delete')) {
+            return $results
+        }
+
         $deleteItems = @()
         foreach ($group in $groupsToDelete) {
             $deleteItems += @{
@@ -195,7 +199,8 @@ function Invoke-GroupBatchImport {
             if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                 $null = Update-HydrationGraphTokenIfNeeded
             }
-            $batchResponse = Invoke-MgGraphRequest -Method POST -Uri "beta/`$batch" -Body $batchBody -ErrorAction Stop
+            # This batch holds only GET requests and this step has no retry loop, so the SDK may resend it
+            $batchResponse = Invoke-HydrationGraphPost -Uri "beta/`$batch" -Body $batchBody -AllowResend -MaxThrottleRetries 0 -ErrorAction Stop
             $responseState = Resolve-HydrationBatchResponse -BatchEntries $batchEntries -Responses @(Get-HydrationGroupBatchResponses -BatchResponse $batchResponse)
             $results += New-HydrationBatchCorrelationFailure -ResponseState $responseState -ResultTypeName $resultTypeName -StatusPrefix 'Existence check'
 
@@ -265,6 +270,10 @@ function Invoke-GroupBatchImport {
         return $results
     }
 
+    if (-not $PSCmdlet.ShouldProcess("$($groupsToCreate.Count) $GroupType groups", 'Create')) {
+        return $results
+    }
+
     # Separate groups that require service principal owner (static only)
     $spOwnerGroups = @()
     $regularGroups = @()
@@ -325,7 +334,7 @@ function Invoke-GroupBatchImport {
                 if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                     $null = Update-HydrationGraphTokenIfNeeded
                 }
-                $batchResponse = Invoke-MgGraphRequest -Method POST -Uri "beta/`$batch" -Body $batchBody -ErrorAction Stop
+                $batchResponse = Invoke-HydrationGraphPost -Uri "beta/`$batch" -Body $batchBody -MaxThrottleRetries 0 -ErrorAction Stop
             } catch {
                 $statusCode = Get-GraphStatusCode -ErrorRecord $_
                 if ($statusCode -eq 429) {
@@ -412,13 +421,12 @@ function Invoke-GroupBatchImport {
             if ($existingSP) {
                 $servicePrincipalId = $existingSP.id
                 Write-Verbose "Found existing Intune Provisioning Client service principal: $servicePrincipalId"
-            } else {
-                # Create the service principal
+            } elseif ($PSCmdlet.ShouldProcess('Intune Provisioning Client service principal', 'Create')) {
                 Write-Verbose "Creating Intune Provisioning Client service principal..."
                 if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                     $null = Update-HydrationGraphTokenIfNeeded
                 }
-                $newSP = Invoke-MgGraphRequest -Method POST -Uri "v1.0/servicePrincipals" -Body @{ appId = $intuneProvisioningClientAppId } -ErrorAction Stop
+                $newSP = Invoke-HydrationGraphPost -Uri "v1.0/servicePrincipals" -Body @{ appId = $intuneProvisioningClientAppId } -ErrorAction Stop
                 $servicePrincipalId = $newSP.id
                 Write-Verbose "Created service principal: $servicePrincipalId"
             }
@@ -452,7 +460,7 @@ function Invoke-GroupBatchImport {
                     $groupBodyWithOwner = $groupBody.Clone()
                     $groupBodyWithOwner['owners@odata.bind'] = @($ownerRef['@odata.id'])
                     try {
-                        $groupId = (Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBodyWithOwner -ErrorAction Stop).id
+                        $groupId = (Invoke-HydrationGraphPost -Uri "v1.0/groups" -Body $groupBodyWithOwner -ErrorAction Stop).id
                         $ownerSetAtCreate = $true
                     } catch {
                         # A 400/403/404 means no group was created, so creating it again without the owner is safe.
@@ -461,10 +469,10 @@ function Invoke-GroupBatchImport {
                             throw
                         }
                         Write-Verbose "  Create with owner for '$($groupDef.displayName)' failed ($createStatus). Creating it without the owner and adding the owner afterwards."
-                        $groupId = (Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop).id
+                        $groupId = (Invoke-HydrationGraphPost -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop).id
                     }
                 } else {
-                    $groupId = (Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop).id
+                    $groupId = (Invoke-HydrationGraphPost -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop).id
                 }
             } catch {
                 $statusCode = Get-GraphStatusCode -ErrorRecord $_

@@ -141,6 +141,7 @@ function Get-ExistingWinGetApps {
                 Notes                = [string]$appToEvaluate.notes
                 IsOwned              = $isOwned
                 IsIncomplete         = $isIncomplete
+                VerificationFailed   = $fullLookupFailed
                 LastModifiedDateTime = $lastModifiedUtc
             }
 

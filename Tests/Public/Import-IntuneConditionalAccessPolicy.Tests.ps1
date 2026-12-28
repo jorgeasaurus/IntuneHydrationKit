@@ -296,7 +296,10 @@ Describe 'Import-IntuneConditionalAccessPolicy' {
 
             $result = Import-IntuneConditionalAccessPolicy -TemplatePath (Join-Path 'TestDrive:' 'CADelete') -RemoveExisting -Confirm:$false
 
-            $result | Should -BeNullOrEmpty
+            @($result) | Should -HaveCount 1
+            $result.Action | Should -Be 'Skipped'
+            $result.Id | Should -Be 'admin-ca'
+            $result.Status | Should -BeLike 'Not deleted: name does not carry the import prefix*'
             Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0 -Exactly
         }
 

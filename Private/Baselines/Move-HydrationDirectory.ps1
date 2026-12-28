@@ -6,7 +6,7 @@ function Move-HydrationDirectory {
         Uses .NET System.IO APIs exclusively so PowerShell wildcard characters (*, ?, [, ]) in either
         SourcePath or DestinationPath are always treated literally. On cross-volume IOException, cleans up
         any partial destination directory and copies the source contents directly into DestinationPath
-        without nesting the source folder name inside it.
+        without nesting the source folder name inside it, then removes the source.
     #>
     [CmdletBinding()]
     param(
@@ -51,4 +51,9 @@ function Move-HydrationDirectory {
     }
 
     & $copyDirectoryLiteral -SourceDir $SourcePath -TargetDir $DestinationPath
+    try {
+        [System.IO.Directory]::Delete($SourcePath, $true)
+    } catch {
+        Write-Warning "Copied '$SourcePath' to '$DestinationPath', but could not remove the source: $($_.Exception.Message)"
+    }
 }

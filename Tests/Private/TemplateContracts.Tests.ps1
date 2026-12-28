@@ -602,11 +602,16 @@ Describe 'Bundled template @odata.bind contract' {
         $sweepResults = @(Import-CISBaseline -BaselinePath $sweepRoot -TenantId '00000000-0000-0000-0000-000000000001')
         $skippedPlaceholderTemplates = @($sweepResults | Where-Object { $_.Action -eq 'Skipped' -and $_.Status -like 'Requires customization:*' })
 
-        ($script:PostedItems.Count + $skippedPlaceholderTemplates.Count) | Should -Be $cisBindTemplates.Count
-        $script:PostedItems.Count | Should -BeGreaterThan 0
+        $templatesToPost = @($cisBindTemplates | Where-Object {
+                $content = (Get-Content -LiteralPath $_.File.FullName -Raw).Replace('%OrganizationId%', '00000000-0000-0000-0000-000000000001', [System.StringComparison]::OrdinalIgnoreCase) | ConvertFrom-Json -Depth 100
+                @(& (Get-Module IntuneHydrationKit) { param($Policy) Get-HydrationTemplatePlaceholder -PolicyContent $Policy } $content).Count -eq 0
+            })
+        $templatesToPost.Count | Should -BeGreaterThan 0
+        $script:PostedItems.Count | Should -Be $templatesToPost.Count
+        $skippedPlaceholderTemplates.Count | Should -Be ($cisBindTemplates.Count - $templatesToPost.Count)
         $sentBinds = @($script:PostedItems | ForEach-Object { Get-TestODataBindValue -Node ($_.BodyJson | ConvertFrom-Json -Depth 100 -AsHashtable) })
         @($sentBinds | Where-Object { $_ -match 'graph\.microsoft\.com' }) | Should -BeNullOrEmpty
-        $sentBinds.Count | Should -BeGreaterThan 0
+        $sentBinds.Count | Should -Be @($templatesToPost | ForEach-Object { $_.Binds }).Count
         @($sentBinds | Where-Object { $_ -like 'https://graph.microsoft.us/*' }).Count | Should -Be $sentBinds.Count
     }
 
@@ -633,7 +638,7 @@ Describe 'Bundled template @odata.bind contract' {
         } $script:CisTemplates
 
         # Known CIS templates requiring org-specific customization (logon banner, Wi-Fi recovery, domains, extension IDs, etc.)
-        @($remainingPlaceholderTemplates).Count | Should -Be 26
+        @($remainingPlaceholderTemplates).Count | Should -Be 28
     }
 
     It 'Should keep bundled CIS baseline template names unique' {

@@ -12,6 +12,7 @@ Describe 'Publish-IntuneWin32AppContent' {
     BeforeAll {
         . $PSScriptRoot/../../Private/WinGet/Get-IntuneWinPackageMetadata.ps1
         . $PSScriptRoot/../../Private/WinGet/Expand-IntuneWinPackageEncryptedContent.ps1
+        . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphPost.ps1
         . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphRequest.ps1
         . $PSScriptRoot/../../Private/Graph/Get-GraphStatusCode.ps1
         . $PSScriptRoot/../../Private/Graph/Resolve-GraphErrorRecord.ps1
