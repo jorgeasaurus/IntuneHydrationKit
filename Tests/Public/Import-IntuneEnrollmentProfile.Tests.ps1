@@ -709,6 +709,76 @@ Describe 'Import-IntuneEnrollmentProfile' {
             $result[0].Action | Should -Be 'Failed'
             $result[0].Id | Should -Be 'new-policy-id'
             $result[0].Status | Should -BeLike '*missingIntuneProvisioningClientOwner*'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 1 -Exactly -ParameterFilter {
+                $Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*'
+            }
+        }
+
+        It 'Should try again until Intune knows the new group and its owner' {
+            $script:setAttempts = 0
+            Mock Start-Sleep { } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                    return @{ value = @() }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*groups*') {
+                    return @{ value = @(@{ id = 'group-id'; displayName = '[IHD] Windows Autopilot device preparation' }) }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*') {
+                    $script:setAttempts++
+                    if ($script:setAttempts -ge 3) {
+                        return @{ validationSucceeded = $true }
+                    }
+                    $code = @('securityGroupNotFound', 'firstPartyAppNotAnOwner')[$script:setAttempts - 1]
+                    return @{
+                        validationSucceeded                                    = $false
+                        enrollmentTimeDeviceMembershipTargetValidationStatuses = @(@{ targetId = 'group-id'; validationSucceeded = $false; targetValidationErrorCode = $code })
+                    }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*configurationPolicies*') {
+                    return @{ id = 'new-policy-id'; name = '[IHD] Windows Autopilot device preparation - User Driven' }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform Windows)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Created'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 3 -Exactly -ParameterFilter {
+                $Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*'
+            }
+            Should -Invoke Start-Sleep -ModuleName IntuneHydrationKit -Times 2 -Exactly
+        }
+
+        It 'Should report Failed after two minutes when Intune never finds the group' {
+            $script:sleptSeconds = 0
+            Mock Start-Sleep { param($Seconds) $script:sleptSeconds += $Seconds } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                    return @{ value = @() }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*groups*') {
+                    return @{ value = @(@{ id = 'group-id'; displayName = '[IHD] Windows Autopilot device preparation' }) }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*') {
+                    return @{
+                        validationSucceeded                                    = $false
+                        enrollmentTimeDeviceMembershipTargetValidationStatuses = @(@{ targetId = 'group-id'; validationSucceeded = $false; targetValidationErrorCode = 'securityGroupNotFound' })
+                    }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*configurationPolicies*') {
+                    return @{ id = 'new-policy-id'; name = '[IHD] Windows Autopilot device preparation - User Driven' }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform Windows)
+
+            $result[0].Action | Should -Be 'Failed'
+            $result[0].Id | Should -Be 'new-policy-id'
+            $result[0].Status | Should -BeLike '*securityGroupNotFound*'
+            $script:sleptSeconds | Should -Be 120
         }
 
         It 'Should report Failed when the device preparation group is not found during creation' {
@@ -737,7 +807,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
             Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
             Mock Invoke-MgGraphRequest {
                 param($Method, $Uri)
-                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies[?]*') {
                     return @{
                         value = @(
                             @{
@@ -748,7 +818,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
                         )
                     }
                 }
-                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                if ($Method -eq 'GET' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
                     return @{
                         validationSucceeded                                  = $true
                         enrollmentTimeDeviceMembershipTargetValidationStatuses = @()
@@ -781,7 +851,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
             Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
             Mock Invoke-MgGraphRequest {
                 param($Method, $Uri)
-                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies[?]*') {
                     return @{
                         value = @(
                             @{
@@ -792,7 +862,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
                         )
                     }
                 }
-                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                if ($Method -eq 'GET' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
                     return @{
                         value = @{
                             validationSucceeded                                  = $false
@@ -823,7 +893,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
             Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
             Mock Invoke-MgGraphRequest {
                 param($Method, $Uri)
-                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies[?]*') {
                     return @{
                         value = @(
                             @{
@@ -834,7 +904,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
                         )
                     }
                 }
-                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                if ($Method -eq 'GET' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
                     return @{
                         value = @{
                             validationSucceeded                                  = $true
@@ -860,7 +930,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
             Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
             Mock Invoke-MgGraphRequest {
                 param($Method, $Uri)
-                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies[?]*') {
                     return @{
                         value = @(
                             @{
@@ -871,7 +941,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
                         )
                     }
                 }
-                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                if ($Method -eq 'GET' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
                     return @{ validationSucceeded = $true; enrollmentTimeDeviceMembershipTargetValidationStatuses = @() }
                 }
                 if ($Method -eq 'GET' -and $Uri -like '*groups*') {
@@ -892,7 +962,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
             Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
             Mock Invoke-MgGraphRequest {
                 param($Method, $Uri)
-                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies[?]*') {
                     return @{
                         value = @(
                             @{
@@ -903,7 +973,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
                         )
                     }
                 }
-                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                if ($Method -eq 'GET' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
                     return @{
                         enrollmentTimeDeviceMembershipTargets = @(
                             @{ targetType = 'staticSecurityGroup'; targetId = 'group-id' }
@@ -926,7 +996,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
             Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
             Mock Invoke-MgGraphRequest {
                 param($Method, $Uri)
-                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies[?]*') {
                     return @{
                         value = @(
                             @{
@@ -937,7 +1007,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
                         )
                     }
                 }
-                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                if ($Method -eq 'GET' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
                     return @{ validationSucceeded = $true; enrollmentTimeDeviceMembershipTargetValidationStatuses = @() }
                 }
                 if ($Method -eq 'GET' -and $Uri -like '*groups*') {
@@ -977,8 +1047,38 @@ Describe 'Import-IntuneEnrollmentProfile' {
             $result | Should -HaveCount 1
             $result[0].Action | Should -Be 'Skipped'
             Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Exactly 0 -ParameterFilter {
-                $Method -eq 'POST' -and $Uri -like '*EnrollmentTimeDeviceMembershipTarget*'
+                $Uri -like '*EnrollmentTimeDeviceMembershipTarget*'
             }
+        }
+    }
+
+    Context 'Existing objects on a later page' {
+        BeforeEach {
+            Mock Test-HydrationKitObject { $false } -ModuleName IntuneHydrationKit
+            Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
+            # Page 1 of every list is empty; page 2 has the object
+            Mock Invoke-MgGraphRequest {
+                if ($Method -ne 'GET') { throw "Unexpected $Method $Uri" }
+                if ($Uri -notlike '*page=2*') {
+                    return @{ value = @(); '@odata.nextLink' = "https://graph.microsoft.com/$($Uri -replace '\?.*')?page=2" }
+                }
+                if ($Uri -like '*/depOnboardingSettings[?]*') { return @{ value = @(@{ id = 'token-2' }) } }
+                return @{ value = @(@{ id = 'existing-id'; displayName = 'Test'; name = 'Test'; '@odata.type' = '#microsoft.graph.windows10EnrollmentCompletionPageConfiguration' }) }
+            } -ModuleName IntuneHydrationKit
+        }
+
+        It '<Command> should skip the object' -ForEach @(
+            @{ Command = 'Import-HydrationAutopilotProfile' }
+            @{ Command = 'Import-HydrationEnrollmentStatusPage' }
+            @{ Command = 'Import-HydrationDevicePreparationPolicy' }
+            @{ Command = 'Import-HydrationDepEnrollmentProfile' }
+        ) {
+            $result = InModuleScope IntuneHydrationKit -Parameters @{ Command = $Command } {
+                & $Command -Template ([pscustomobject]@{ displayName = 'Test'; name = 'Test'; description = 'Test' }) -ProfileName 'Test' -TemplateBaseName 'Test' -Confirm:$false
+            }
+
+            $result.Action | Should -Be 'Skipped'
+            $result.Id | Should -Be 'existing-id'
         }
     }
 
@@ -1207,6 +1307,29 @@ Describe 'Import-IntuneEnrollmentProfile' {
             Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 1 -ParameterFilter {
                 $Method -eq 'POST' -and $Uri -like '*$batch'
             }
+        }
+
+        It 'Should delete macOS DEP profiles from a later page of tokens and profiles' {
+            Mock Invoke-MgGraphRequest {
+                if ($Method -eq 'POST') {
+                    $script:deletedUrls = @($Body.requests.url)
+                    return @{ responses = @($Body.requests | ForEach-Object { @{ id = $_.id; status = 204 } }) }
+                }
+                if ($Uri -like '*/enrollmentProfiles/*') {
+                    return @{ id = 'mac-profile-2'; displayName = 'macOS DEP Profile'; description = 'Imported by Intune Hydration Kit' }
+                }
+                if ($Uri -notlike '*page=2*') {
+                    return @{ value = @(); '@odata.nextLink' = "https://graph.microsoft.com/$($Uri -replace '\?.*')?page=2" }
+                }
+                if ($Uri -like '*/depOnboardingSettings[?]*') { return @{ value = @(@{ id = 'token-2'; displayName = 'Token 2' }) } }
+                return @{ value = @(@{ id = 'mac-profile-2'; displayName = 'macOS DEP Profile'; description = 'Imported by Intune Hydration Kit' }) }
+            } -ModuleName IntuneHydrationKit
+            $script:deletedUrls = @()
+
+            $result = Import-IntuneEnrollmentProfile -Platform macOS -RemoveExisting -Confirm:$false
+
+            @($result | Where-Object Action -EQ 'Deleted').Name | Should -Be 'macOS DEP Profile'
+            $script:deletedUrls | Should -Be '/deviceManagement/depOnboardingSettings/token-2/enrollmentProfiles/mac-profile-2'
         }
 
         It 'Should skip macOS DEP delete when no macOS enrollment templates exist' {

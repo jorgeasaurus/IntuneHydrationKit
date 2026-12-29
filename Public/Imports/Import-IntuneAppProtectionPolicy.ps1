@@ -61,13 +61,9 @@ function Import-IntuneAppProtectionPolicy {
     $failedListErrors = @{}
     foreach ($endpoint in @($endpointInfo | ForEach-Object { $_.Endpoint } | Select-Object -Unique)) {
         try {
-            $listUri = $endpoint
-            do {
-                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                    $null = Update-HydrationGraphTokenIfNeeded
-                }
-                $existing = Invoke-MgGraphRequest -Method GET -Uri $listUri -ErrorAction Stop
-                foreach ($policy in $existing.value) {
+            Get-GraphPagedResults -Uri $endpoint -ProcessItems {
+                param($items)
+                foreach ($policy in $items) {
                     if ($policy.displayName) {
                         $isTagged = Test-HydrationKitObject -Description $policy.description
                         $policyId = [string]$policy.id
@@ -98,8 +94,7 @@ function Import-IntuneAppProtectionPolicy {
                         }
                     }
                 }
-                $listUri = $existing.'@odata.nextLink'
-            } while ($listUri)
+            }
         } catch {
             Write-Warning "Could not retrieve existing policies from $endpoint`: $_"
             $failedListEndpoints += $endpoint

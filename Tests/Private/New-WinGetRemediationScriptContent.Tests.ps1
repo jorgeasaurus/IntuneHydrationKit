@@ -46,6 +46,7 @@ function Get-WinGetExecutablePath {
         return [pscustomobject]@{
             ExitCode = $LASTEXITCODE
             Output   = ($output | Out-String)
+            Log      = (Get-ChildItem -Path $logDir -Filter '*.log' | Get-Content -Raw)
         }
     }
 }
@@ -120,5 +121,67 @@ $global:LASTEXITCODE = 0
         $result.ExitCode | Should -Be 0
         $result.Output | Should -Match 'No applicable upgrade found for Anthropic\.Claude'
         $result.Output | Should -Not -Match 'Upgrade failed'
+    }
+
+    Context 'When WinGet cuts a long package ID' {
+        BeforeAll {
+            $script:LongIds = @('Microsoft.VCRedist.2015+.x64.Contoso', 'Microsoft.VCRedist.2015+.x86.Contoso')
+            # Only the x64 package has an upgrade. The table cannot tell the two apart.
+            $script:CutTableWinGet = @'
+if ($args[0] -eq 'list') {
+    $global:LASTEXITCODE = 0
+    if ($args[2] -like '*x64*') {
+        Write-Output "Microsoft Visual C++ (x64) $($args[2]) 14.1 14.2 winget"
+    } else {
+        Write-Output 'No installed package found matching input criteria.'
+    }
+    return
+}
+if ($args -contains '--id') {
+    Write-Output "UPGRADED $($args[2])"
+    $global:LASTEXITCODE = 0
+    return
+}
+Write-Output 'Microsoft Visual C++ (x64) Microsoft.VCRedist.2015+ELLIPSIS 14.1 14.2 winget'
+$global:LASTEXITCODE = 0
+'@
+        }
+
+        It 'Should report only the package that an exact lookup confirms (ellipsis read as <Name>)' -ForEach @(
+            @{ Name = 'UTF-8'; CodePoints = @(0x2026) }
+            @{ Name = 'code page 437'; CodePoints = @(0x0393, 0x00C7, 0x00AA) }
+        ) {
+            $ellipsis = -join ($CodePoints | ForEach-Object { [char]$_ })
+            $script = New-WinGetRemediationScriptContent -PackageIdentifiers $LongIds -Scope system -ScriptType Detection
+            $fake = $CutTableWinGet.Replace('ELLIPSIS', $ellipsis)
+            $result = Invoke-GeneratedRemediationScript -ScriptContent $script -FakeWinGetScriptBody $fake
+
+            $result.ExitCode | Should -Be 1
+            $result.Output | Should -Match 'Pending upgrades: Microsoft\.VCRedist\.2015\+\.x64\.Contoso\s'
+            $result.Output | Should -Not -Match 'x86'
+        }
+
+        It 'Should upgrade only the package that an exact lookup confirms' {
+            $script = New-WinGetRemediationScriptContent -PackageIdentifiers $LongIds -Scope system -ScriptType Remediation
+            $fake = $CutTableWinGet.Replace('ELLIPSIS', [string][char]0x2026)
+            $result = Invoke-GeneratedRemediationScript -ScriptContent $script -FakeWinGetScriptBody $fake
+
+            $result.ExitCode | Should -Be 0
+            $result.Output | Should -Match 'UPGRADED Microsoft\.VCRedist\.2015\+\.x64\.Contoso'
+            $result.Output | Should -Not -Match 'UPGRADED Microsoft\.VCRedist\.2015\+\.x86\.Contoso'
+        }
+
+        It 'Should log a failed lookup and not report an upgrade' {
+            $script = New-WinGetRemediationScriptContent -PackageIdentifiers $LongIds[0] -Scope system -ScriptType Detection
+            $fake = @'
+if ($args[0] -eq 'list') { $global:LASTEXITCODE = -1978335230; return }
+Write-Output "Visual C++ Microsoft.VCRedist$([char]0x2026) 14.1 14.2 winget"
+$global:LASTEXITCODE = 0
+'@
+            $result = Invoke-GeneratedRemediationScript -ScriptContent $script -FakeWinGetScriptBody $fake
+
+            $result.ExitCode | Should -Be 0
+            $result.Log | Should -Match 'Upgrade lookup for .* failed with exit code -1978335230'
+        }
     }
 }

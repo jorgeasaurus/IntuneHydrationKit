@@ -621,7 +621,7 @@ Describe 'Invoke-GroupBatchImport' {
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups`?*' } {
                 return @{ value = @($script:recoveredGroup) }
             }
-            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*' } {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups/*/owners*' } {
                 return @{ value = @() }
             }
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*owners/$ref' } {
@@ -658,7 +658,7 @@ Describe 'Invoke-GroupBatchImport' {
         }
 
         It 'Should not add the owner when the recovered group already has it' {
-            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*' } {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups/*/owners*' } {
                 return @{ value = @(@{ id = 'other-owner' }, @{ id = 'sp-id-123' }) }
             }
 
@@ -670,7 +670,7 @@ Describe 'Invoke-GroupBatchImport' {
         }
 
         It 'Should add the owner when the owners of the recovered group cannot be read' {
-            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*' } {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups/*/owners*' } {
                 throw 'Owners read failed'
             }
 
@@ -681,7 +681,7 @@ Describe 'Invoke-GroupBatchImport' {
         }
 
         It 'Should count a 400 already exist answer to the owner add as done' {
-            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*' } {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups/*/owners*' } {
                 throw 'Owners read failed'
             }
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*owners/$ref' } {

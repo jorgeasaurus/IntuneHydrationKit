@@ -16,7 +16,10 @@ function Get-HydrationTokenViaBrowser {
         [Parameter()]
         [switch]$ForceConsent,
 
-        [int]$RedirectPort
+        [int]$RedirectPort,
+
+        [Parameter()]
+        [TimeSpan]$Timeout = [TimeSpan]::FromMinutes(5)
     )
 
     if (-not $RedirectPort -or $RedirectPort -le 0) {
@@ -39,25 +42,73 @@ function Get-HydrationTokenViaBrowser {
         -CodeChallenge $challenge `
         -Prompt $prompt
 
+    function Send-BrowserResponse {
+        param(
+            [Parameter(Mandatory)]
+            [System.Net.HttpListenerContext]$Context,
+
+            [Parameter()]
+            [int]$StatusCode = 200,
+
+            [Parameter()]
+            [string]$Html = ''
+        )
+
+        # The page only informs the user. A closed tab must not fail a sign-in that worked.
+        try {
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($Html)
+            $Context.Response.StatusCode = $StatusCode
+            $Context.Response.ContentType = 'text/html; charset=utf-8'
+            $Context.Response.ContentLength64 = $bytes.Length
+            $Context.Response.OutputStream.Write($bytes, 0, $bytes.Length)
+            $Context.Response.Close()
+        } catch {
+            Write-Verbose "Could not send the sign-in page to the browser: $_"
+        }
+    }
+
     $listener = [System.Net.HttpListener]::new()
     $listener.Prefixes.Add($redirectUri)
     $listener.Start()
+    $callbackReceived = $false
 
     try {
         Write-Information (Format-HydrationDisplayMessage -Message "Opening browser for Microsoft Graph sign-in" -Style 'Info') -InformationAction Continue
         # Always launch the browser regardless of -WhatIf/-Confirm (sign-in is required even for dry-run queries)
-        Start-Process -FilePath $authUri -WhatIf:$false -Confirm:$false | Out-Null
-
-        $contextTask = $listener.GetContextAsync()
-        if (-not $contextTask.Wait([TimeSpan]::FromMinutes(5))) {
-            throw 'Authentication timed out after 5 minutes.'
+        try {
+            Start-Process -FilePath $authUri -WhatIf:$false -Confirm:$false -ErrorAction Stop | Out-Null
+        } catch {
+            # For example Linux without xdg-open
+            Write-Verbose "Could not open the browser: $_"
+            Write-Information (Format-HydrationDisplayMessage -Message "Could not open a browser. Open this address in a browser on this computer to sign in:`n$authUri" -Style 'Warning') -InformationAction Continue
         }
 
-        $context = $contextTask.Result
-        $code = $context.Request.QueryString['code']
-        $authError = $context.Request.QueryString['error']
-        $errorDescription = $context.Request.QueryString['error_description']
-        $returnedState = $context.Request.QueryString['state']
+        # Browsers and other local programs can send requests of their own, such as /favicon.ico. Answer those
+        # and keep waiting for the OAuth callback. The short waits let Ctrl+C stop the sign-in.
+        $deadline = [DateTime]::UtcNow + $Timeout
+        $contextTask = $listener.GetContextAsync()
+        while ($true) {
+            if ([DateTime]::UtcNow -ge $deadline) {
+                throw "Authentication timed out after $($Timeout.TotalMinutes) minutes."
+            }
+            if (-not $contextTask.Wait(250)) {
+                continue
+            }
+
+            $context = $contextTask.Result
+            $query = $context.Request.QueryString
+            if ($context.Request.Url.AbsolutePath -eq '/' -and ($query['code'] -or $query['error'] -or $query['state'])) {
+                break
+            }
+            Send-BrowserResponse -Context $context -StatusCode 404
+            $contextTask = $listener.GetContextAsync()
+        }
+        $callbackReceived = $true
+
+        $code = $query['code']
+        $authError = $query['error']
+        $errorDescription = $query['error_description']
+        $returnedState = $query['state']
         $callbackResult = Get-HydrationOAuthCallbackResult `
             -Code $code `
             -AuthError $authError `
@@ -65,18 +116,8 @@ function Get-HydrationTokenViaBrowser {
             -ReturnedState $returnedState `
             -ExpectedState $state
 
-        $html = if ($callbackResult.Status -eq 'Success') {
-            New-HydrationBrowserAuthResponseHtml -Status Success
-        } else {
-            New-HydrationBrowserAuthResponseHtml -Status Error -Message $callbackResult.Message
-        }
-        $bytes = [System.Text.Encoding]::UTF8.GetBytes($html)
-        $context.Response.ContentType = 'text/html; charset=utf-8'
-        $context.Response.ContentLength64 = $bytes.Length
-        $context.Response.OutputStream.Write($bytes, 0, $bytes.Length)
-        $context.Response.Close()
-
         if ($callbackResult.ErrorMessage) {
+            Send-BrowserResponse -Context $context -Html (New-HydrationBrowserAuthResponseHtml -Status Error -Message $callbackResult.Message)
             throw $callbackResult.ErrorMessage
         }
 
@@ -89,8 +130,20 @@ function Get-HydrationTokenViaBrowser {
             scope         = ($Scopes -join ' ')
         }
 
-        Invoke-HydrationOAuthTokenRequest -AuthorityHost $AuthorityHost -TenantId $TenantId -Body $body
+        # Get the token before the page says that sign-in worked
+        try {
+            $token = Invoke-HydrationOAuthTokenRequest -AuthorityHost $AuthorityHost -TenantId $TenantId -Body $body
+        } catch {
+            Send-BrowserResponse -Context $context -Html (New-HydrationBrowserAuthResponseHtml -Status Error)
+            throw
+        }
+        Send-BrowserResponse -Context $context -Html (New-HydrationBrowserAuthResponseHtml -Status Success)
+        $token
     } finally {
+        # Stop() does not wait until a response is sent, so the browser could lose the last page
+        if ($callbackReceived) {
+            Start-Sleep -Milliseconds 500
+        }
         $listener.Stop()
         $listener.Close()
     }

@@ -34,9 +34,7 @@ function New-WinGetRemediationScriptContent {
         @"
 `$pendingUpgrades = [System.Collections.Generic.List[string]]::new()
 foreach (`$packageIdentifier in `$packageIdentifiers) {
-    `$escapedPackageIdentifier = [regex]::Escape(`$packageIdentifier)
-    `$packagePattern = "(?m)(?:^|\s)`$escapedPackageIdentifier(?:\s|`$)"
-    if (`$upgradeOutput -match `$packagePattern) {
+    if (Test-WinGetUpgradeAvailable -PackageIdentifier `$packageIdentifier) {
         Write-RemediationLog -Message "Upgrade available for `$packageIdentifier."
         `$pendingUpgrades.Add(`$packageIdentifier)
     }
@@ -55,9 +53,7 @@ exit 0
 `$completedUpgrades = [System.Collections.Generic.List[string]]::new()
 `$failedUpgrades = [System.Collections.Generic.List[string]]::new()
 foreach (`$packageIdentifier in `$packageIdentifiers) {
-    `$escapedPackageIdentifier = [regex]::Escape(`$packageIdentifier)
-    `$packagePattern = "(?m)(?:^|\s)`$escapedPackageIdentifier(?:\s|`$)"
-    if (`$upgradeOutput -notmatch `$packagePattern) {
+    if (-not (Test-WinGetUpgradeAvailable -PackageIdentifier `$packageIdentifier)) {
         continue
     }
 
@@ -135,6 +131,64 @@ $bootstrapFragment
 
 `$wingetPath = Get-WinGetExecutablePath
 Write-RemediationLog -Message "Resolved winget executable: `$wingetPath"
+
+function Get-WinGetPackageMatch {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [string]`$PackageIdentifier,
+
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string]`$Table
+    )
+
+    if (`$Table -match "(?m)(?:^|\s)`$([regex]::Escape(`$PackageIdentifier))(?:\s|`$)") {
+        return 'Exact'
+    }
+
+    # WinGet cuts a long value and adds an ellipsis. The ellipsis can be decoded as other characters
+    # outside ASCII, so look for any of those after the start of the identifier.
+    foreach (`$cutValue in [regex]::Matches(`$Table, '(?:^|\s)([!-~]+)[^\x00-\x7F]')) {
+        if (`$PackageIdentifier.StartsWith(`$cutValue.Groups[1].Value, [System.StringComparison]::OrdinalIgnoreCase)) {
+            return 'Truncated'
+        }
+    }
+
+    return 'None'
+}
+
+function Test-WinGetUpgradeAvailable {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [string]`$PackageIdentifier
+    )
+
+    `$packageMatch = Get-WinGetPackageMatch -PackageIdentifier `$PackageIdentifier -Table `$upgradeOutput
+    if (`$packageMatch -ne 'Truncated') {
+        return `$packageMatch -eq 'Exact'
+    }
+
+    # More than one package can start with the cut identifier, so ask for this one only. "winget upgrade --id"
+    # would install the upgrade; "winget list" only reads. Its exit code can be 0 with no upgrade, so look for a row.
+    `$previousErrorAction = `$ErrorActionPreference
+    try {
+        `$ErrorActionPreference = 'Continue'
+        `$packageOutput = & `$wingetPath list --id `$PackageIdentifier --exact --upgrade-available --scope `$scope --accept-source-agreements 2>&1 | Out-String
+        `$listExitCode = `$LASTEXITCODE
+    } finally {
+        `$ErrorActionPreference = `$previousErrorAction
+    }
+    if (`$listExitCode -ne 0) {
+        `$null = Write-RemediationLog -Message "Upgrade lookup for `$PackageIdentifier failed with exit code `$listExitCode." -Level 'WARN'
+        return `$false
+    }
+
+    return (Get-WinGetPackageMatch -PackageIdentifier `$PackageIdentifier -Table `$packageOutput) -ne 'None'
+}
 
 `$previousErrorAction = `$ErrorActionPreference
 try {

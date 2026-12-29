@@ -55,7 +55,7 @@ function Get-HostileTenantWrite {
     # nests deeper than 20 levels, and ConvertTo-Json writes a type name below its depth, so use its maximum.
     param([hashtable]$Tenant, [string[]]$Id)
 
-    return @($Tenant.Requests | Where-Object { $_.Method -ne 'GET' -and $_.Path -notlike '*/retrieveEnrollmentTimeDeviceMembershipTarget' } | Where-Object {
+    return @($Tenant.Requests | Where-Object { $_.Method -ne 'GET' } | Where-Object {
             $reference = "$($_.Path) $($_.Body | ConvertTo-Json -Depth 100 -Compress)"
             @($Id | Where-Object { $reference.Contains($_) }).Count -gt 0
         })
@@ -277,11 +277,12 @@ function Invoke-HostileTenantCall {
     if ($target -and $target.Kind -eq 'Action' -and $target.Action -like 'microsoft.graph.win32LobApp/*') {
         return Invoke-HostileTenantContentCall -Tenant $Tenant -Method $Method -Uri $Uri -Target $target
     }
-    $allowedActions = @('owners/$ref', 'localizedNotificationMessages', 'setEnrollmentTimeDeviceMembershipTarget', 'retrieveEnrollmentTimeDeviceMembershipTarget')
+    $allowedActions = @('owners/$ref', 'localizedNotificationMessages', 'setEnrollmentTimeDeviceMembershipTarget')
     $handled = $target -and (
         ($target.Kind -eq 'Collection' -and $Method -in @('GET', 'POST')) -or
         ($target.Kind -eq 'Item' -and $Method -in @('GET', 'DELETE', 'PATCH')) -or
-        ($target.Kind -eq 'Action' -and $Method -eq 'POST' -and $target.Action -in $allowedActions)
+        ($target.Kind -eq 'Action' -and $Method -eq 'POST' -and $target.Action -in $allowedActions) -or
+        ($target.Kind -eq 'Action' -and $Method -eq 'GET' -and $target.Action -in @('owners', 'retrieveEnrollmentTimeDeviceMembershipTarget'))
     )
     if (-not $handled) {
         $Tenant.Unhandled.Add("$Method $Uri")
@@ -343,6 +344,16 @@ function Invoke-HostileTenantCall {
             return @{ Status = 200; Body = (Copy-HostileTenantValue -Value $item) }
         }
         'Action' {
+            if ($target.Action -in @('owners', 'owners/$ref')) {
+                $group = @($items | Where-Object { $_['id'] -eq $target.Id })[0]
+                if ($Method -eq 'POST') {
+                    if ($group) { $group['testOwnerIds'] = @($group['testOwnerIds']) + @("$($requestBody['@odata.id'])" -split '/')[-1] }
+                    return @{ Status = 204; Body = $null }
+                }
+                # The kit adds only service principals as owners, and Graph lists those on beta only.
+                $ownerIds = if ($group -and $Uri -match '(^|/)beta/') { @($group['testOwnerIds'] | Where-Object { $_ }) } else { @() }
+                return @{ Status = 200; Body = @{ value = @($ownerIds | ForEach-Object { @{ id = $_ } }) } }
+            }
             if ($target.Action -eq 'localizedNotificationMessages') {
                 return @{ Status = 201; Body = @{ id = "loc-$($target.Id)" } }
             }

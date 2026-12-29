@@ -71,7 +71,8 @@ function Import-HydrationDevicePreparationPolicy {
         if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
             $null = Update-HydrationGraphTokenIfNeeded
         }
-        $targetResult = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/configurationPolicies('$PolicyId')/retrieveEnrollmentTimeDeviceMembershipTarget" -Body @{} -ErrorAction Stop
+        # The Graph reference says POST, but Graph answers that with HTTP 400. The Intune admin center uses GET.
+        $targetResult = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/configurationPolicies('$PolicyId')/retrieveEnrollmentTimeDeviceMembershipTarget" -ErrorAction Stop
         $payload = Resolve-DevicePreparationTargetPayload -Response $targetResult
         if ($null -eq $payload) {
             return $false
@@ -115,11 +116,7 @@ function Import-HydrationDevicePreparationPolicy {
 
         $safeGroupName = $GroupName -replace "'", "''"
         $encodedFilter = [System.Uri]::EscapeDataString("displayName eq '$safeGroupName'")
-        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-            $null = Update-HydrationGraphTokenIfNeeded
-        }
-        $groupResponse = Invoke-MgGraphRequest -Method GET -Uri "v1.0/groups?`$filter=$encodedFilter" -ErrorAction Stop
-        $prepGroups = @($groupResponse.value)
+        $prepGroups = Get-GraphPagedResults -Uri "v1.0/groups?`$filter=$encodedFilter"
         if ($script:StrictImportPrefix -eq $true) {
             # Graph matches names without case; a strict run assigns only its own, exactly named group.
             $prepGroups = @($prepGroups | Where-Object { $_.displayName -ceq $GroupName })
@@ -148,36 +145,50 @@ function Import-HydrationDevicePreparationPolicy {
             )
         }
 
-        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-            $null = Update-HydrationGraphTokenIfNeeded
-        }
-        $setResponse = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/configurationPolicies('$PolicyId')/setEnrollmentTimeDeviceMembershipTarget" -Body $targetBody -ErrorAction Stop
-        $payload = Resolve-DevicePreparationTargetPayload -Response $setResponse
-        if ($null -ne $payload) {
+        # Intune validates the group in a 200 response. A new group, and its owner, can be unknown to
+        # Intune for some time after the create, so these two errors are tried again for up to 2 minutes.
+        $replicationErrorCodes = @('securityGroupNotFound', 'firstPartyAppNotAnOwner')
+        $errorCodes = @()
+        foreach ($delaySeconds in @(0, 5, 10, 15, 30, 30, 30)) {
+            if ($delaySeconds -gt 0) {
+                Write-HydrationLog -Message "    Intune does not know the group '$GroupName' yet ($($errorCodes -join ', ')). Trying again in $delaySeconds seconds." -Level Info
+                Start-Sleep -Seconds $delaySeconds
+            }
+
+            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
+                $null = Update-HydrationGraphTokenIfNeeded
+            }
+            $setResponse = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/configurationPolicies('$PolicyId')/setEnrollmentTimeDeviceMembershipTarget" -Body $targetBody -ErrorAction Stop
+            $payload = Resolve-DevicePreparationTargetPayload -Response $setResponse
+            if ($null -eq $payload) {
+                return @{ Success = $true }
+            }
+
             $hasValidationProp = Test-HasDictionaryOrObjectProperty -Target $payload -PropertyName 'validationSucceeded'
             $statuses = @($payload.enrollmentTimeDeviceMembershipTargetValidationStatuses | Where-Object { $null -ne $_ })
             $failedStatuses = @($statuses | Where-Object { $_.validationSucceeded -eq $false })
-            if (($hasValidationProp -and $payload.validationSucceeded -eq $false) -or $failedStatuses.Count -gt 0) {
-                $errorCodes = @($failedStatuses | ForEach-Object { [string]$_.targetValidationErrorCode } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-                $detail = if ($errorCodes.Count -gt 0) { $errorCodes -join ', ' } else { 'target validation failed' }
-                return @{
-                    Success = $false
-                    Reason  = "Group assignment validation failed for '$GroupName': $detail"
-                }
+            if (-not ($hasValidationProp -and $payload.validationSucceeded -eq $false) -and $failedStatuses.Count -eq 0) {
+                return @{ Success = $true }
+            }
+
+            $errorCodes = @($failedStatuses | ForEach-Object { [string]$_.targetValidationErrorCode } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+            if ($errorCodes.Count -eq 0 -or @($errorCodes | Where-Object { $_ -notin $replicationErrorCodes }).Count -gt 0) {
+                break
             }
         }
 
-        return @{ Success = $true }
+        $detail = if ($errorCodes.Count -gt 0) { $errorCodes -join ', ' } else { 'target validation failed' }
+        return @{
+            Success = $false
+            Reason  = "Group assignment validation failed for '$GroupName': $detail"
+        }
     }
 
     try {
         # Check if policy exists - filter by technologies (name filter not supported)
-        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-            $null = Update-HydrationGraphTokenIfNeeded
-        }
-        $existingPolicies = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/configurationPolicies?`$filter=technologies eq 'enrollment'" -ErrorAction Stop
+        $existingPolicies = Get-GraphPagedResults -Uri "beta/deviceManagement/configurationPolicies?`$filter=technologies eq 'enrollment'"
 
-        $existingMatch = Select-HydrationExistingMatch -Candidates $existingPolicies.value -Name $ProfileName -LegacyName $TemplateBaseName -NameProperty 'name' -PreferTagged
+        $existingMatch = Select-HydrationExistingMatch -Candidates $existingPolicies -Name $ProfileName -LegacyName $TemplateBaseName -NameProperty 'name' -PreferTagged
         $existingPolicyId = $existingMatch.id
 
         if ($existingPolicyId) {
