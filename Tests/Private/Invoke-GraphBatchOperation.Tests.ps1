@@ -2,6 +2,14 @@
 
 BeforeAll {
     . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphPost.ps1
+    . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphCreate.ps1
+    . $PSScriptRoot/../../Private/Graph/Resolve-HydrationUnknownCreate.ps1
+    . $PSScriptRoot/../../Private/Graph/Get-HydrationCreateName.ps1
+    . $PSScriptRoot/../../Private/Graph/Test-HydrationCreateResendable.ps1
+    . $PSScriptRoot/../../Private/Graph/Get-GraphPagedResults.ps1
+    . $PSScriptRoot/../../Private/Graph/Resolve-GraphErrorRecord.ps1
+    . $PSScriptRoot/../../Private/Hydration/Test-HydrationKitObject.ps1
+    . $PSScriptRoot/../../Private/Hydration/Get-HydrationMarkerSet.ps1
     . $PSScriptRoot/../../Private/Graph/Invoke-GraphBatchOperation.ps1
     . $PSScriptRoot/../../Private/Graph/Get-GraphStatusCode.ps1
     . $PSScriptRoot/../../Private/Graph/Get-HydrationBatchRetryAfterSeconds.ps1
@@ -137,38 +145,146 @@ Describe 'Invoke-GraphBatchOperation' {
         }
     }
 
-    Context 'POST 5xx maps to indeterminate failed without retry' {
-        BeforeAll {
-            $script:callCount = 0
-            Mock Invoke-MgGraphRequest {
-                $script:callCount++
-                return @{
-                    responses = @(
-                        @{ id = '1'; status = 503; body = @{ error = @{ message = 'Service Unavailable' } } }
-                    )
-                }
+    Context 'POST create with an unknown outcome' {
+        BeforeEach {
+            $script:HydrationMarker = 'Imported by Intune Hydration Kit'
+            $script:events = [System.Collections.Generic.List[string]]::new()
+            $script:sent = [System.Collections.Generic.List[object]]::new()
+            $script:tenant = @()
+            $script:failures = 1
+            $script:failureStatus = 503
+            $script:failureHeaders = $null
+            $script:readError = $null
+            $script:batchError = $null
+            Mock Start-Sleep { $script:events.Add("wait $Seconds") }
+            Mock Get-GraphPagedResults {
+                $script:events.Add("read $Uri")
+                if ($script:readError) { throw $script:readError }
+                return $script:tenant
             }
-
-            $items = @(
-                @{ Name = 'RetryItem'; BodyJson = '{"displayName":"RetryItem"}' }
-            )
-
-            $script:result = Invoke-GraphBatchOperation -Items $items -Operation 'POST' -BaseUrl '/test/endpoint' -ResultType 'TestType' -MaxRetries 3 -RetryDelaySeconds 0
+            Mock Invoke-MgGraphRequest {
+                $requests = ($Body | ConvertFrom-Json).requests
+                $script:sent.Add(@($requests.body.displayName))
+                $script:events.Add('create')
+                $isFailure = $script:sent.Count -le $script:failures
+                if ($isFailure -and $script:batchError) { throw $script:batchError }
+                return @{ responses = @(foreach ($request in $requests) {
+                            if ($isFailure -and $request.body.displayName -like '*A') {
+                                if ($script:failureStatus) {
+                                    @{ id = $request.id; status = $script:failureStatus; headers = $script:failureHeaders; body = @{ error = @{ code = 'busy'; message = 'Service Unavailable' } } }
+                                }
+                            } else {
+                                @{ id = $request.id; status = 201; body = @{ id = "id $($request.body.displayName)" } }
+                            }
+                        }) }
+            }
+            $script:items = @('[IHD] A', '[IHD] B' | ForEach-Object {
+                    @{ Name = $_; BodyJson = (@{ '@odata.type' = '#microsoft.graph.typeOne'; displayName = $_; description = 'Imported by Intune Hydration Kit' } | ConvertTo-Json) }
+                })
+            $script:invoke = { @(Invoke-GraphBatchOperation -Items $script:items -Operation 'POST' -BaseUrl '/test/endpoint' -ResultType 'TestType' -MaxRetries 3 -RetryDelaySeconds 2) }
+            function script:New-StatusException([int]$Status) {
+                $exception = [System.Exception]::new("status $Status")
+                $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue $Status
+                return $exception
+            }
         }
 
-        It 'Should return indeterminate failed' {
-            $script:result | Should -HaveCount 1
-            $script:result[0].Action | Should -Be 'Failed'
-            $script:result[0].Status | Should -BeLike '*Create indeterminate*'
-            $script:result[0].Status | Should -BeLike '*not retried*'
+        It 'Should wait, read the tenant and send only the absent item again after HTTP 503' {
+            $result = & $script:invoke
+
+            $result.Action | Should -Be @('Created', 'Created')
+            $script:sent | Should -HaveCount 2
+            @($script:sent[1]) | Should -Be @('[IHD] A')
+            $script:events | Should -Be @('create', 'wait 2', 'wait 3', 'read beta/test/endpoint', 'wait 5', 'read beta/test/endpoint', 'create')
         }
 
-        It 'Should call Graph API once' {
-            $script:callCount | Should -Be 1
+        It 'Should use Retry-After as the wait and still read the tenant' {
+            $script:failureHeaders = @{ 'Retry-After' = '7' }
+
+            $null = & $script:invoke
+
+            $script:events[1..3] | Should -Be @('wait 7', 'wait 3', 'read beta/test/endpoint')
         }
 
-        It 'Should not sleep for a retry delay' {
-            Should -Invoke Start-Sleep -Times 0 -Scope Context
+        It 'Should report Created without a resend when the object exists after <Case>' -ForEach @(
+            @{ Case = 'HTTP 503'; Status = 503; Cause = 'HTTP 503' }
+            @{ Case = 'HTTP 500'; Status = 500; Cause = 'HTTP 500' }
+            @{ Case = 'a missing response'; Status = $null; Cause = 'a lost response' }
+        ) {
+            $script:failureStatus = $Status
+            $script:tenant = @([pscustomobject]@{ id = 'found'; displayName = '[IHD] A'; description = 'Imported by Intune Hydration Kit' })
+
+            $result = & $script:invoke
+
+            $script:sent | Should -HaveCount 1
+            $found = $result | Where-Object Name -EQ '[IHD] A'
+            $found.Action | Should -Be 'Created'
+            $found.Id | Should -Be 'found'
+            $found.Status | Should -Be "Created (confirmed after $Cause)"
+        }
+
+        It 'Should not send the create again after <Case> when the object is absent' -ForEach @(
+            @{ Case = 'HTTP 500'; Status = 500 }
+            @{ Case = 'HTTP 504'; Status = 504 }
+            @{ Case = 'a missing response'; Status = $null }
+        ) {
+            $script:failureStatus = $Status
+
+            $result = & $script:invoke
+
+            $script:sent | Should -HaveCount 1
+            $failed = @($result | Where-Object Action -EQ 'Failed')
+            $failed | Should -HaveCount 1
+            $failed[0].Status | Should -BeLike 'Create indeterminate:*not found in the tenant*not sent again*'
+            $failed[0].HttpStatus | Should -Be $Status
+        }
+
+        It 'Should stop after the last retry' {
+            $script:failures = [int]::MaxValue
+
+            $result = & $script:invoke
+
+            $script:sent | Should -HaveCount 4
+            ($result | Where-Object Name -EQ '[IHD] A').Status | Should -BeLike 'Create indeterminate:*not found in the tenant*'
+        }
+
+        It 'Should not send the create again when the tenant cannot be read' {
+            $script:readError = 'read refused'
+
+            $result = & $script:invoke
+
+            $script:sent | Should -HaveCount 1
+            ($result | Where-Object Name -EQ '[IHD] A').Status | Should -BeLike 'Create indeterminate:*could not be read*'
+        }
+
+        It 'Should check every item and send the absent ones again when the whole batch answers 503' {
+            $script:batchError = New-StatusException 503
+            $script:tenant = @([pscustomobject]@{ id = 'found'; displayName = '[IHD] B' })
+
+            $result = & $script:invoke
+
+            $result.Action | Should -Be @('Created', 'Created')
+            @($script:sent[1]) | Should -Be @('[IHD] A')
+        }
+
+        It 'Should check but not send again when the whole batch gets no response' {
+            $script:batchError = 'transport timeout'
+
+            $result = & $script:invoke
+
+            $script:sent | Should -HaveCount 1
+            $result | Should -HaveCount 2
+            $result | ForEach-Object { $_.Status | Should -BeLike 'Create indeterminate: batch request failed before responses: transport timeout*not sent again*' }
+        }
+
+        It 'Should fail without a tenant read when Graph refuses the whole batch' {
+            $script:batchError = New-StatusException 403
+
+            $result = & $script:invoke
+
+            $result.Action | Should -Be @('Failed', 'Failed')
+            $result[0].Status | Should -BeLike 'Create failed: batch request refused:*'
+            $script:events | Should -Be @('create')
         }
     }
 
@@ -332,36 +448,6 @@ Describe 'Invoke-GraphBatchOperation' {
         }
     }
 
-    Context 'POST whole-batch exception maps to indeterminate failed without retry' {
-        BeforeAll {
-            $script:callCount = 0
-            Mock Invoke-MgGraphRequest {
-                $script:callCount++
-                throw 'transport timeout'
-            }
-
-            $items = @(
-                @{ Name = 'MaybeCreated1'; BodyJson = '{"displayName":"MaybeCreated1"}' }
-                @{ Name = 'MaybeCreated2'; BodyJson = '{"displayName":"MaybeCreated2"}' }
-            )
-
-            $script:result = Invoke-GraphBatchOperation -Items $items -Operation 'POST' -BaseUrl '/test/endpoint' -ResultType 'TestType' -MaxRetries 3 -RetryDelaySeconds 0
-        }
-
-        It 'Should return indeterminate failed results for all items' {
-            $script:result | Should -HaveCount 2
-            $script:result | ForEach-Object {
-                $_.Action | Should -Be 'Failed'
-                $_.Status | Should -BeLike '*Create indeterminate*'
-                $_.Status | Should -BeLike '*not retried*'
-            }
-        }
-
-        It 'Should not retry the indeterminate POST batch' {
-            $script:callCount | Should -Be 1
-        }
-    }
-
     Context 'DELETE retry exhaustion maps to Failed' {
         BeforeAll {
             Mock Invoke-MgGraphRequest {
@@ -416,38 +502,6 @@ Describe 'Invoke-GraphBatchOperation' {
             # The actual item with no matching response is marked as missing
             $missing = $failed | Where-Object { $_.Status -like '*No response received*' }
             $missing | Should -Not -BeNullOrEmpty
-        }
-    }
-
-    Context 'POST missing batch response maps to Failed' {
-        BeforeAll {
-            $script:callCount = 0
-            Mock Invoke-MgGraphRequest {
-                $script:callCount++
-                return @{
-                    responses = @(
-                        @{ id = '1'; status = 201; body = @{ id = 'created-guid' } }
-                    )
-                }
-            }
-
-            $items = @(
-                @{ Name = 'CreatedItem'; BodyJson = '{"displayName":"CreatedItem"}' }
-                @{ Name = 'MissingItem'; BodyJson = '{"displayName":"MissingItem"}' }
-            )
-
-            $script:result = Invoke-GraphBatchOperation -Items $items -Operation 'POST' -BaseUrl '/test/endpoint' -ResultType 'TestType'
-        }
-
-        It 'Should create the matched item and fail the missing item' {
-            $script:result | Should -HaveCount 2
-            ($script:result | Where-Object { $_.Name -eq 'CreatedItem' }).Action | Should -Be 'Created'
-            ($script:result | Where-Object { $_.Name -eq 'MissingItem' }).Action | Should -Be 'Failed'
-            ($script:result | Where-Object { $_.Name -eq 'MissingItem' }).Status | Should -BeLike '*not retried*'
-        }
-
-        It 'Should not retry a missing POST response' {
-            $script:callCount | Should -Be 1
         }
     }
 

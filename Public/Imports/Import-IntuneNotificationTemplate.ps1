@@ -179,7 +179,7 @@ function Import-IntuneNotificationTemplate {
                 if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                     $null = Update-HydrationGraphTokenIfNeeded
                 }
-                $newTemplate = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/notificationMessageTemplates" -Body ($importBody | ConvertTo-Json -Depth 50) -ContentType "application/json" -ErrorAction Stop
+                $newTemplate = Invoke-HydrationGraphCreate -Uri "beta/deviceManagement/notificationMessageTemplates" -Body ($importBody | ConvertTo-Json -Depth 50) -ContentType "application/json" -ErrorAction Stop
                 Write-HydrationLog -Message "  Created: $displayName" -Level Info
 
                 # Create localized messages if present
@@ -187,7 +187,7 @@ function Import-IntuneNotificationTemplate {
                 foreach ($loc in $localizedMessages) {
                     try {
                         $locBody = $loc | ConvertTo-Json -Depth 20
-                        $null = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/notificationMessageTemplates/$($newTemplate.id)/localizedNotificationMessages" -Body $locBody -ContentType "application/json" -ErrorAction Stop
+                        $null = Invoke-HydrationGraphCreate -Uri "beta/deviceManagement/notificationMessageTemplates/$($newTemplate.id)/localizedNotificationMessages" -Body $locBody -ContentType "application/json" -ErrorAction Stop
                     } catch {
                         $locale = if ($loc.locale) { $loc.locale } else { 'unknown-locale' }
                         $errorDetail = Get-GraphErrorDetail -ErrorRecord $_

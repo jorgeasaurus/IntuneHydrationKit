@@ -3,7 +3,8 @@ function Get-GraphErrorMessage {
     .SYNOPSIS
         Extracts error message from Graph API error response
     .DESCRIPTION
-        Internal helper function for parsing Graph API error details into a clean, readable format
+        Internal helper function for parsing Graph API error details into a clean, readable format.
+        Adds the note that Invoke-HydrationGraphCreate leaves on a create with an unknown outcome.
     #>
     [CmdletBinding()]
     [OutputType([string])]
@@ -14,6 +15,8 @@ function Get-GraphErrorMessage {
 
     $statusCode = Get-GraphStatusCode -ErrorRecord $ErrorRecord
     $errorCode = $null
+    $createNote = if ($ErrorRecord.Exception.Data) { $ErrorRecord.Exception.Data['HydrationCreateNote'] }
+    $noteSuffix = if ($createNote) { " ($createNote)" } else { '' }
 
     # Try to parse the JSON error response
     $rawMessage = if ($ErrorRecord.ErrorDetails -and $ErrorRecord.ErrorDetails.Message) {
@@ -71,17 +74,17 @@ function Get-GraphErrorMessage {
 
     # Format: "HTTP 404: Resource not found" or just the clean message
     if ($statusCode -and $cleanMessage) {
-        return "HTTP $statusCode - $cleanMessage"
+        return "HTTP $statusCode - $cleanMessage$noteSuffix"
     }
 
     if ($cleanMessage) {
-        return $cleanMessage
+        return "$cleanMessage$noteSuffix"
     }
 
     # Fallback to truncated raw message
     if ($rawMessage -and $rawMessage.Length -gt 100) {
-        return $rawMessage.Substring(0, 100) + '...'
+        return $rawMessage.Substring(0, 100) + '...' + $noteSuffix
     }
 
-    return $rawMessage
+    return "$rawMessage$noteSuffix"
 }

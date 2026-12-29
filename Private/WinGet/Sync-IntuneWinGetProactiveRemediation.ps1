@@ -166,7 +166,7 @@ function Sync-IntuneWinGetProactiveRemediation {
                 Write-HydrationLog -Message "  Updated: $($definition.DisplayName)" -Level Info
                 $results.Add((New-HydrationResult -Name $definition.DisplayName -Id $ownedExistingRemediation.id -Type 'WinGetRemediation' -Action 'Updated' -Status "Packages=$($definition.PackageIdentifiers.Count)"))
             } else {
-                $createdRemediation = Invoke-HydrationGraphRequest -Method POST -Uri 'beta/deviceManagement/deviceHealthScripts' -Body $body
+                $createdRemediation = Invoke-HydrationGraphRequest -Method POST -Create -Uri 'beta/deviceManagement/deviceHealthScripts' -Body $body
                 Write-HydrationLog -Message "  Created: $($definition.DisplayName)" -Level Info
                 $results.Add((New-HydrationResult -Name $definition.DisplayName -Id $createdRemediation.id -Type 'WinGetRemediation' -Action 'Created' -Status "Packages=$($definition.PackageIdentifiers.Count)"))
             }

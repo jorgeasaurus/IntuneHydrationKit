@@ -3,6 +3,10 @@
 BeforeAll {
     # Import the function under test and its dependencies
     . (Join-Path $PSScriptRoot '../../Private/Graph/Invoke-HydrationGraphPost.ps1')
+    . (Join-Path $PSScriptRoot '../../Private/Graph/Invoke-HydrationGraphCreate.ps1')
+    . (Join-Path $PSScriptRoot '../../Private/Graph/Resolve-HydrationUnknownCreate.ps1')
+    . (Join-Path $PSScriptRoot '../../Private/Graph/Get-HydrationCreateName.ps1')
+    . (Join-Path $PSScriptRoot '../../Private/Graph/Test-HydrationCreateResendable.ps1')
     $functionPath = Join-Path $PSScriptRoot '..\..\Private\Groups\Invoke-GroupBatchImport.ps1'
     $newHydrationResultPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\New-HydrationResult.ps1'
     $newHydrationNameTablePath = Join-Path $PSScriptRoot '..\..\Private\Hydration\New-HydrationNameTable.ps1'
@@ -12,7 +16,6 @@ BeforeAll {
     $getHydrationGroupLookupUriPath = Join-Path $PSScriptRoot '..\..\Private\Groups\Get-HydrationGroupLookupUri.ps1'
     $newHydrationBatchCorrelationFailurePath = Join-Path $PSScriptRoot '..\..\Private\Groups\New-HydrationBatchCorrelationFailure.ps1'
     $newHydrationGroupMailNicknamePath = Join-Path $PSScriptRoot '..\..\Private\Groups\New-HydrationGroupMailNickname.ps1'
-    $resolveHydrationIndeterminateGroupCreatePath = Join-Path $PSScriptRoot '..\..\Private\Groups\Resolve-HydrationIndeterminateGroupCreate.ps1'
     $resolveHydrationMissingGroupExistencePath = Join-Path $PSScriptRoot '..\..\Private\Groups\Resolve-HydrationMissingGroupExistence.ps1'
     $selectHydrationGroupLookupMatchPath = Join-Path $PSScriptRoot '..\..\Private\Groups\Select-HydrationGroupLookupMatch.ps1'
     $addHydrationGroupServicePrincipalOwnerPath = Join-Path $PSScriptRoot '..\..\Private\Groups\Add-HydrationGroupServicePrincipalOwner.ps1'
@@ -42,7 +45,6 @@ BeforeAll {
     . $getHydrationGroupLookupUriPath
     . $newHydrationBatchCorrelationFailurePath
     . $newHydrationGroupMailNicknamePath
-    . $resolveHydrationIndeterminateGroupCreatePath
     . $resolveHydrationMissingGroupExistencePath
     . $selectHydrationGroupLookupMatchPath
     . $addHydrationGroupServicePrincipalOwnerPath
@@ -220,7 +222,7 @@ Describe 'Invoke-GroupBatchImport' {
             $created.Count | Should -Be 1
             $created.Id | Should -Contain 'new-id-1'
             $failed.Count | Should -Be 1
-            $failed[0].Status | Should -BeLike '*not retried*'
+            $failed[0].Status | Should -BeLike 'Creation indeterminate: No response*was not found in the tenant*not sent again*'
             Should -Invoke Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'beta/groups' } -Times 0 -Scope It
         }
 
@@ -298,37 +300,87 @@ Describe 'Invoke-GroupBatchImport' {
             Should -Invoke Start-Sleep -Times 1 -Scope It -ParameterFilter { $Seconds -eq 2 }
         }
 
-        It 'Should verify but not retry 5xx group create responses' {
-            $script:createBatchCallCount = 0
-            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
-                param($Body)
-                $bodyObj = $Body
-                if ($bodyObj.requests[0].method -eq 'GET') {
-                    return @{
-                        responses = @(
-                            @{ id = '1'; status = 200; body = @{ value = @() } }
-                            @{ id = '2'; status = 200; body = @{ value = @() } }
-                        )
+        Context 'When a group create answers 503' {
+            BeforeEach {
+                $script:events = [System.Collections.Generic.List[string]]::new()
+                $script:createBatches = [System.Collections.Generic.List[object]]::new()
+                $script:tenantGroups = @()
+                $script:firstStatus = 503
+                $script:recoverAfter = 1
+                Mock Start-Sleep { $script:events.Add("wait $Seconds") }
+                Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
+                    if ($Body.requests[0].method -eq 'GET') {
+                        return @{ responses = @(1..2 | ForEach-Object { @{ id = "$_"; status = 200; body = @{ value = @() } } }) }
                     }
+                    $names = @($Body.requests | ForEach-Object { $_.body.displayName })
+                    $script:createBatches.Add($names)
+                    $script:events.Add('create')
+                    $attempt = $script:createBatches.Count
+                    return @{ responses = @(foreach ($request in $Body.requests) {
+                                if ($request.body.displayName -like '*Group 1' -and $attempt -le $script:recoverAfter) {
+                                    @{ id = $request.id; status = $script:firstStatus; body = @{ error = @{ code = 'serviceUnavailable'; message = 'Service Unavailable' } } }
+                                } else {
+                                    @{ id = $request.id; status = 201; body = @{ id = "id of $($request.body.displayName)" } }
+                                }
+                            }) }
                 }
-
-                $script:createBatchCallCount++
-                return @{
-                    responses = @(
-                        @{ id = '1'; status = 503; body = @{ error = @{ message = 'Service Unavailable' } } }
-                        @{ id = '2'; status = 201; body = @{ id = 'new-id-2'; displayName = '[IHD] Test Group 2' } }
-                    )
+                Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups?*' } {
+                    $script:events.Add('read')
+                    return @{ value = @($script:tenantGroups) }
                 }
             }
-            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups?*' } {
-                return @{ value = @() }
+
+            It 'Should wait, read the tenant and create only the absent group again' {
+                $result = Invoke-GroupBatchImport -GroupDefinitions $script:testGroupDefs -GroupType 'Dynamic'
+
+                $result.Action | Should -Be @('Created', 'Created')
+                $script:createBatches | Should -HaveCount 2
+                @($script:createBatches[1]) | Should -HaveCount 1
+                $script:createBatches[1][0] | Should -BeLike '*Test Group 1'
+                $script:events | Should -Be @('create', 'wait 2', 'wait 3', 'read', 'wait 5', 'read', 'create')
             }
 
-            $result = Invoke-GroupBatchImport -GroupDefinitions $script:testGroupDefs -GroupType 'Dynamic'
+            It 'Should report the group as created when it exists despite the 503' {
+                $script:tenantGroups = @(@{ id = 'found-id'; displayName = '[IHD] Test Group 1'; description = 'Imported by Intune Hydration Kit' })
 
-            ($result | Where-Object { $_.Action -eq 'Created' }) | Should -HaveCount 1
-            ($result | Where-Object { $_.Status -like '*Creation indeterminate*' }) | Should -HaveCount 1
-            $script:createBatchCallCount | Should -Be 1
+                $result = Invoke-GroupBatchImport -GroupDefinitions $script:testGroupDefs -GroupType 'Dynamic'
+
+                $found = $result | Where-Object Name -Like '*Test Group 1'
+                $found.Action | Should -Be 'Created'
+                $found.Id | Should -Be 'found-id'
+                $found.Status | Should -Be 'Created (confirmed after HTTP 503)'
+                $script:createBatches | Should -HaveCount 1
+            }
+
+            It 'Should create the group again when only an untagged group has the name' {
+                $script:tenantGroups = @(@{ id = 'manual-id'; displayName = '[IHD] Test Group 1'; description = 'Manual group' })
+
+                $result = Invoke-GroupBatchImport -GroupDefinitions $script:testGroupDefs -GroupType 'Dynamic'
+
+                $script:createBatches | Should -HaveCount 2
+                $result.Id | Should -Not -Contain 'manual-id'
+            }
+
+            It 'Should stop after the last retry' {
+                $script:recoverAfter = [int]::MaxValue
+
+                $result = Invoke-GroupBatchImport -GroupDefinitions $script:testGroupDefs -GroupType 'Dynamic'
+
+                $script:createBatches | Should -HaveCount 4
+                $failed = @($result | Where-Object Action -EQ 'Failed')
+                $failed | Should -HaveCount 1
+                $failed[0].Status | Should -BeLike 'Creation indeterminate: *Service Unavailable*not found in the tenant*'
+                $failed[0].HttpStatus | Should -Be 503
+            }
+
+            It 'Should not create a group again after HTTP 500' {
+                $script:firstStatus = 500
+
+                $result = Invoke-GroupBatchImport -GroupDefinitions $script:testGroupDefs -GroupType 'Dynamic'
+
+                $script:createBatches | Should -HaveCount 1
+                @($result | Where-Object Action -EQ 'Failed') | Should -HaveCount 1
+            }
         }
     }
 
@@ -566,7 +618,7 @@ Describe 'Invoke-GroupBatchImport' {
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
                 throw [System.Net.Http.HttpRequestException]::new('The response ended prematurely.')
             }
-            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups?*' } {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups`?*' } {
                 return @{ value = @($script:recoveredGroup) }
             }
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*' } {
@@ -683,7 +735,7 @@ Describe 'Invoke-GroupBatchImport' {
         }
 
         It 'Should not take a look-alike or untagged group as the recovered group' {
-            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups?*' } {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups`?*' } {
                 return @{
                     value = @(
                         @{ id = 'look-alike-id'; displayName = '[IHD] windows autopilot device preparation'; description = 'Imported by Intune Hydration Kit' }
@@ -720,7 +772,7 @@ Describe 'Invoke-GroupBatchImport' {
             $result | Should -HaveCount 1
             $result[0].Action | Should -Be 'Failed'
             $result[0].HttpStatus | Should -Be $Status
-            Should -Invoke Invoke-MgGraphRequest -Scope It -Times 0 -Exactly -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups?*' }
+            Should -Invoke Invoke-MgGraphRequest -Scope It -Times 0 -Exactly -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups`?*' }
             Should -Invoke Invoke-MgGraphRequest -Scope It -Times $Creates -Exactly -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' }
         }
     }
@@ -818,7 +870,7 @@ Describe 'Invoke-GroupBatchImport' {
 
         It 'Should look the group up instead of creating it a second time when the create-with-owner request fails with a server error' {
             $script:createErrors = @(500)
-            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups?*' } {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups`?*' } {
                 return @{ value = @() }
             }
 
@@ -829,7 +881,7 @@ Describe 'Invoke-GroupBatchImport' {
             $result | Should -HaveCount 1
             $result[0].Action | Should -BeExactly 'Failed'
             $result[0].Status | Should -BeLike 'Creation indeterminate*'
-            Should -Invoke Invoke-MgGraphRequest -Scope It -Times 1 -Exactly -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups?*' }
+            Should -Invoke Invoke-MgGraphRequest -Scope It -Times 2 -Exactly -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups`?*' }
         }
 
         It 'Should report Failed when the create-with-owner request and the plain create are both refused' {

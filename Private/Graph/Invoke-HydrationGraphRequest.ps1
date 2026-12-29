@@ -20,7 +20,12 @@ function Invoke-HydrationGraphRequest {
         [int]$MaxRetries = 3,
 
         [Parameter()]
-        [int]$RetryDelaySeconds = 2
+        [int]$RetryDelaySeconds = 2,
+
+        # For a POST that adds an object to a collection: after a 5xx or lost response, look for the object
+        # and send the create again only when it is absent (Invoke-HydrationGraphCreate).
+        [Parameter()]
+        [switch]$Create
     )
 
     function Resolve-GraphUri {
@@ -146,6 +151,15 @@ function Invoke-HydrationGraphRequest {
     $bodySummary = Get-GraphBodySummary -Value $Body -ResolvedContentType $ContentType
     Write-Debug "Invoking Graph request Method='$Method', Uri='$uriForLogging', $bodySummary."
 
+    if ($Create) {
+        if ($Method -ne 'POST') {
+            throw "-Create needs -Method POST, not '$Method'."
+        }
+        $createParams = $invokeParams.Clone()
+        $createParams.Remove('Method')
+        return Invoke-HydrationGraphCreate @createParams -MaxRetries $MaxRetries -RetryDelaySeconds $RetryDelaySeconds
+    }
+
     # MaxRetries means retries after the initial attempt.
     for ($attempt = 0; $attempt -le $MaxRetries; $attempt++) {
         try {
@@ -162,7 +176,7 @@ function Invoke-HydrationGraphRequest {
             $graphErrorRecord = Resolve-GraphErrorRecord -ErrorRecord $_
             $statusCode = Get-GraphStatusCode -ErrorRecord $graphErrorRecord
             # Never retry POST after a 5xx response: the outcome is indeterminate and Graph may have
-            # already created the resource (for example, a Win32 app or proactive remediation).
+            # already done the work. -Create, handled above, checks the tenant first.
             $isRetryableStatusCode = $null -ne $statusCode -and (
                 $statusCode -eq 429 -or (
                     $Method -ne 'POST' -and $statusCode -ge 500 -and $statusCode -lt 600

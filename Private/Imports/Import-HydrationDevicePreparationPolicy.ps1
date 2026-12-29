@@ -273,7 +273,7 @@ function Import-HydrationDevicePreparationPolicy {
         if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
             $null = Update-HydrationGraphTokenIfNeeded
         }
-        $newPolicy = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/configurationPolicies" -Body $policyBody -ErrorAction Stop
+        $newPolicy = Invoke-HydrationGraphCreate -Uri "beta/deviceManagement/configurationPolicies" -Body $policyBody -ErrorAction Stop
 
         Write-HydrationLog -Message "  Created: $ProfileName" -Level Info
 
