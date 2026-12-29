@@ -59,13 +59,9 @@ function Import-IntuneDeviceFilter {
     try {
         $existingFilterList = [System.Collections.Generic.List[object]]::new()
         $seenFilterIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-        $listUri = "beta/deviceManagement/assignmentFilters?`$select=id,displayName,description"
-        do {
-            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                $null = Update-HydrationGraphTokenIfNeeded
-            }
-            $existingFiltersResponse = Invoke-MgGraphRequest -Method GET -Uri $listUri -ErrorAction Stop
-            foreach ($existingFilter in $existingFiltersResponse.value) {
+        Get-GraphPagedResults -Uri "beta/deviceManagement/assignmentFilters?`$select=id,displayName,description" -ProcessItems {
+            param($items)
+            foreach ($existingFilter in $items) {
                 if ($existingFilter.displayName) {
                     $isTagged = Test-HydrationKitObject -Description $existingFilter.description
                     $filterId = [string]$existingFilter.id
@@ -93,8 +89,7 @@ function Import-IntuneDeviceFilter {
                     }
                 }
             }
-            $listUri = $existingFiltersResponse.'@odata.nextLink'
-        } while ($listUri)
+        }
     } catch {
         Write-Warning "Could not retrieve existing filters: $_"
         $existingListFailed = $true

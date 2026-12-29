@@ -142,24 +142,18 @@ function Import-IntuneEnrollmentProfile {
             # macOS DEP profiles are nested under depOnboardingSettings/{token}/enrollmentProfiles.
             # Enumerate the token-scoped profiles, then use the canonical candidate/delete path.
             try {
-                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                    $null = Update-HydrationGraphTokenIfNeeded
-                }
-                $depTokens = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/depOnboardingSettings?`$select=id,displayName" -ErrorAction Stop
+                $depTokens = Get-GraphPagedResults -Uri "beta/deviceManagement/depOnboardingSettings?`$select=id,displayName"
                 $depProfileObjects = @()
-                foreach ($depToken in $depTokens.value) {
+                foreach ($depToken in $depTokens) {
                     try {
-                        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                            $null = Update-HydrationGraphTokenIfNeeded
-                        }
-                        $depProfiles = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/depOnboardingSettings/$($depToken.id)/enrollmentProfiles?`$select=id,displayName,description" -ErrorAction Stop
+                        $depProfiles = Get-GraphPagedResults -Uri "beta/deviceManagement/depOnboardingSettings/$($depToken.id)/enrollmentProfiles?`$select=id,displayName,description"
                     } catch {
                         Write-HydrationLog -Message "Failed to list macOS DEP enrollment profiles for DEP token '$($depToken.displayName)': $_" -Level Warning
                         $results += New-HydrationLookupFailedResult -Name "macOS DEP enrollment profiles ($($depToken.displayName))" -Type 'MacOSDEPEnrollmentProfile' -Delete -ErrorRecord $_
                         continue
                     }
 
-                    foreach ($depProfile in $depProfiles.value) {
+                    foreach ($depProfile in $depProfiles) {
                         $depProfile | Add-Member -NotePropertyName FullObjectUri -NotePropertyValue "beta/deviceManagement/depOnboardingSettings/$($depToken.id)/enrollmentProfiles/$($depProfile.id)" -Force
                         $depProfile | Add-Member -NotePropertyName DeleteUrl -NotePropertyValue "/deviceManagement/depOnboardingSettings/$($depToken.id)/enrollmentProfiles/$($depProfile.id)" -Force
                         $depProfileObjects += $depProfile

@@ -69,6 +69,17 @@ Describe 'Invoke-HydrationGraphPost' {
         $script:calls | Should -Be 3
     }
 
+    It 'Should retry a throttled POST when the Graph error is wrapped in another exception' {
+        $record = [System.Management.Automation.ErrorRecord]::new((New-TestHttpException -Status 429), 'Throttled', 'LimitsExceeded', $null)
+        $wrapper = [System.Exception]::new('Wrapped Graph error')
+        $wrapper | Add-Member -NotePropertyName ErrorRecord -NotePropertyValue $record
+        Mock Invoke-MgGraphRequest { $script:calls++; if ($script:calls -lt 2) { throw $wrapper }; @{ id = 'x' } }
+
+        (Invoke-HydrationGraphPost -Uri 'beta/groups' -Body @{}).id | Should -Be 'x'
+
+        $script:calls | Should -Be 2
+    }
+
     It 'Should leave throttling to the caller with -MaxThrottleRetries 0' {
         $exception = New-TestHttpException -Status 429
         Mock Invoke-MgGraphRequest { $script:calls++; throw $exception }

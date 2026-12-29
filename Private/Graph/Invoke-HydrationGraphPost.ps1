@@ -70,11 +70,12 @@ function Invoke-HydrationGraphPost {
                 }
                 return Invoke-MgGraphRequest @requestParams
             } catch {
-                if ($attempt -ge $MaxThrottleRetries -or (Get-GraphStatusCode -ErrorRecord $_) -ne 429) {
+                $graphErrorRecord = Resolve-GraphErrorRecord -ErrorRecord $_
+                if ($attempt -ge $MaxThrottleRetries -or (Get-GraphStatusCode -ErrorRecord $graphErrorRecord) -ne 429) {
                     throw
                 }
 
-                $delaySeconds = Get-HydrationBatchRetryAfterSeconds -ErrorRecord $_
+                $delaySeconds = Get-HydrationBatchRetryAfterSeconds -ErrorRecord $graphErrorRecord
                 if (-not $delaySeconds -or $delaySeconds -le 0) {
                     $delaySeconds = $RetryDelaySeconds * [Math]::Pow(2, $attempt)
                 }

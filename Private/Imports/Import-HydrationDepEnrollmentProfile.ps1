@@ -32,22 +32,12 @@ function Import-HydrationDepEnrollmentProfile {
     )
 
     try {
-        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-            $null = Update-HydrationGraphTokenIfNeeded
-        }
-        $existingDEP = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/depOnboardingSettings" -ErrorAction Stop
+        $depTokens = Get-GraphPagedResults -Uri "beta/deviceManagement/depOnboardingSettings"
 
         # Flatten profiles across all DEP tokens, then apply the canonical match policy
-        $allDepProfiles = @()
-        foreach ($depToken in $existingDEP.value) {
-            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                $null = Update-HydrationGraphTokenIfNeeded
-            }
-            $depProfiles = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/depOnboardingSettings/$($depToken.id)/enrollmentProfiles" -ErrorAction Stop
-            if ($depProfiles.value) {
-                $allDepProfiles += @($depProfiles.value)
-            }
-        }
+        $allDepProfiles = @(foreach ($depToken in $depTokens) {
+                Get-GraphPagedResults -Uri "beta/deviceManagement/depOnboardingSettings/$($depToken.id)/enrollmentProfiles" | ForEach-Object { $_ }
+            })
         $existingMatch = Select-HydrationExistingMatch -Candidates $allDepProfiles -Name $ProfileName -LegacyName $TemplateBaseName -PreferTagged
 
         if ($existingMatch) {
@@ -55,7 +45,7 @@ function Import-HydrationDepEnrollmentProfile {
             return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'MacOSDEPEnrollmentProfile' -Id $existingMatch.id -Action 'Skipped' -Status 'Already exists'
         }
 
-        if ($existingDEP.value.Count -eq 0) {
+        if ($depTokens.Count -eq 0) {
             Write-HydrationLog -Message "  Skipped: $ProfileName - No Apple DEP token configured" -Level Warning
             return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'MacOSDEPEnrollmentProfile' -Action 'Skipped' -Status 'No DEP token configured'
         }
@@ -72,7 +62,7 @@ function Import-HydrationDepEnrollmentProfile {
         $jsonBody = $Template | ConvertTo-Json -Depth 10
 
         # Create profile under the first DEP token
-        $depTokenId = $existingDEP.value[0].id
+        $depTokenId = $depTokens[0].id
         if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
             $null = Update-HydrationGraphTokenIfNeeded
         }
