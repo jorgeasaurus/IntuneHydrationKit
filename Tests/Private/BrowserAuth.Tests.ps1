@@ -329,6 +329,18 @@ Describe 'Browser authentication helpers' {
             $pages[3].Content | Should -Match 'Authentication complete'
         }
 
+        It 'TEMPORARY: repeats the sign-in and counts the last pages' {
+            $script:paths = '?code=abc&state={0}'
+            $status = foreach ($i in 1..300) {
+                $null = Get-HydrationTokenViaBrowser @script:signIn
+                try { $script:browser.EndInvoke($script:browserRun).Status } catch { "error: $($_.Exception.InnerException.Message)" }
+                $script:browser.Dispose()
+            }
+            $count = $status | Group-Object | ForEach-Object { "$($_.Name) x$($_.Count)" }
+            Write-Host "SIGNIN-PAGES $($count -join '; ')"
+            $count | Should -Be '200 x300'
+        }
+
         It 'Should show the error page when the token request fails' {
             $script:paths = '?code=abc&state={0}'
             Mock Invoke-HydrationOAuthTokenRequest { throw 'AADSTS50011: token refused' }
