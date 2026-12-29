@@ -2,7 +2,7 @@
     # Module manifest for IntuneHydrationKit
 
     # Version number of this module
-    ModuleVersion     = '1.6.1'
+    ModuleVersion     = '1.6.2'
 
     # ID used to uniquely identify this module
     GUID              = 'f755f41b-d5fc-48db-8b11-62b7ed71b1cd'
@@ -85,6 +85,15 @@
 
             # Release notes for this module
             ReleaseNotes = @'
+
+## v1.6.2
+
+- **WinGet scripts**: As SYSTEM, they use a download only when it has a valid signature from Microsoft Corporation, and only one script at a time sets up WinGet. The first setup is much faster (40 seconds instead of 3 minutes 39 seconds on a test VM).
+- **WinGet remediations** now find updates for apps with a long package ID. They update on your next import run.
+- **WinGet Win32 apps deployed by earlier versions** keep their previous scripts until you delete and re-import them (deleting an app removes its Intune assignments, so capture assignments first).
+- **Browser sign-in** ignores requests that are not the sign-in answer, shows the reason when Microsoft refuses the token (`AADSTS` code), and shows the sign-in address when no browser can be opened.
+- **Autopilot device preparation**: The policy gets its group also when the same run created the group, and a rerun no longer reports `Failed`. A rerun of `New-IntuneStaticGroup` no longer adds the group owner again.
+- **Enrollment lookups** read every page, so an import does not create a duplicate and a delete does not miss a profile. More lookups are tried again after a short Graph error.
 
 ## v1.6.1
 

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-29
+
 ### Security
 
 - **The WinGet bootstrap checks Microsoft signatures**: As SYSTEM, the WinGet scripts download the VC++ runtime and App Installer. They now use a file only when it has a valid signature from Microsoft Corporation (#157).
