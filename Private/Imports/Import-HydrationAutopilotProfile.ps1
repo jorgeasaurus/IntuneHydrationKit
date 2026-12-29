@@ -49,12 +49,9 @@ function Import-HydrationAutopilotProfile {
             $filter += " or displayName eq '$safeOriginalName'"
         }
         $encodedFilter = [System.Uri]::EscapeDataString($filter)
-        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-            $null = Update-HydrationGraphTokenIfNeeded
-        }
-        $existingProfiles = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/windowsAutopilotDeploymentProfiles?`$filter=$encodedFilter" -ErrorAction Stop
+        $existingProfiles = Get-GraphPagedResults -Uri "beta/deviceManagement/windowsAutopilotDeploymentProfiles?`$filter=$encodedFilter"
 
-        $existingMatch = Select-HydrationExistingMatch -Candidates $existingProfiles.value -Name $ProfileName -LegacyName $TemplateBaseName -PreferTagged
+        $existingMatch = Select-HydrationExistingMatch -Candidates $existingProfiles -Name $ProfileName -LegacyName $TemplateBaseName -PreferTagged
         $existingProfileId = $existingMatch.id
 
         if ($existingProfileId) {

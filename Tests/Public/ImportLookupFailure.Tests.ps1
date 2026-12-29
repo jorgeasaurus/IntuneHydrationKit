@@ -51,6 +51,29 @@ Describe 'Import when existing objects cannot be listed' {
         } -ModuleName IntuneHydrationKit
     }
 
+    It '<Name> should read the list again after a transient error' -ForEach @(
+        @{ Name = 'Import-IntuneCompliancePolicy' }
+        @{ Name = 'Import-IntuneAppProtectionPolicy' }
+        @{ Name = 'Import-IntuneDeviceFilter' }
+        @{ Name = 'Import-IntuneMobileApp' }
+    ) {
+        $script:failedOnce = @{}
+        Mock Invoke-MgGraphRequest {
+            if ($Method -ne 'GET') { return @{ id = 'new-id' } }
+            if (-not $script:failedOnce[$Uri]) {
+                $script:failedOnce[$Uri] = $true
+                throw [System.Net.Http.HttpRequestException]::new('Service unavailable', $null, [System.Net.HttpStatusCode]::ServiceUnavailable)
+            }
+            return @{ value = @() }
+        } -ModuleName IntuneHydrationKit
+
+        $result = @(& $Name -Confirm:$false -WarningAction SilentlyContinue)
+
+        $script:failedOnce.Count | Should -BeGreaterThan 0
+        $result.Action | Should -Contain 'Created'
+        $result.Action | Should -Not -Contain 'Failed'
+    }
+
     It '<Name> should fail the items and create nothing' -ForEach $importers {
         $result = @(& $Name @Parameters -Confirm:$false -WarningAction SilentlyContinue)
 

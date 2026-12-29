@@ -115,11 +115,7 @@ function Import-HydrationDevicePreparationPolicy {
 
         $safeGroupName = $GroupName -replace "'", "''"
         $encodedFilter = [System.Uri]::EscapeDataString("displayName eq '$safeGroupName'")
-        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-            $null = Update-HydrationGraphTokenIfNeeded
-        }
-        $groupResponse = Invoke-MgGraphRequest -Method GET -Uri "v1.0/groups?`$filter=$encodedFilter" -ErrorAction Stop
-        $prepGroups = @($groupResponse.value)
+        $prepGroups = Get-GraphPagedResults -Uri "v1.0/groups?`$filter=$encodedFilter"
         if ($script:StrictImportPrefix -eq $true) {
             # Graph matches names without case; a strict run assigns only its own, exactly named group.
             $prepGroups = @($prepGroups | Where-Object { $_.displayName -ceq $GroupName })
@@ -172,12 +168,9 @@ function Import-HydrationDevicePreparationPolicy {
 
     try {
         # Check if policy exists - filter by technologies (name filter not supported)
-        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-            $null = Update-HydrationGraphTokenIfNeeded
-        }
-        $existingPolicies = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/configurationPolicies?`$filter=technologies eq 'enrollment'" -ErrorAction Stop
+        $existingPolicies = Get-GraphPagedResults -Uri "beta/deviceManagement/configurationPolicies?`$filter=technologies eq 'enrollment'"
 
-        $existingMatch = Select-HydrationExistingMatch -Candidates $existingPolicies.value -Name $ProfileName -LegacyName $TemplateBaseName -NameProperty 'name' -PreferTagged
+        $existingMatch = Select-HydrationExistingMatch -Candidates $existingPolicies -Name $ProfileName -LegacyName $TemplateBaseName -NameProperty 'name' -PreferTagged
         $existingPolicyId = $existingMatch.id
 
         if ($existingPolicyId) {

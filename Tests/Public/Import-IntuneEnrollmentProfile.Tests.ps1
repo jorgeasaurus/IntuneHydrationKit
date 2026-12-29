@@ -982,6 +982,36 @@ Describe 'Import-IntuneEnrollmentProfile' {
         }
     }
 
+    Context 'Existing objects on a later page' {
+        BeforeEach {
+            Mock Test-HydrationKitObject { $false } -ModuleName IntuneHydrationKit
+            Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
+            # Page 1 of every list is empty; page 2 has the object
+            Mock Invoke-MgGraphRequest {
+                if ($Method -ne 'GET') { throw "Unexpected $Method $Uri" }
+                if ($Uri -notlike '*page=2*') {
+                    return @{ value = @(); '@odata.nextLink' = "https://graph.microsoft.com/$($Uri -replace '\?.*')?page=2" }
+                }
+                if ($Uri -like '*/depOnboardingSettings[?]*') { return @{ value = @(@{ id = 'token-2' }) } }
+                return @{ value = @(@{ id = 'existing-id'; displayName = 'Test'; name = 'Test'; '@odata.type' = '#microsoft.graph.windows10EnrollmentCompletionPageConfiguration' }) }
+            } -ModuleName IntuneHydrationKit
+        }
+
+        It '<Command> should skip the object' -ForEach @(
+            @{ Command = 'Import-HydrationAutopilotProfile' }
+            @{ Command = 'Import-HydrationEnrollmentStatusPage' }
+            @{ Command = 'Import-HydrationDevicePreparationPolicy' }
+            @{ Command = 'Import-HydrationDepEnrollmentProfile' }
+        ) {
+            $result = InModuleScope IntuneHydrationKit -Parameters @{ Command = $Command } {
+                & $Command -Template ([pscustomobject]@{ displayName = 'Test'; name = 'Test'; description = 'Test' }) -ProfileName 'Test' -TemplateBaseName 'Test' -Confirm:$false
+            }
+
+            $result.Action | Should -Be 'Skipped'
+            $result.Id | Should -Be 'existing-id'
+        }
+    }
+
     Context 'WhatIf Support' {
         BeforeEach {
             Mock Get-FilteredTemplates {
@@ -1207,6 +1237,29 @@ Describe 'Import-IntuneEnrollmentProfile' {
             Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 1 -ParameterFilter {
                 $Method -eq 'POST' -and $Uri -like '*$batch'
             }
+        }
+
+        It 'Should delete macOS DEP profiles from a later page of tokens and profiles' {
+            Mock Invoke-MgGraphRequest {
+                if ($Method -eq 'POST') {
+                    $script:deletedUrls = @($Body.requests.url)
+                    return @{ responses = @($Body.requests | ForEach-Object { @{ id = $_.id; status = 204 } }) }
+                }
+                if ($Uri -like '*/enrollmentProfiles/*') {
+                    return @{ id = 'mac-profile-2'; displayName = 'macOS DEP Profile'; description = 'Imported by Intune Hydration Kit' }
+                }
+                if ($Uri -notlike '*page=2*') {
+                    return @{ value = @(); '@odata.nextLink' = "https://graph.microsoft.com/$($Uri -replace '\?.*')?page=2" }
+                }
+                if ($Uri -like '*/depOnboardingSettings[?]*') { return @{ value = @(@{ id = 'token-2'; displayName = 'Token 2' }) } }
+                return @{ value = @(@{ id = 'mac-profile-2'; displayName = 'macOS DEP Profile'; description = 'Imported by Intune Hydration Kit' }) }
+            } -ModuleName IntuneHydrationKit
+            $script:deletedUrls = @()
+
+            $result = Import-IntuneEnrollmentProfile -Platform macOS -RemoveExisting -Confirm:$false
+
+            @($result | Where-Object Action -EQ 'Deleted').Name | Should -Be 'macOS DEP Profile'
+            $script:deletedUrls | Should -Be '/deviceManagement/depOnboardingSettings/token-2/enrollmentProfiles/mac-profile-2'
         }
 
         It 'Should skip macOS DEP delete when no macOS enrollment templates exist' {

@@ -62,14 +62,10 @@ function Import-IntuneCompliancePolicy {
     $existingPolicyList = [System.Collections.Generic.List[object]]::new()
     $seenPolicyIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     foreach ($ep in $endpointsToList) {
-        $listUri = "$($ep.Uri)`?`$select=$($ep.Select)"
         try {
-            do {
-                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                    $null = Update-HydrationGraphTokenIfNeeded
-                }
-                $existingResponse = Invoke-MgGraphRequest -Method GET -Uri $listUri -ErrorAction Stop
-                foreach ($policy in $existingResponse.value) {
+            Get-GraphPagedResults -Uri "$($ep.Uri)`?`$select=$($ep.Select)" -ProcessItems {
+                param($items)
+                foreach ($policy in $items) {
                     $policyName = if ($policy.displayName) { $policy.displayName } elseif ($policy.name) { $policy.name } else { $null }
                     if ($policyName) {
                         $isTagged = Test-HydrationKitObject -Description $policy.description
@@ -101,8 +97,7 @@ function Import-IntuneCompliancePolicy {
                         }
                     }
                 }
-                $listUri = $existingResponse.'@odata.nextLink'
-            } while ($listUri)
+            }
         } catch {
             Write-Warning "Failed to list compliance policies from $($ep.Uri): $_"
             $failedListEndpoints += $ep.Uri
