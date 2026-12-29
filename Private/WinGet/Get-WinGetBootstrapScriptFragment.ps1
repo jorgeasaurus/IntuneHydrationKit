@@ -118,6 +118,8 @@ function Get-WinGetExecutablePath {
                 [string]`$OutFile
             )
 
+            # Windows PowerShell 5.1 redraws its progress bar for each block, which slows a large download a lot.
+            `$ProgressPreference = 'SilentlyContinue'
             `$downloadParams = @{
                 Uri        = `$Uri
                 OutFile    = `$OutFile

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **Two WinGet scripts no longer bootstrap at the same time**: Scripts that ran together could delete each other's files. The second one now waits up to 10 minutes and uses the WinGet that the first one installed. The downloaded files are also removed at the end (#157).
+- **The WinGet download shows no progress bar**: In Windows PowerShell 5.1, the progress bar can slow a large download. The WinGet scripts now turn it off for their downloads.
 - **WinGet updates are found for apps with a long package ID**: WinGet can cut a long ID in its table, and the remediation then missed the update. It now asks WinGet for that one package (#157).
 - **Browser sign-in survives other requests**: The kit took the first request to its local address as the sign-in answer, so a request such as `/favicon.ico` could end the sign-in. It now waits for the real answer. The page also says that sign-in worked only after the kit has its token (#157).
 - **Sign-in errors give the reason**: When Microsoft refuses the token request, the error now includes the `AADSTS` code and text, not only `400 (Bad Request)` (#157).

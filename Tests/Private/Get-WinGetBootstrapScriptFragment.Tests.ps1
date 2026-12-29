@@ -133,10 +133,12 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
         BeforeEach {
             $script:Events = [System.Collections.Generic.List[string]]::new()
             $script:Signatures = @{}
+            $script:DownloadProgress = [System.Collections.Generic.List[string]]::new()
             function Write-TestLog { param([string]$Message, [string]$Level) $script:Events.Add("log $Message") }
             function Invoke-WebRequest {
                 param($Uri, $OutFile, $TimeoutSec, [switch]$UseBasicParsing)
                 $script:Events.Add("download $(Split-Path $OutFile -Leaf)")
+                $script:DownloadProgress.Add("$ProgressPreference")
                 Copy-Item -Path $script:BundleZip -Destination $OutFile
             }
             function Get-AuthenticodeSignature {
@@ -174,6 +176,15 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
                 'download Microsoft.DesktopAppInstaller.msixbundle', 'signature Microsoft.DesktopAppInstaller.msixbundle'
             )
             Join-Path $Root 'WinGetBootstrap' | Should -Not -Exist
+        }
+
+        It 'Should download without a progress bar and keep the preference of the script' {
+            $ProgressPreference = 'Continue'
+
+            Get-WinGetExecutablePath | Should -Be $WinGetExe
+
+            $DownloadProgress | Should -Be @('SilentlyContinue', 'SilentlyContinue')
+            $ProgressPreference | Should -Be 'Continue'
         }
 
         It 'Should refuse a WinGet bundle with <Case>' -ForEach @(
