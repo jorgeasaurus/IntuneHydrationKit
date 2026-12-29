@@ -284,7 +284,7 @@ Describe 'New-IntuneStaticGroup' {
                     return @{ value = @(@{ id = 'sp-id-123'; appId = 'f1346770-5b25-470b-88bd-d5744ab7952c' }) }
                 }
                 # GET owners - the service principal is already an owner
-                if ($Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*') {
+                if ($Method -eq 'GET' -and $Uri -like 'beta/groups/*/owners*') {
                     return @{ value = @(@{ id = 'sp-id-123' }) }
                 }
                 # POST add owner - Graph answers 400 because it already exists
@@ -311,7 +311,7 @@ Describe 'New-IntuneStaticGroup' {
             Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'GET' -and $Uri -like '*servicePrincipals*' } {
                 @{ value = @(@{ id = 'sp-id-123'; appId = 'f1346770-5b25-470b-88bd-d5744ab7952c' }) }
             }
-            Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*' } {
+            Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups/*/owners*' } {
                 @{ value = @() }
             }
             Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
@@ -376,7 +376,7 @@ Describe 'New-IntuneStaticGroup' {
             Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'GET' -and $Uri -like '*servicePrincipals*' } {
                 @{ value = @(@{ id = 'sp-id-123'; appId = 'f1346770-5b25-470b-88bd-d5744ab7952c' }) }
             }
-            Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*' } {
+            Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups/*/owners*' } {
                 @{ value = @($script:existingOwners | ForEach-Object { @{ id = $_ } }) }
             }
             Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'v1.0/groups' } {
@@ -486,7 +486,7 @@ Describe 'New-IntuneStaticGroup' {
                 @{ Case = 'fails'; ReadThrows = $true }
             ) {
                 if ($ReadThrows) {
-                    Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'v1.0/groups/*/owners*' } {
+                    Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'beta/groups/*/owners*' } {
                         throw (New-OwnerAddError -Status 403 -Message 'Owners read refused')
                     }
                 }

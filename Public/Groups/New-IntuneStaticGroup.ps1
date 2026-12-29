@@ -114,7 +114,8 @@
                         if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                             $null = Update-HydrationGraphTokenIfNeeded
                         }
-                        $owners = Invoke-MgGraphRequest -Method GET -Uri "v1.0/groups/$($existingGroup.id)/owners?`$select=id" -ErrorAction Stop
+                        # Graph v1.0 does not list service principals as group owners; beta does.
+                        $owners = Invoke-MgGraphRequest -Method GET -Uri "beta/groups/$($existingGroup.id)/owners?`$select=id" -ErrorAction Stop
                         if (@($owners.value | Where-Object { $_.id -eq $servicePrincipalId }).Count -gt 0) {
                             Write-Verbose "Service principal is already an owner of $DisplayName"
                             return New-HydrationResult -Name $existingGroup.displayName -Id $existingGroup.id -Type 'StaticGroup' -Action 'Skipped' -Status 'Group already exists with correct owner'
