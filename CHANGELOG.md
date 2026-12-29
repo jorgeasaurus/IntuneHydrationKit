@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Sign-in errors give the reason**: When Microsoft refuses the token request, the error now includes the `AADSTS` code and text, not only `400 (Bad Request)` (#157).
 - **Browser sign-in without a browser**: When the kit cannot open a browser, for example on Linux without `xdg-open`, it shows the sign-in address instead of stopping. `Ctrl+C` now also stops the wait (#157).
 - **Enrollment imports read every page**: Autopilot, Enrollment Status Page, device preparation and Apple enrollment lookups read only the first page, so an import could create a duplicate and a delete could miss a profile (#157).
+- **Device preparation reruns no longer fail**: The check of the group on an existing policy used a Graph method that Graph refuses, so every rerun reported `Failed`. The kit now reads the group correctly and assigns it again when it is missing (#159).
 - **Lookups are tried again after a short Graph error**: This now covers enrollment profiles, mobile apps, device filters, compliance policies and app protection policies (#157).
 - **Existing WinGet apps and remediations**: Remediations update on the next import. WinGet apps keep their old scripts until you delete them and import them again.
 

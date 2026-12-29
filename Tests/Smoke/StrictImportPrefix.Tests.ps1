@@ -340,7 +340,7 @@ Describe 'Import prefix against a hostile tenant: <TypeName>' -ForEach @(
                 $result.Action | Should -BeExactly 'Skipped' -Because "'$($result.Name)' already exists in the tenant"
                 $result.Status | Should -BeLike '*already exists*'
             }
-            @($script:Run.Create.Requests | Where-Object { $_.Method -ne 'GET' -and $_.Path -notlike '*/retrieveEnrollmentTimeDeviceMembershipTarget' }) | Should -HaveCount 0
+            @($script:Run.Create.Requests | Where-Object { $_.Method -ne 'GET' }) | Should -HaveCount 0
         }
 
         It 'Should plan to delete the [IHD] objects and only the bare objects that carry the marker' {

@@ -71,7 +71,8 @@ function Import-HydrationDevicePreparationPolicy {
         if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
             $null = Update-HydrationGraphTokenIfNeeded
         }
-        $targetResult = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/configurationPolicies('$PolicyId')/retrieveEnrollmentTimeDeviceMembershipTarget" -Body @{} -ErrorAction Stop
+        # The Graph reference says POST, but Graph answers that with HTTP 400. The Intune admin center uses GET.
+        $targetResult = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/configurationPolicies('$PolicyId')/retrieveEnrollmentTimeDeviceMembershipTarget" -ErrorAction Stop
         $payload = Resolve-DevicePreparationTargetPayload -Response $targetResult
         if ($null -eq $payload) {
             return $false

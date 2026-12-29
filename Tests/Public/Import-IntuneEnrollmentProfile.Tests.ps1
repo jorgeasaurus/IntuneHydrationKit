@@ -737,7 +737,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
             Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
             Mock Invoke-MgGraphRequest {
                 param($Method, $Uri)
-                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies[?]*') {
                     return @{
                         value = @(
                             @{
@@ -748,7 +748,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
                         )
                     }
                 }
-                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                if ($Method -eq 'GET' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
                     return @{
                         validationSucceeded                                  = $true
                         enrollmentTimeDeviceMembershipTargetValidationStatuses = @()
@@ -781,7 +781,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
             Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
             Mock Invoke-MgGraphRequest {
                 param($Method, $Uri)
-                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies[?]*') {
                     return @{
                         value = @(
                             @{
@@ -792,7 +792,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
                         )
                     }
                 }
-                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                if ($Method -eq 'GET' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
                     return @{
                         value = @{
                             validationSucceeded                                  = $false
@@ -823,7 +823,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
             Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
             Mock Invoke-MgGraphRequest {
                 param($Method, $Uri)
-                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies[?]*') {
                     return @{
                         value = @(
                             @{
@@ -834,7 +834,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
                         )
                     }
                 }
-                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                if ($Method -eq 'GET' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
                     return @{
                         value = @{
                             validationSucceeded                                  = $true
@@ -860,7 +860,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
             Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
             Mock Invoke-MgGraphRequest {
                 param($Method, $Uri)
-                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies[?]*') {
                     return @{
                         value = @(
                             @{
@@ -871,7 +871,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
                         )
                     }
                 }
-                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                if ($Method -eq 'GET' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
                     return @{ validationSucceeded = $true; enrollmentTimeDeviceMembershipTargetValidationStatuses = @() }
                 }
                 if ($Method -eq 'GET' -and $Uri -like '*groups*') {
@@ -892,7 +892,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
             Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
             Mock Invoke-MgGraphRequest {
                 param($Method, $Uri)
-                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies[?]*') {
                     return @{
                         value = @(
                             @{
@@ -903,7 +903,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
                         )
                     }
                 }
-                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                if ($Method -eq 'GET' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
                     return @{
                         enrollmentTimeDeviceMembershipTargets = @(
                             @{ targetType = 'staticSecurityGroup'; targetId = 'group-id' }
@@ -926,7 +926,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
             Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
             Mock Invoke-MgGraphRequest {
                 param($Method, $Uri)
-                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies[?]*') {
                     return @{
                         value = @(
                             @{
@@ -937,7 +937,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
                         )
                     }
                 }
-                if ($Method -eq 'POST' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
+                if ($Method -eq 'GET' -and $Uri -like '*retrieveEnrollmentTimeDeviceMembershipTarget*') {
                     return @{ validationSucceeded = $true; enrollmentTimeDeviceMembershipTargetValidationStatuses = @() }
                 }
                 if ($Method -eq 'GET' -and $Uri -like '*groups*') {
@@ -977,7 +977,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
             $result | Should -HaveCount 1
             $result[0].Action | Should -Be 'Skipped'
             Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Exactly 0 -ParameterFilter {
-                $Method -eq 'POST' -and $Uri -like '*EnrollmentTimeDeviceMembershipTarget*'
+                $Uri -like '*EnrollmentTimeDeviceMembershipTarget*'
             }
         }
     }
