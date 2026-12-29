@@ -8,25 +8,12 @@ function Select-HydrationGroupLookupMatch {
         [object]$GroupDefinition,
 
         [Parameter()]
-        [switch]$PreferHydrationMarker,
-
-        [Parameter()]
-        [switch]$CaseSensitive,
-
-        [Parameter()]
-        [switch]$RequireTagged,
-
-        [Parameter()]
-        [switch]$PrefixedNameOnly
+        [switch]$PreferHydrationMarker
     )
-
-    $legacyName = if ($PrefixedNameOnly) { $null } else { $GroupDefinition._OriginalDisplayName }
 
     return Select-HydrationExistingMatch `
         -Candidates $LookupResult.value `
         -Name $GroupDefinition.displayName `
-        -LegacyName $legacyName `
-        -PreferTagged:$PreferHydrationMarker `
-        -CaseSensitive:$CaseSensitive `
-        -RequireTagged:$RequireTagged
+        -LegacyName $GroupDefinition._OriginalDisplayName `
+        -PreferTagged:$PreferHydrationMarker
 }

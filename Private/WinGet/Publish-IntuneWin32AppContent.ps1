@@ -61,7 +61,7 @@ function Publish-IntuneWin32AppContent {
         }
         Write-Debug "Created Win32 content version '$contentVersionId' for app '$AppId'."
         $contentFileUri = "$contentVersionUri/$contentVersionId/files"
-        $contentFile = Invoke-HydrationGraphRequest -Method POST -Uri $contentFileUri -Body @{
+        $contentFile = Invoke-HydrationGraphRequest -Method POST -Create -Uri $contentFileUri -Body @{
             '@odata.type' = '#microsoft.graph.mobileAppContentFile'
             name          = $Metadata.FileName
             size          = [int64]$Metadata.UnencryptedSize

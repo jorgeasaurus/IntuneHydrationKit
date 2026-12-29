@@ -6,8 +6,8 @@ function Invoke-HydrationGraphPost {
         The Microsoft Graph SDK resends any request, POST included, after HTTP 429, 503 and 504 (three times by
         default) before Invoke-MgGraphRequest returns. A 503 or 504 does not prove that Graph created nothing, so
         a resend can create a duplicate. This helper turns the SDK resend off for the call and retries only 429,
-        which Graph answers before it does any work. Every other error goes to the caller, which knows how to
-        check whether the object exists.
+        which Graph answers before it does any work. Every other error goes to the caller. To create an object,
+        use Invoke-HydrationGraphCreate, which checks whether the object exists before it sends the create again.
     .PARAMETER Uri
         Graph URI, as for Invoke-MgGraphRequest.
     .PARAMETER Body

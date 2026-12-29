@@ -51,14 +51,11 @@
     must be disabled, in use, existing assignments,                 skipped-inuse   Not deleted: policy is <state> (must be disabled)
     used by one or more assignments                                                 Not deleted: in use by a compliance policy;
                                                                                     Device filter is used by one or more assignments. ...
-    anything else                                                   skipped-other   Already deleted; Group exists after indeterminate creation response;
+    anything else                                                   skipped-other   Already deleted;
                                                                                     No packages; Unsupported @odata.type: <type>; Missing @odata.type;
                                                                                     Unknown @odata.type: <type>; No endpoint mapping for <folder>;
                                                                                     No Windows enrollment templates found; ...;
                                                                                     No macOS enrollment templates found; ...
-
-    'Group exists after indeterminate creation response' is skipped-other, not skipped-exists: the
-    group most likely exists because the run's own create succeeded, so it is not a collision.
 
     An entry of Results without an Action is not a hydration result and is skipped with a warning.
     The module puts some Graph responses there, for example the localized messages that

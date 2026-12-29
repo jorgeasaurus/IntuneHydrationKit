@@ -150,7 +150,7 @@
             if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                 $null = Update-HydrationGraphTokenIfNeeded
             }
-            $newGroup = Invoke-HydrationGraphPost -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop
+            $newGroup = Invoke-HydrationGraphCreate -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop
 
             # Add service principal as owner if required
             if ($RequiresServicePrincipalOwner -and $servicePrincipalId) {

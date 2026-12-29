@@ -168,7 +168,8 @@ Graph API calls use batch operations for performance (~61% faster than sequentia
 
 - `Invoke-GraphBatchOperation` - Centralized batch executor for POST/DELETE operations
   - Batches up to `$script:MaxBatchSize` (10) items per request
-  - Retry with exponential backoff for 429 (throttle), 500+, 503 errors
+  - Retry with exponential backoff for 429 (throttle), and for 5xx on deletes
+  - A create that gets a 5xx or no response is looked up in the tenant first; only a 503 whose object is absent is sent again
   - Tracks seen response indices to detect missing batch responses
   - Items can specify custom URLs or inherit from `BaseUrl` parameter
   - POST bodies sent as JSON strings to avoid PowerShell serialization issues
@@ -231,6 +232,8 @@ Private helper functions:
 
 - `Invoke-GraphBatchOperation` - Centralized batch Graph API executor with retry
 - `Invoke-GroupBatchImport` - Group-specific batch import with existence checks
+- `Invoke-HydrationGraphCreate` - Create one object; after a 5xx or lost response, check the tenant before a resend
+- `Resolve-HydrationUnknownCreate` - Decide between recovered, resend, and fail for creates with an unknown outcome
 - `Get-GraphPagedResults` - Paginated Graph API list helper
 - `Get-FilteredTemplates` - Load and filter JSON templates by platform/suffix
 - `Get-TemplateDisplayNames` - Extract display names from template files (returns HashSet)
@@ -261,7 +264,7 @@ Private helper functions:
 - **Idempotent**: Create-or-update behavior; safe to run multiple times
 - **Dry-run support**: WhatIf mode validates without writing to Graph
 - **Batch operations**: Up to 10 items per Graph API batch request for performance
-- **Retry logic**: Exponential backoff for 429 (throttle), 500+, 503 errors
+- **Retry logic**: Exponential backoff for 429 (throttle), and for 5xx on idempotent methods. Creates check the tenant before a resend (`Resolve-HydrationUnknownCreate`), the same rule as the web app
 - **[IHD] naming**: Most created resources use the `[IHD] ` prefix; mobile apps and WinGet apps append ` - [IHD]`
 - **Hydration marker**: All objects tagged with "Imported by Intune Hydration Kit" in description
 - **Template-scoped deletes**: Only deletes objects with BOTH the hydration marker AND a matching template name
