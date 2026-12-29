@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **The WinGet bootstrap checks Microsoft signatures**: As SYSTEM, the WinGet scripts download the VC++ runtime and App Installer. They now use a file only when it has a valid signature from Microsoft Corporation (#157).
+
+### Fixed
+
+- **Two WinGet scripts no longer bootstrap at the same time**: Scripts that ran together could delete each other's files. The second one now waits up to 10 minutes and uses the WinGet that the first one installed. The downloaded files are also removed at the end (#157).
+- **WinGet updates are found for apps with a long package ID**: WinGet can cut a long ID in its table, and the remediation then missed the update. It now asks WinGet for that one package (#157).
+- **Existing WinGet apps and remediations**: Remediations update on the next import. WinGet apps keep their old scripts until you delete them and import them again.
+
 ## [1.6.1] - 2026-12-29
 
 ### Fixed
