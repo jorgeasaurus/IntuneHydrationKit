@@ -1,5 +1,9 @@
 #Requires -Modules Pester
 
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification = 'The bootstrap runs against stubs of these cmdlets.')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'The stubs have the parameters that the bootstrap uses.')]
+param()
+
 BeforeAll {
     . $PSScriptRoot/../../Private/WinGet/Get-WinGetBootstrapScriptFragment.ps1
     . $PSScriptRoot/../../Private/WinGet/Get-WinGetWrapperScriptContent.ps1
@@ -103,6 +107,115 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             $script:BootstrapLogEntries.Count | Should -Be 2
         } finally {
             $env:ProgramW6432 = $saved.ProgramW6432
+        }
+    }
+
+    Context 'When SYSTEM bootstraps WinGet' {
+        BeforeAll {
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $source = New-Item -Path (Join-Path $TestDrive 'source') -ItemType Directory -Force
+            $payload = New-Item -Path (Join-Path $source 'payload') -ItemType Directory -Force
+            $bundle = New-Item -Path (Join-Path $source 'bundle') -ItemType Directory -Force
+            Set-Content -Path (Join-Path $payload 'winget.exe') -Value 'stub'
+            [System.IO.Compression.ZipFile]::CreateFromDirectory($payload, (Join-Path $bundle 'AppInstaller_x64.msix'))
+            $script:BundleZip = Join-Path $source 'bundle.zip'
+            [System.IO.Compression.ZipFile]::CreateFromDirectory($bundle, $script:BundleZip)
+
+            $fragment = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
+            $fragment = $fragment.Replace('[System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem', '$true')
+            $script:SystemFragment = $fragment.Replace('$versionOutput = & $Path --version 2>&1', '$global:LASTEXITCODE = 0; $versionOutput = ''v1.0''')
+        }
+
+        BeforeEach {
+            $script:Events = [System.Collections.Generic.List[string]]::new()
+            $script:Signatures = @{}
+            function Write-TestLog { param([string]$Message, [string]$Level) $script:Events.Add("log $Message") }
+            function Invoke-WebRequest {
+                param($Uri, $OutFile, $TimeoutSec, [switch]$UseBasicParsing)
+                $script:Events.Add("download $(Split-Path $OutFile -Leaf)")
+                Copy-Item -Path $script:BundleZip -Destination $OutFile
+            }
+            function Get-AuthenticodeSignature {
+                param($FilePath)
+                $name = Split-Path $FilePath -Leaf
+                $script:Events.Add("signature $name")
+                $signature = $script:Signatures[$name]
+                if (-not $signature) { $signature = @{ Status = 'Valid'; Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US' } }
+                $certificate = if ($signature.Subject) { [pscustomobject]@{ Subject = $signature.Subject } }
+                [pscustomobject]@{ Status = $signature.Status; SignerCertificate = $certificate }
+            }
+            function Start-Process {
+                param($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru)
+                $script:Events.Add("run $(Split-Path $FilePath -Leaf)")
+                [pscustomobject]@{ ExitCode = 0 }
+            }
+            . ([scriptblock]::Create($script:SystemFragment))
+
+            $script:SavedProgramW6432 = $env:ProgramW6432
+            $env:ProgramW6432 = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+            $script:Root = Join-Path $env:ProgramW6432 'IntuneHydrationKit'
+            $script:WinGetExe = Join-Path $script:Root 'WinGet' 'winget.exe'
+        }
+
+        AfterEach {
+            $env:ProgramW6432 = $script:SavedProgramW6432
+        }
+
+        It 'Should check both signatures before use and remove the staging folder' {
+            Get-WinGetExecutablePath | Should -Be $WinGetExe
+
+            @($Events | Where-Object { $_ -notlike 'log *' }) | Should -Be @(
+                'download vc_redist.x64.exe', 'signature vc_redist.x64.exe', 'run vc_redist.x64.exe'
+                'download Microsoft.DesktopAppInstaller.msixbundle', 'signature Microsoft.DesktopAppInstaller.msixbundle'
+            )
+            Join-Path $Root 'WinGetBootstrap' | Should -Not -Exist
+        }
+
+        It 'Should refuse a WinGet bundle with <Case>' -ForEach @(
+            @{ Case = 'a changed file'; Status = 'HashMismatch'; Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation, C=US' }
+            @{ Case = 'no signature'; Status = 'NotSigned'; Subject = $null }
+            @{ Case = 'another signer'; Status = 'Valid'; Subject = 'CN=Microsoft Corporation, O=Contoso, C=US' }
+            @{ Case = 'a longer organization name'; Status = 'Valid'; Subject = 'CN=x, O=Microsoft Corporation Ltd, C=US' }
+        ) {
+            $Signatures['Microsoft.DesktopAppInstaller.msixbundle'] = @{ Status = $Status; Subject = $Subject }
+
+            { Get-WinGetExecutablePath } | Should -Throw '*does not have a valid Microsoft signature*'
+            $WinGetExe | Should -Not -Exist
+            Join-Path $Root 'WinGetBootstrap' | Should -Not -Exist
+        }
+
+        It 'Should not run an unsigned VC++ installer, and still install WinGet' {
+            $Signatures['vc_redist.x64.exe'] = @{ Status = 'NotSigned'; Subject = $null }
+
+            Get-WinGetExecutablePath | Should -Be $WinGetExe
+            $Events | Should -Not -Contain 'run vc_redist.x64.exe'
+            ($Events -join "`n") | Should -Match 'VC\+\+ bootstrap failed: .*valid Microsoft signature'
+        }
+
+        It 'Should wait for another bootstrap and use its result' {
+            $null = New-Item -Path (Split-Path $WinGetExe) -ItemType Directory -Force
+            $script:OtherLock = [System.IO.File]::Open((Join-Path $Root 'WinGetBootstrap.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+            function Start-Sleep {
+                param($Seconds)
+                $script:Events.Add('wait')
+                Set-Content -Path $script:WinGetExe -Value 'stub'
+                $script:OtherLock.Dispose()
+            }
+
+            try {
+                Get-WinGetExecutablePath | Should -Be $WinGetExe
+            } finally {
+                $script:OtherLock.Dispose()
+            }
+            $Events | Should -Be @('wait')
+        }
+
+        It 'Should release the lock after a failure' {
+            $Signatures['Microsoft.DesktopAppInstaller.msixbundle'] = @{ Status = 'NotSigned'; Subject = $null }
+            { Get-WinGetExecutablePath } | Should -Throw
+            $Signatures.Clear()
+
+            Get-WinGetExecutablePath | Should -Be $WinGetExe
         }
     }
 

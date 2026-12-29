@@ -131,44 +131,87 @@ function Get-WinGetExecutablePath {
             Invoke-WebRequest @downloadParams
         }
 
+        function Assert-MicrosoftSignature {
+            [CmdletBinding()]
+            param(
+                [Parameter(Mandatory)]
+                [string]`$Path
+            )
+
+            # The signature of an MSIX bundle covers every file in it, so a check of the bundle is enough.
+            `$signature = Get-AuthenticodeSignature -FilePath `$Path
+            `$signer = if (`$signature.SignerCertificate) { `$signature.SignerCertificate.Subject } else { 'none' }
+            if ("`$(`$signature.Status)" -ne 'Valid' -or `$signer -notmatch '(?:^|, )O=Microsoft Corporation(?:,|`$)') {
+                throw "'`$(Split-Path -Path `$Path -Leaf)' does not have a valid Microsoft signature (status: `$(`$signature.Status), signer: `$signer)."
+            }
+        }
+
         `$stagingRoot = Join-Path -Path `$hydrationRoot -ChildPath 'WinGetBootstrap'
         `$bundlePath = Join-Path -Path `$stagingRoot -ChildPath 'Microsoft.DesktopAppInstaller.msixbundle'
         `$bundleExtractPath = Join-Path -Path `$stagingRoot -ChildPath 'bundle'
         `$msixExtractPath = Join-Path -Path `$stagingRoot -ChildPath 'appinstaller'
         `$vcRedistPath = Join-Path -Path `$stagingRoot -ChildPath 'vc_redist.x64.exe'
 
-        `$null = $LogFunctionName -Message '$escapedBootstrapMessage'
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-
-        if (Test-Path -Path `$stagingRoot) {
-            Remove-Item -Path `$stagingRoot -Recurse -Force -ErrorAction SilentlyContinue
-        }
-
-        foreach (`$directoryPath in @(`$stagingRoot, `$bundleExtractPath, `$msixExtractPath)) {
-            `$null = New-Item -Path `$directoryPath -ItemType Directory -Force
+        # Intune can run two scripts at the same time, and both use these folders. A lock file is used and not
+        # a global mutex, because a standard user could create the mutex first and block SYSTEM.
+        `$null = New-Item -Path `$hydrationRoot -ItemType Directory -Force
+        `$lockPath = Join-Path -Path `$hydrationRoot -ChildPath 'WinGetBootstrap.lock'
+        `$lockDeadline = (Get-Date).AddMinutes(10)
+        `$lockStream = `$null
+        while (-not `$lockStream) {
+            try {
+                `$lockStream = [System.IO.File]::Open(`$lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+            } catch [System.IO.IOException] {
+                if ((Get-Date) -ge `$lockDeadline) {
+                    throw "Another WinGet bootstrap did not finish in time: `$(`$_.Exception.Message)"
+                }
+                Start-Sleep -Seconds 2
+            }
         }
 
         try {
-            Invoke-WinGetBootstrapDownload -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile `$vcRedistPath
-            `$vcRedist = Start-Process -FilePath `$vcRedistPath -ArgumentList '/q /norestart' -Wait -PassThru
-            `$null = $LogFunctionName -Message "VC++ bootstrap exited with code `$(`$vcRedist.ExitCode)."
-        } catch {
-            `$null = $LogFunctionName -Message "VC++ bootstrap failed: `$(`$_.Exception.Message)" -Level 'WARN'
+            if (Test-WinGetExecutable -Path `$machineWingetExe) {
+                return
+            }
+
+            `$null = $LogFunctionName -Message '$escapedBootstrapMessage'
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+            if (Test-Path -Path `$stagingRoot) {
+                Remove-Item -Path `$stagingRoot -Recurse -Force -ErrorAction SilentlyContinue
+            }
+
+            foreach (`$directoryPath in @(`$stagingRoot, `$bundleExtractPath, `$msixExtractPath)) {
+                `$null = New-Item -Path `$directoryPath -ItemType Directory -Force
+            }
+
+            try {
+                Invoke-WinGetBootstrapDownload -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile `$vcRedistPath
+                Assert-MicrosoftSignature -Path `$vcRedistPath
+                `$vcRedist = Start-Process -FilePath `$vcRedistPath -ArgumentList '/q /norestart' -Wait -PassThru
+                `$null = $LogFunctionName -Message "VC++ bootstrap exited with code `$(`$vcRedist.ExitCode)."
+            } catch {
+                `$null = $LogFunctionName -Message "VC++ bootstrap failed: `$(`$_.Exception.Message)" -Level 'WARN'
+            }
+
+            Invoke-WinGetBootstrapDownload -Uri 'https://aka.ms/getwinget' -OutFile `$bundlePath
+            Assert-MicrosoftSignature -Path `$bundlePath
+            [System.IO.Compression.ZipFile]::ExtractToDirectory(`$bundlePath, `$bundleExtractPath)
+            `$msixPath = Get-AppInstallerMsixPath -Path `$bundleExtractPath
+
+            if (Test-Path -Path `$machineWingetRoot) {
+                Remove-Item -Path `$machineWingetRoot -Recurse -Force -ErrorAction SilentlyContinue
+            }
+
+            `$null = New-Item -Path `$machineWingetRoot -ItemType Directory -Force
+            [System.IO.Compression.ZipFile]::ExtractToDirectory(`$msixPath.FullName, `$msixExtractPath)
+            Copy-Item -Path (Join-Path -Path `$msixExtractPath -ChildPath '*') -Destination `$machineWingetRoot -Recurse -Force
+            `$null = $LogFunctionName -Message "Bootstrapped WinGet to '`$machineWingetRoot'."
+        } finally {
+            Remove-Item -Path `$stagingRoot -Recurse -Force -ErrorAction SilentlyContinue
+            `$lockStream.Dispose()
         }
-
-        Invoke-WinGetBootstrapDownload -Uri 'https://aka.ms/getwinget' -OutFile `$bundlePath
-        [System.IO.Compression.ZipFile]::ExtractToDirectory(`$bundlePath, `$bundleExtractPath)
-        `$msixPath = Get-AppInstallerMsixPath -Path `$bundleExtractPath
-
-        if (Test-Path -Path `$machineWingetRoot) {
-            Remove-Item -Path `$machineWingetRoot -Recurse -Force -ErrorAction SilentlyContinue
-        }
-
-        `$null = New-Item -Path `$machineWingetRoot -ItemType Directory -Force
-        [System.IO.Compression.ZipFile]::ExtractToDirectory(`$msixPath.FullName, `$msixExtractPath)
-        Copy-Item -Path (Join-Path -Path `$msixExtractPath -ChildPath '*') -Destination `$machineWingetRoot -Recurse -Force
-        `$null = $LogFunctionName -Message "Bootstrapped WinGet to '`$machineWingetRoot'."
     }
 
     if (-not `$isSystem) {
