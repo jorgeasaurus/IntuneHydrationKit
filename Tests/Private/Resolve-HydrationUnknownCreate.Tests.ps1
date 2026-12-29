@@ -75,7 +75,20 @@ Describe 'Resolve-HydrationUnknownCreate' {
         $decision = & $script:resolve -Body @{ description = 'x' }
 
         $decision.Action | Should -Be 'Fail'
+        $decision.Note | Should -BeLike '*has no name to look for*'
         $script:readUris | Should -HaveCount 0
+    }
+
+    It 'Should tell a tenant that cannot be read from a body without a name' {
+        Mock Get-GraphPagedResults { throw 'read refused' }
+
+        $decisions = Resolve-HydrationUnknownCreate -Uri 'beta/test/items' -RetriesUsed 0 -MaxRetries 3 -Creates @(
+            [pscustomobject]@{ Body = $script:body; StatusCode = 503 }
+            [pscustomobject]@{ Body = @{ description = 'x' }; StatusCode = 503 }
+        )
+
+        $decisions[0].Note | Should -BeLike '*could not be read*'
+        $decisions[1].Note | Should -BeLike '*has no name to look for*'
     }
 
     It 'Should <Action> when the same name belongs to <Case>' -ForEach @(

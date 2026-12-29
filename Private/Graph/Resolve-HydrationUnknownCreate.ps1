@@ -118,7 +118,9 @@ function Resolve-HydrationUnknownCreate {
         $note = $null
         if ($lookup.Found) {
             $action = 'Recovered'
-        } elseif (-not $tenantRead -or $null -eq $lookup.Name) {
+        } elseif ($null -eq $lookup.Name) {
+            $note = 'Outcome unknown. The object has no name to look for in the tenant, so the request was not sent again. Check the tenant before you run the hydration again.'
+        } elseif (-not $tenantRead) {
             $note = 'Outcome unknown. The tenant could not be read to verify the result, so the request was not sent again. Run the hydration again to verify.'
         } elseif (Test-HydrationCreateResendable -StatusCode $create.StatusCode -Body $create.Body -RetriesUsed $RetriesUsed -MaxRetries $MaxRetries) {
             $action = 'Resend'
