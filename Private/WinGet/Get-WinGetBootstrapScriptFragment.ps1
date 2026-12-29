@@ -146,6 +146,20 @@ function Get-WinGetExecutablePath {
             }
         }
 
+        function Protect-WinGetBootstrapLock {
+            [CmdletBinding()]
+            param(
+                [Parameter(Mandatory)]
+                [string]`$Path
+            )
+
+            # Standard users can read Program Files, and an open handle of theirs would block the lock.
+            # Only SYSTEM and Administrators keep access.
+            `$security = New-Object -TypeName System.Security.AccessControl.FileSecurity
+            `$security.SetSecurityDescriptorSddlForm('D:P(A;;FA;;;SY)(A;;FA;;;BA)', [System.Security.AccessControl.AccessControlSections]::Access)
+            Set-Acl -Path `$Path -AclObject `$security
+        }
+
         `$stagingRoot = Join-Path -Path `$hydrationRoot -ChildPath 'WinGetBootstrap'
         `$bundlePath = Join-Path -Path `$stagingRoot -ChildPath 'Microsoft.DesktopAppInstaller.msixbundle'
         `$bundleExtractPath = Join-Path -Path `$stagingRoot -ChildPath 'bundle'
@@ -170,6 +184,8 @@ function Get-WinGetExecutablePath {
         }
 
         try {
+            # The lock is held, so nobody can open the file before its access is limited.
+            Protect-WinGetBootstrapLock -Path `$lockPath
             if (Test-WinGetExecutable -Path `$machineWingetExe) {
                 return
             }

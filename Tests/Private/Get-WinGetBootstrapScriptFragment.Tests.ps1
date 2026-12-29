@@ -123,6 +123,10 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
 
             $fragment = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
             $fragment = $fragment.Replace('[System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem', '$true')
+            # File access rules need Windows and an administrator. The last test in this context uses the real ones.
+            $lockCall = 'Protect-WinGetBootstrapLock -Path $lockPath'
+            $fragment.Contains($lockCall) | Should -BeTrue
+            $fragment = $fragment.Replace($lockCall, '$script:Events.Add(''protect lock'')')
             $script:SystemFragment = $fragment.Replace('$versionOutput = & $Path --version 2>&1', '$global:LASTEXITCODE = 0; $versionOutput = ''v1.0''')
         }
 
@@ -165,6 +169,7 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             Get-WinGetExecutablePath | Should -Be $WinGetExe
 
             @($Events | Where-Object { $_ -notlike 'log *' }) | Should -Be @(
+                'protect lock'
                 'download vc_redist.x64.exe', 'signature vc_redist.x64.exe', 'run vc_redist.x64.exe'
                 'download Microsoft.DesktopAppInstaller.msixbundle', 'signature Microsoft.DesktopAppInstaller.msixbundle'
             )
@@ -207,7 +212,29 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             } finally {
                 $script:OtherLock.Dispose()
             }
-            $Events | Should -Be @('wait')
+            $Events | Should -Be @('wait', 'protect lock')
+        }
+
+        It 'Should let only SYSTEM and Administrators open the lock file' -Skip:(-not ($IsWindows -and ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators'))) {
+            $body = [regex]::Match($SystemFragment, '(?ms)^        function Protect-WinGetBootstrapLock \{.*?^        \}').Value
+            $file = Join-Path $TestDrive 'lock.ps1'
+            $lock = Join-Path $TestDrive 'WinGetBootstrap.lock'
+            Set-Content -Path $file -Value @"
+`$ErrorActionPreference = 'Stop'
+$body
+`$stream = [System.IO.File]::Open('$lock', 'OpenOrCreate', 'ReadWrite', 'None')
+Protect-WinGetBootstrapLock -Path '$lock'
+`$stream.Dispose()
+[System.IO.File]::Open('$lock', 'OpenOrCreate', 'ReadWrite', 'None').Dispose()
+"@
+            # Intune runs the scripts in Windows PowerShell 5.1.
+            $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file 2>&1 | Out-String
+            $LASTEXITCODE | Should -Be 0 -Because $output
+
+            $acl = Get-Acl -Path $lock
+            $acl.AreAccessRulesProtected | Should -BeTrue
+            $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]).IdentityReference.Value |
+                Sort-Object | Should -Be @('S-1-5-18', 'S-1-5-32-544')
         }
 
         It 'Should release the lock after a failure' {
