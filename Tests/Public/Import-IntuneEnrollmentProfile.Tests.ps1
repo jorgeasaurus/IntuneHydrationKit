@@ -709,6 +709,76 @@ Describe 'Import-IntuneEnrollmentProfile' {
             $result[0].Action | Should -Be 'Failed'
             $result[0].Id | Should -Be 'new-policy-id'
             $result[0].Status | Should -BeLike '*missingIntuneProvisioningClientOwner*'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 1 -Exactly -ParameterFilter {
+                $Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*'
+            }
+        }
+
+        It 'Should try again until Intune knows the new group and its owner' {
+            $script:setAttempts = 0
+            Mock Start-Sleep { } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                    return @{ value = @() }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*groups*') {
+                    return @{ value = @(@{ id = 'group-id'; displayName = '[IHD] Windows Autopilot device preparation' }) }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*') {
+                    $script:setAttempts++
+                    if ($script:setAttempts -ge 3) {
+                        return @{ validationSucceeded = $true }
+                    }
+                    $code = @('securityGroupNotFound', 'firstPartyAppNotAnOwner')[$script:setAttempts - 1]
+                    return @{
+                        validationSucceeded                                    = $false
+                        enrollmentTimeDeviceMembershipTargetValidationStatuses = @(@{ targetId = 'group-id'; validationSucceeded = $false; targetValidationErrorCode = $code })
+                    }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*configurationPolicies*') {
+                    return @{ id = 'new-policy-id'; name = '[IHD] Windows Autopilot device preparation - User Driven' }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform Windows)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Created'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 3 -Exactly -ParameterFilter {
+                $Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*'
+            }
+            Should -Invoke Start-Sleep -ModuleName IntuneHydrationKit -Times 2 -Exactly
+        }
+
+        It 'Should report Failed after two minutes when Intune never finds the group' {
+            $script:sleptSeconds = 0
+            Mock Start-Sleep { param($Seconds) $script:sleptSeconds += $Seconds } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*configurationPolicies*') {
+                    return @{ value = @() }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*groups*') {
+                    return @{ value = @(@{ id = 'group-id'; displayName = '[IHD] Windows Autopilot device preparation' }) }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*setEnrollmentTimeDeviceMembershipTarget*') {
+                    return @{
+                        validationSucceeded                                    = $false
+                        enrollmentTimeDeviceMembershipTargetValidationStatuses = @(@{ targetId = 'group-id'; validationSucceeded = $false; targetValidationErrorCode = 'securityGroupNotFound' })
+                    }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*configurationPolicies*') {
+                    return @{ id = 'new-policy-id'; name = '[IHD] Windows Autopilot device preparation - User Driven' }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform Windows)
+
+            $result[0].Action | Should -Be 'Failed'
+            $result[0].Id | Should -Be 'new-policy-id'
+            $result[0].Status | Should -BeLike '*securityGroupNotFound*'
+            $script:sleptSeconds | Should -Be 120
         }
 
         It 'Should report Failed when the device preparation group is not found during creation' {
