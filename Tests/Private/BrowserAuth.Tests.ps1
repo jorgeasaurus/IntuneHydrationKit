@@ -249,6 +249,35 @@ Describe 'Browser authentication helpers' {
         }
     }
 
+    Context 'Invoke-HydrationOAuthTokenRequest' {
+        BeforeAll {
+            $script:tokenRequest = @{ AuthorityHost = 'https://login.microsoftonline.com'; TenantId = 'organizations'; Body = @{ code = 'fake' } }
+            function New-TestTokenError {
+                param([string]$ResponseBody)
+
+                $record = [System.Management.Automation.ErrorRecord]::new([System.Exception]::new('400 (Bad Request)'), 'TokenError', 'InvalidOperation', $null)
+                if ($ResponseBody) { $record.ErrorDetails = [System.Management.Automation.ErrorDetails]::new($ResponseBody) }
+                return $record
+            }
+        }
+
+        It 'Should report the reason from the response body' {
+            Mock Invoke-RestMethod { throw (New-TestTokenError '{"error":"invalid_grant","error_description":"AADSTS9002313: Invalid request."}') }
+
+            { Invoke-HydrationOAuthTokenRequest @script:tokenRequest } |
+                Should -Throw 'Microsoft refused the token request: invalid_grant - AADSTS9002313: Invalid request.'
+        }
+
+        It 'Should keep the original error when the response body is <Case>' -ForEach @(
+            @{ Case = 'empty'; ResponseBody = '' }
+            @{ Case = 'not JSON'; ResponseBody = '<html>Bad gateway</html>' }
+        ) {
+            Mock Invoke-RestMethod { throw (New-TestTokenError $ResponseBody) }
+
+            { Invoke-HydrationOAuthTokenRequest @script:tokenRequest } | Should -Throw '400 (Bad Request)'
+        }
+    }
+
     Context 'Get-HydrationTokenViaBrowser callback' {
         BeforeAll {
             # Plays the browser: sends the requests one after the other, once the module opens the sign-in page.

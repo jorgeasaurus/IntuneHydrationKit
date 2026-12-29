@@ -12,5 +12,14 @@ function Invoke-HydrationOAuthTokenRequest {
     )
 
     $tokenUri = "$($AuthorityHost.TrimEnd('/'))/$TenantId/oauth2/v2.0/token"
-    Invoke-RestMethod -Method POST -Uri $tokenUri -Body $Body -ContentType 'application/x-www-form-urlencoded' -ErrorAction Stop
+    try {
+        Invoke-RestMethod -Method POST -Uri $tokenUri -Body $Body -ContentType 'application/x-www-form-urlencoded' -ErrorAction Stop
+    } catch {
+        # The exception says only "400 (Bad Request)". The reason (AADSTS...) is in the response body.
+        $reason = try { $_.ErrorDetails.Message | ConvertFrom-Json -ErrorAction Stop } catch { $null }
+        if (-not $reason.error) {
+            throw
+        }
+        throw [System.Exception]::new("Microsoft refused the token request: $($reason.error) - $($reason.error_description)", $_.Exception)
+    }
 }
