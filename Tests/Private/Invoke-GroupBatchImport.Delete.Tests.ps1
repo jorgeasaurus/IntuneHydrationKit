@@ -2,6 +2,11 @@
 
 BeforeAll {
     . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphPost.ps1
+    . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphCreate.ps1
+    . $PSScriptRoot/../../Private/Graph/Resolve-HydrationUnknownCreate.ps1
+    . $PSScriptRoot/../../Private/Graph/Get-HydrationCreateName.ps1
+    . $PSScriptRoot/../../Private/Graph/Test-HydrationCreateResendable.ps1
+    . $PSScriptRoot/../../Private/Graph/Resolve-GraphErrorRecord.ps1
     . $PSScriptRoot/../../Private/Groups/Invoke-GroupBatchImport.ps1
     . $PSScriptRoot/../../Private/Hydration/New-HydrationResult.ps1
     . $PSScriptRoot/../../Private/Hydration/New-HydrationDescription.ps1
@@ -10,7 +15,6 @@ BeforeAll {
     . $PSScriptRoot/../../Private/Groups/Get-HydrationGroupLookupUri.ps1
     . $PSScriptRoot/../../Private/Groups/New-HydrationBatchCorrelationFailure.ps1
     . $PSScriptRoot/../../Private/Groups/New-HydrationGroupMailNickname.ps1
-    . $PSScriptRoot/../../Private/Groups/Resolve-HydrationIndeterminateGroupCreate.ps1
     . $PSScriptRoot/../../Private/Groups/Resolve-HydrationMissingGroupExistence.ps1
     . $PSScriptRoot/../../Private/Groups/Select-HydrationGroupLookupMatch.ps1
     . $PSScriptRoot/../../Private/Hydration/Get-HydrationMarkerSet.ps1

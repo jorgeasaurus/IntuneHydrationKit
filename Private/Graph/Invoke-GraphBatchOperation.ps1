@@ -5,6 +5,9 @@ function Invoke-GraphBatchOperation {
     .DESCRIPTION
         Internal helper that handles batched Graph API requests with exponential backoff retry
         for transient server errors. Returns results in standardized New-HydrationResult format.
+        A create that gets a 5xx or no response may exist anyway, so the tenant is read before anything else:
+        an object that exists is Created, and only a create that got HTTP 503 and is absent is sent again
+        (Resolve-HydrationUnknownCreate).
     .PARAMETER Items
         Array of items to process. Each item must be a hashtable with at least 'Name' key.
         For DELETE operations: must include 'Id' key (or 'Url' for the full batch URL path).
@@ -233,6 +236,84 @@ function Invoke-GraphBatchOperation {
         return @()
     }
 
+    function Wait-BeforeRetry {
+        # Honor Retry-After from the failed responses; fall back to exponential backoff
+        param(
+            [Parameter(Mandatory)]
+            [array]$PendingItems,
+
+            [Parameter(Mandatory)]
+            [int]$RetryNumber
+        )
+
+        $maxRetryAfter = 0
+        foreach ($item in $PendingItems) {
+            if ($item.RetryAfter) {
+                $parsedRetryAfter = 0
+                if ([int]::TryParse([string]$item.RetryAfter, [ref]$parsedRetryAfter) -and $parsedRetryAfter -gt $maxRetryAfter) {
+                    $maxRetryAfter = $parsedRetryAfter
+                }
+                $item.Remove('RetryAfter')
+            }
+        }
+        $delay = if ($maxRetryAfter -gt 0) { $maxRetryAfter } else { $baseRetryDelaySeconds * [Math]::Pow(2, $RetryNumber - 1) }
+        $delaySource = if ($maxRetryAfter -gt 0) { 'Retry-After header' } else { 'exponential backoff' }
+        Write-Verbose "Retrying $($PendingItems.Count) failed $($Operation.ToLower())(s) after ${delay}s delay ($delaySource, attempt $RetryNumber of $effectiveMaxRetries)..."
+        Start-Sleep -Seconds $delay
+    }
+
+    function Resolve-UnknownCreateItem {
+        # Finds out which creates with an unknown outcome made an object. Results holds the finished ones,
+        # Resend the items to send again at once, and Waited tells that the retry delay is done.
+        param(
+            [Parameter(Mandatory)]
+            [array]$UnknownCreates,
+
+            [Parameter()]
+            [AllowEmptyCollection()]
+            [array]$ThrottledItems = @(),
+
+            [Parameter(Mandatory)]
+            [int]$RetriesUsed
+        )
+
+        $outcome = [pscustomobject]@{ Results = @(); Resend = @(); Waited = $false }
+        $itemsToWaitFor = @($ThrottledItems) + @($UnknownCreates | Where-Object {
+                Test-HydrationCreateResendable -StatusCode $_.StatusCode -Body $_.Body -RetriesUsed $RetriesUsed -MaxRetries $effectiveMaxRetries
+            } | ForEach-Object { $_.Item })
+        if ($itemsToWaitFor.Count -gt 0) {
+            # The wait comes before the read: a read before it can miss an object that appears during the wait.
+            Wait-BeforeRetry -PendingItems $itemsToWaitFor -RetryNumber ($RetriesUsed + 1)
+            $outcome.Waited = $true
+        }
+
+        foreach ($group in ($UnknownCreates | Group-Object -Property { Get-ItemUrl -Item $_.Item -OperationName 'POST' -DefaultUrl $BaseUrl })) {
+            $creates = @($group.Group)
+            $decisions = @(Resolve-HydrationUnknownCreate -Uri "beta/$($group.Name.TrimStart('/'))" -Creates $creates -RetriesUsed $RetriesUsed -MaxRetries $effectiveMaxRetries)
+            for ($i = 0; $i -lt $creates.Count; $i++) {
+                $create = $creates[$i]
+                $decision = $decisions[$i]
+                $resultParams = New-ItemResultParams -Item $create.Item
+                if ($decision.Action -eq 'Resend') {
+                    Write-HydrationLog -Message "  Retrying: $($create.Item.Name) (HTTP $($create.StatusCode), not found in the tenant)" -Level Info
+                    $outcome.Resend += $create.Item
+                } elseif ($decision.Action -eq 'Recovered') {
+                    $cause = if ($null -ne $create.StatusCode) { "HTTP $($create.StatusCode)" } else { 'a lost response' }
+                    Write-HydrationLog -Message "  Created: $($create.Item.Name) (confirmed after $cause)" -Level Info
+                    $outcome.Results += New-HydrationResult @resultParams -Id $decision.Object.id -Action 'Created' -Status "Created (confirmed after $cause)"
+                } else {
+                    if ($null -ne $create.StatusCode) { $resultParams.HttpStatus = $create.StatusCode }
+                    if ($create.ErrorCode) { $resultParams.ErrorCode = $create.ErrorCode }
+                    $statusMessage = "Create indeterminate: $($create.Message) ($($decision.Note))"
+                    Write-HydrationLog -Message "  [!] Failed: $($create.Item.Name) - $statusMessage" -Level Warning
+                    $outcome.Results += New-HydrationResult @resultParams -Action 'Failed' -Status $statusMessage
+                }
+            }
+        }
+
+        return $outcome
+    }
+
     $results = @()
 
     if ($Items.Count -eq 0) {
@@ -264,25 +345,13 @@ function Invoke-GraphBatchOperation {
         $pendingItems = @($currentBatch)
         $indeterminateDeleteItems = [System.Collections.Generic.List[object]]::new()
         $retryCount = 0
+        $waitedForRetry = $false
 
         while ($pendingItems.Count -gt 0 -and $retryCount -le $effectiveMaxRetries) {
-            if ($retryCount -gt 0) {
-                # Honor Retry-After from previous throttled responses; fall back to exponential backoff
-                $maxRetryAfter = 0
-                foreach ($item in $pendingItems) {
-                    if ($item.RetryAfter) {
-                        $parsedRetryAfter = 0
-                        if ([int]::TryParse([string]$item.RetryAfter, [ref]$parsedRetryAfter) -and $parsedRetryAfter -gt $maxRetryAfter) {
-                            $maxRetryAfter = $parsedRetryAfter
-                        }
-                        $item.Remove('RetryAfter')
-                    }
-                }
-                $delay = if ($maxRetryAfter -gt 0) { $maxRetryAfter } else { $baseRetryDelaySeconds * [Math]::Pow(2, $retryCount - 1) }
-                $delaySource = if ($maxRetryAfter -gt 0) { 'Retry-After header' } else { 'exponential backoff' }
-                Write-Verbose "Retrying $($pendingItems.Count) failed $($Operation.ToLower())(s) after ${delay}s delay ($delaySource, attempt $retryCount of $effectiveMaxRetries)..."
-                Start-Sleep -Seconds $delay
+            if ($retryCount -gt 0 -and -not $waitedForRetry) {
+                Wait-BeforeRetry -PendingItems $pendingItems -RetryNumber $retryCount
             }
+            $waitedForRetry = $false
 
             $batchResponse = $null
             $itemsToRetry = @()
@@ -406,13 +475,30 @@ function Invoke-GraphBatchOperation {
                         continue
                     }
 
-                    $statusMessage = "Create indeterminate: batch request failed before responses; not retried to avoid duplicate creation: $_"
-                    Write-Warning $statusMessage
-                    foreach ($item in $pendingItems) {
-                        $resultParams = New-ItemResultParams -Item $item
-                        Write-HydrationLog -Message "  [!] Failed: $($item.Name) - $statusMessage" -Level Warning
-                        $results += New-HydrationResult @resultParams -Action 'Failed' -Status $statusMessage
+                    $requestError = $_
+                    if ($null -ne $statusCode -and $statusCode -lt 500) {
+                        # Graph refused the whole request, so it created nothing.
+                        $statusMessage = "Create failed: batch request refused: $requestError"
+                        Write-Warning $statusMessage
+                        foreach ($item in $pendingItems) {
+                            $resultParams = New-ItemResultParams -Item $item
+                            Write-HydrationLog -Message "  [!] Failed: $($item.Name) - $statusMessage" -Level Warning
+                            $results += New-HydrationResult @resultParams -Action 'Failed' -Status $statusMessage -HttpStatus $statusCode
+                        }
+                        $pendingItems = @()
+                        continue
                     }
+
+                    Write-Warning "Batch create request failed before responses, checking the tenant: $requestError"
+                    $retryAfterSeconds = Get-HydrationBatchRetryAfterSeconds -ErrorRecord $requestError
+                    $unknownCreates = @(foreach ($item in $pendingItems) {
+                            if ($retryAfterSeconds) { $item.RetryAfter = $retryAfterSeconds }
+                            [pscustomobject]@{ Item = $item; Body = $item.BodyJson; StatusCode = $statusCode; ErrorCode = $null; Message = "batch request failed before responses: $requestError" }
+                        })
+                    $unknownOutcome = Resolve-UnknownCreateItem -UnknownCreates $unknownCreates -RetriesUsed $retryCount
+                    $results += $unknownOutcome.Results
+                    $itemsToRetry = $unknownOutcome.Resend
+                    $waitedForRetry = $unknownOutcome.Waited
                     $pendingItems = $itemsToRetry
                     $retryCount++
                     continue
@@ -420,6 +506,7 @@ function Invoke-GraphBatchOperation {
             }
 
             # Process batch response
+            $unknownCreates = @()
             $batchResponses = @(Get-BatchResponseList -BatchResponse $batchResponse)
             if ($batchResponses.Count -eq 0) {
                 Write-Warning "Batch response has no responses array for $($pendingItems.Count) items"
@@ -490,15 +577,14 @@ function Invoke-GraphBatchOperation {
                         $retryAfterSeconds = Get-HydrationBatchRetryAfterSeconds -Headers $resp.headers -Body $resp.body
                         if ($retryAfterSeconds) { $item.RetryAfter = $retryAfterSeconds }
                         $itemsToRetry += $item
+                    } elseif (Test-IsIndeterminateCreateStatus -Status $resp.status) {
+                        $retryAfterSeconds = Get-HydrationBatchRetryAfterSeconds -Headers $resp.headers -Body $resp.body
+                        if ($retryAfterSeconds) { $item.RetryAfter = $retryAfterSeconds }
+                        $unknownCreates += [pscustomobject]@{ Item = $item; Body = $item.BodyJson; StatusCode = [int]$resp.status; ErrorCode = $resp.body.error.code; Message = Get-BatchErrorMessage -Response $resp }
                     } else {
                         $errorMessage = Get-BatchErrorMessage -Response $resp
-                        if (Test-IsIndeterminateCreateStatus -Status $resp.status) {
-                            $statusMessage = "Create indeterminate: $errorMessage; not retried to avoid duplicate creation"
-                        } else {
-                            $statusMessage = $errorMessage
-                        }
-                        Write-HydrationLog -Message "  [!] Failed: $($item.Name) - $statusMessage" -Level Warning
-                        $results += New-HydrationResult @resultParams -Action 'Failed' -Status $statusMessage
+                        Write-HydrationLog -Message "  [!] Failed: $($item.Name) - $errorMessage" -Level Warning
+                        $results += New-HydrationResult @resultParams -Action 'Failed' -Status $errorMessage
                     }
                 }
             }
@@ -510,16 +596,21 @@ function Invoke-GraphBatchOperation {
                     Add-IndeterminateDeleteItem -TrackedItems $indeterminateDeleteItems -Item $missingItem
                     Write-Verbose "Missing response for '$($missingItem.Name)' - will retry"
                     $itemsToRetry += $missingItem
+                } elseif ($Operation -eq 'POST') {
+                    $unknownCreates += [pscustomobject]@{ Item = $missingItem; Body = $missingItem.BodyJson; StatusCode = $null; ErrorCode = $null; Message = 'No response received from Graph API' }
                 } else {
                     $resultParams = New-ItemResultParams -Item $missingItem
-                    if ($Operation -eq 'POST') {
-                        $statusMessage = 'Create indeterminate: No response received from Graph API; not retried to avoid duplicate creation'
-                    } else {
-                        $statusMessage = 'Delete failed: No response received from Graph API'
-                    }
+                    $statusMessage = 'Delete failed: No response received from Graph API'
                     Write-HydrationLog -Message "  [!] Failed: $($missingItem.Name) - $statusMessage" -Level Warning
                     $results += New-HydrationResult @resultParams -Action 'Failed' -Status $statusMessage
                 }
+            }
+
+            if ($unknownCreates.Count -gt 0) {
+                $unknownOutcome = Resolve-UnknownCreateItem -UnknownCreates $unknownCreates -ThrottledItems $itemsToRetry -RetriesUsed $retryCount
+                $results += $unknownOutcome.Results
+                $itemsToRetry += $unknownOutcome.Resend
+                $waitedForRetry = $unknownOutcome.Waited
             }
 
             $pendingItems = $itemsToRetry

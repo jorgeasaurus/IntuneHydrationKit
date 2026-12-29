@@ -105,7 +105,7 @@ function Invoke-IntuneWinGetAppTemplate {
         $attemptReasons = [System.Collections.Generic.List[string]]::new()
         for ($attempt = 1; ; $attempt++) {
             $currentStep = 'Create Graph mobile app'
-            $createdApp = Invoke-HydrationGraphRequest -Method POST -Uri 'beta/deviceAppManagement/mobileApps' -Body $payload
+            $createdApp = Invoke-HydrationGraphRequest -Method POST -Create -Uri 'beta/deviceAppManagement/mobileApps' -Body $payload
             $createdAppId = $createdApp.id
             $appsCreated++
             Write-Debug "Created WinGet Win32 app '$DisplayName' in Graph with AppId='$createdAppId' (attempt $attempt of $($policy.appAttempts))."

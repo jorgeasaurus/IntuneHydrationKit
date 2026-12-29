@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A create that gets HTTP 503 is checked and sent again**: A single `503` made an item `Failed`. The kit now waits, looks for the object in the tenant, and sends the create again only when the object is absent, up to the normal retry limit. This covers batch creates, groups, and single creates such as WinGet apps and enrollment profiles. After any other `5xx` or a lost response the create is still never sent again, but an object that exists is now reported as `Created` (for example `Created (confirmed after HTTP 500)`) instead of `Failed`. The web app uses the same rule.
+- **Right reason when a create without a name fails**: The error said that the tenant could not be read. It now says that the object has no name to look for. The web app uses the same text.
+- **A lost group create no longer reports `Skipped`**: A group found after a `5xx` or a lost response is now `Created`, because this run made it.
 - **A WinGet app is retried when Intune rejects its upload**: When Intune ended an upload with `commitFileFailed` or `commitFileTimedOut`, the app failed after one attempt. The import now removes the app and creates it again, up to three attempts, as it does for other upload failures.
 
 ## [1.6.0] - 2026-12-28

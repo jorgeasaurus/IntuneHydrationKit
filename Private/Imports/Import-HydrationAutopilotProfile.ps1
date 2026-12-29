@@ -121,7 +121,7 @@ function Import-HydrationAutopilotProfile {
             if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                 $null = Update-HydrationGraphTokenIfNeeded
             }
-            $newProfile = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/windowsAutopilotDeploymentProfiles" -Body $profileJson -ContentType 'application/json' -ErrorAction Stop
+            $newProfile = Invoke-HydrationGraphCreate -Uri "beta/deviceManagement/windowsAutopilotDeploymentProfiles" -Body $profileJson -ContentType 'application/json' -ErrorAction Stop
         } catch {
             $firstError = $_
             $retryStatusCode = Get-GraphStatusCode -ErrorRecord (Resolve-GraphErrorRecord -ErrorRecord $_)
@@ -139,7 +139,7 @@ function Import-HydrationAutopilotProfile {
                     if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                         $null = Update-HydrationGraphTokenIfNeeded
                     }
-                    $newProfile = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/windowsAutopilotDeploymentProfiles" -Body $retryJson -ContentType 'application/json' -ErrorAction Stop
+                    $newProfile = Invoke-HydrationGraphCreate -Uri "beta/deviceManagement/windowsAutopilotDeploymentProfiles" -Body $retryJson -ContentType 'application/json' -ErrorAction Stop
                     $firstError = $null
                     Write-Verbose "Autopilot profile '$ProfileName' succeeded with safe defaults"
                 } catch {

@@ -286,6 +286,76 @@ function Invoke-GroupBatchImport {
         }
     }
 
+    function Wait-BeforeRetry {
+        param(
+            [Parameter(Mandatory)]
+            [array]$PendingGroups,
+
+            [Parameter(Mandatory)]
+            [int]$RetryNumber
+        )
+
+        $maxRetryAfter = 0
+        foreach ($groupDef in $PendingGroups) {
+            if ($groupDef.RetryAfter) {
+                $parsedRetryAfter = 0
+                if ([int]::TryParse([string]$groupDef.RetryAfter, [ref]$parsedRetryAfter) -and $parsedRetryAfter -gt $maxRetryAfter) {
+                    $maxRetryAfter = $parsedRetryAfter
+                }
+                $groupDef.PSObject.Properties.Remove('RetryAfter')
+            }
+        }
+        $delay = if ($maxRetryAfter -gt 0) { $maxRetryAfter } else { $retryDelaySeconds * [Math]::Pow(2, $RetryNumber - 1) }
+        Start-Sleep -Seconds $delay
+    }
+
+    function Resolve-UnknownGroupCreate {
+        # Finds out which creates with an unknown outcome made a group. Results holds the finished ones,
+        # Resend the groups to send again at once, and Waited tells that the retry delay is done.
+        param(
+            [Parameter(Mandatory)]
+            [array]$UnknownCreates,
+
+            [Parameter()]
+            [AllowEmptyCollection()]
+            [array]$ThrottledGroups = @(),
+
+            [Parameter(Mandatory)]
+            [int]$RetriesUsed
+        )
+
+        $outcome = [pscustomobject]@{ Results = @(); Resend = @(); Waited = $false }
+        $groupsToWaitFor = @($ThrottledGroups) + @($UnknownCreates | Where-Object {
+                Test-HydrationCreateResendable -StatusCode $_.StatusCode -Body $_.Body -RetriesUsed $RetriesUsed -MaxRetries $maxRetries
+            } | ForEach-Object { $_.Item })
+        if ($groupsToWaitFor.Count -gt 0) {
+            # The wait comes before the read: a read before it can miss a group that appears during the wait.
+            Wait-BeforeRetry -PendingGroups $groupsToWaitFor -RetryNumber ($RetriesUsed + 1)
+            $outcome.Waited = $true
+        }
+
+        $decisions = @(Resolve-HydrationUnknownCreate -Uri 'beta/groups' -Creates $UnknownCreates -RetriesUsed $RetriesUsed -MaxRetries $maxRetries)
+        for ($i = 0; $i -lt $UnknownCreates.Count; $i++) {
+            $create = $UnknownCreates[$i]
+            $decision = $decisions[$i]
+            $groupDef = $create.Item
+            if ($decision.Action -eq 'Resend') {
+                Write-Verbose "  Retrying: $($groupDef.displayName) (HTTP $($create.StatusCode), not found in the tenant)"
+                $outcome.Resend += $groupDef
+            } elseif ($decision.Action -eq 'Recovered') {
+                $cause = if ($null -ne $create.StatusCode) { "HTTP $($create.StatusCode)" } else { 'a lost response' }
+                Write-Verbose "  Created: $($groupDef.displayName) (confirmed after $cause)"
+                $outcome.Results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -Id $decision.Object.id -Action 'Created' -Status "Created (confirmed after $cause)"
+            } else {
+                $statusMessage = "Creation indeterminate: $($create.Message) ($($decision.Note))"
+                Write-Warning "  Failed: $($groupDef.displayName) - $statusMessage"
+                $outcome.Results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -HttpStatus $create.StatusCode -ErrorCode $create.ErrorCode -Action 'Failed' -Status $statusMessage
+            }
+        }
+
+        return $outcome
+    }
+
     # Create regular groups in batches
     for ($batchStart = 0; $batchStart -lt $regularGroups.Count; $batchStart += $maxBatchSize) {
         $batchEnd = [Math]::Min($batchStart + $maxBatchSize, $regularGroups.Count) - 1
@@ -293,22 +363,13 @@ function Invoke-GroupBatchImport {
 
         $pendingGroups = @($currentBatch)
         $retryCount = 0
+        $waitedForRetry = $false
 
         while ($pendingGroups.Count -gt 0 -and $retryCount -le $maxRetries) {
-            if ($retryCount -gt 0) {
-                $maxRetryAfter = 0
-                foreach ($groupDef in $pendingGroups) {
-                    if ($groupDef.RetryAfter) {
-                        $parsedRetryAfter = 0
-                        if ([int]::TryParse([string]$groupDef.RetryAfter, [ref]$parsedRetryAfter) -and $parsedRetryAfter -gt $maxRetryAfter) {
-                            $maxRetryAfter = $parsedRetryAfter
-                        }
-                        $groupDef.PSObject.Properties.Remove('RetryAfter')
-                    }
-                }
-                $delay = if ($maxRetryAfter -gt 0) { $maxRetryAfter } else { $retryDelaySeconds * [Math]::Pow(2, $retryCount - 1) }
-                Start-Sleep -Seconds $delay
+            if ($retryCount -gt 0 -and -not $waitedForRetry) {
+                Wait-BeforeRetry -PendingGroups $pendingGroups -RetryNumber $retryCount
             }
+            $waitedForRetry = $false
 
             $batchEntries = @()
             for ($i = 0; $i -lt $pendingGroups.Count; $i++) {
@@ -350,18 +411,36 @@ function Invoke-GroupBatchImport {
                     continue
                 }
 
-                $reason = "Batch creation request failed before responses: $_"
-                Write-Warning $reason
-                foreach ($groupDef in $pendingGroups) {
-                    $results += Resolve-HydrationIndeterminateGroupCreate -GroupDefinition $groupDef -ResultTypeName $resultTypeName -Reason $reason
+                $requestError = $_
+                if ($null -ne $statusCode -and $statusCode -lt 500) {
+                    # Graph refused the whole request, so it created nothing.
+                    foreach ($groupDef in $pendingGroups) {
+                        $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -HttpStatus $statusCode -Action 'Failed' -Status "Creation failed: batch request refused: $requestError"
+                    }
+                    break
                 }
-                break
+
+                Write-Warning "Batch creation request failed before responses, checking the tenant: $requestError"
+                $retryAfterSeconds = Get-HydrationBatchRetryAfterSeconds -ErrorRecord $requestError
+                $unknownCreates = @(foreach ($entry in $batchEntries) {
+                        if ($retryAfterSeconds) {
+                            $entry.Item | Add-Member -NotePropertyName RetryAfter -NotePropertyValue $retryAfterSeconds -Force
+                        }
+                        [pscustomobject]@{ Item = $entry.Item; Body = $entry.Request.body; StatusCode = $statusCode; ErrorCode = $null; Message = "Batch creation request failed before responses: $requestError" }
+                    })
+                $unknownOutcome = Resolve-UnknownGroupCreate -UnknownCreates $unknownCreates -RetriesUsed $retryCount
+                $results += $unknownOutcome.Results
+                $waitedForRetry = $unknownOutcome.Waited
+                $pendingGroups = $unknownOutcome.Resend
+                $retryCount++
+                continue
             }
 
             $responseState = Resolve-HydrationBatchResponse -BatchEntries $batchEntries -Responses @(Get-HydrationGroupBatchResponses -BatchResponse $batchResponse)
             $results += New-HydrationBatchCorrelationFailure -ResponseState $responseState -ResultTypeName $resultTypeName -StatusPrefix 'Creation'
 
             # Process responses
+            $unknownCreates = @()
             foreach ($resolvedResponse in $responseState.Matched) {
                 $resp = $resolvedResponse.Response
                 $groupDef = $resolvedResponse.Item
@@ -382,7 +461,11 @@ function Invoke-GroupBatchImport {
                     $itemsToRetry += $groupDef
                 } elseif ($resp.status -ge 500 -and $resp.status -lt 600) {
                     $errorMessage = if ($resp.body.error.message) { $resp.body.error.message } else { "HTTP $($resp.status)" }
-                    $results += Resolve-HydrationIndeterminateGroupCreate -GroupDefinition $groupDef -ResultTypeName $resultTypeName -Reason "Batch creation returned $errorMessage"
+                    $retryAfterSeconds = Get-HydrationBatchRetryAfterSeconds -Headers $resp.headers -Body $resp.body
+                    if ($retryAfterSeconds) {
+                        $groupDef | Add-Member -NotePropertyName RetryAfter -NotePropertyValue $retryAfterSeconds -Force
+                    }
+                    $unknownCreates += [pscustomobject]@{ Item = $groupDef; Body = $resolvedResponse.Request.body; StatusCode = [int]$resp.status; ErrorCode = $resp.body.error.code; Message = "Batch creation returned $errorMessage" }
                 } else {
                     # Creation failed
                     $errorMessage = if ($resp.body.error.message) { $resp.body.error.message } else { "HTTP $($resp.status)" }
@@ -392,7 +475,14 @@ function Invoke-GroupBatchImport {
             }
 
             foreach ($missingRequest in $responseState.Missing) {
-                $results += Resolve-HydrationIndeterminateGroupCreate -GroupDefinition $missingRequest.Item -ResultTypeName $resultTypeName -Reason 'No response received from Graph API'
+                $unknownCreates += [pscustomobject]@{ Item = $missingRequest.Item; Body = $missingRequest.Request.body; StatusCode = $null; ErrorCode = $null; Message = 'No response received from Graph API' }
+            }
+
+            if ($unknownCreates.Count -gt 0) {
+                $unknownOutcome = Resolve-UnknownGroupCreate -UnknownCreates $unknownCreates -ThrottledGroups $itemsToRetry -RetriesUsed $retryCount
+                $results += $unknownOutcome.Results
+                $itemsToRetry += $unknownOutcome.Resend
+                $waitedForRetry = $unknownOutcome.Waited
             }
 
             $pendingGroups = $itemsToRetry
@@ -460,8 +550,9 @@ function Invoke-GroupBatchImport {
                     $groupBodyWithOwner = $groupBody.Clone()
                     $groupBodyWithOwner['owners@odata.bind'] = @($ownerRef['@odata.id'])
                     try {
-                        $groupId = (Invoke-HydrationGraphPost -Uri "v1.0/groups" -Body $groupBodyWithOwner -ErrorAction Stop).id
-                        $ownerSetAtCreate = $true
+                        $groupId = (Invoke-HydrationGraphCreate -Uri "v1.0/groups" -Body $groupBodyWithOwner -Recovered ([ref]$recovered) -ErrorAction Stop).id
+                        # A group found after a lost response proves nothing about its owner; it is checked below.
+                        $ownerSetAtCreate = -not $recovered
                     } catch {
                         # A 400/403/404 means no group was created, so creating it again without the owner is safe.
                         $createStatus = Get-GraphStatusCode -ErrorRecord $_
@@ -469,28 +560,20 @@ function Invoke-GroupBatchImport {
                             throw
                         }
                         Write-Verbose "  Create with owner for '$($groupDef.displayName)' failed ($createStatus). Creating it without the owner and adding the owner afterwards."
-                        $groupId = (Invoke-HydrationGraphPost -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop).id
+                        $groupId = (Invoke-HydrationGraphCreate -Uri "v1.0/groups" -Body $groupBody -Recovered ([ref]$recovered) -ErrorAction Stop).id
                     }
                 } else {
-                    $groupId = (Invoke-HydrationGraphPost -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop).id
+                    $groupId = (Invoke-HydrationGraphCreate -Uri "v1.0/groups" -Body $groupBody -Recovered ([ref]$recovered) -ErrorAction Stop).id
                 }
             } catch {
                 $statusCode = Get-GraphStatusCode -ErrorRecord $_
                 $errorMessage = Get-GraphErrorMessage -ErrorRecord $_
-                if ($null -ne $statusCode -and $statusCode -lt 500) {
-                    $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -HttpStatus $statusCode -Action 'Failed' -Status $errorMessage
-                    Write-Warning "  Failed: $($groupDef.displayName) - $errorMessage"
-                    continue
+                if ($null -eq $statusCode -or $statusCode -ge 500) {
+                    $errorMessage = "Creation indeterminate: $errorMessage"
                 }
-
-                # Outcome unknown: the group may exist. Never send a second create.
-                $verification = Resolve-HydrationIndeterminateGroupCreate -GroupDefinition $groupDef -ResultTypeName $resultTypeName -Reason "Creation returned $errorMessage"
-                if ($verification.Action -eq 'Failed') {
-                    $results += $verification
-                    continue
-                }
-                $groupId = $verification.Id
-                $recovered = $true
+                $results += New-HydrationResult -Type $resultTypeName -Name $groupDef.displayName -TemplatePath $groupDef.TemplatePath -HttpStatus $statusCode -Action 'Failed' -Status $errorMessage
+                Write-Warning "  Failed: $($groupDef.displayName) - $errorMessage"
+                continue
             }
 
             if (-not $servicePrincipalId) {

@@ -2,6 +2,14 @@
 
 BeforeAll {
     . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphPost.ps1
+    . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphCreate.ps1
+    . $PSScriptRoot/../../Private/Graph/Resolve-HydrationUnknownCreate.ps1
+    . $PSScriptRoot/../../Private/Graph/Get-HydrationCreateName.ps1
+    . $PSScriptRoot/../../Private/Graph/Test-HydrationCreateResendable.ps1
+    . $PSScriptRoot/../../Private/Graph/Get-GraphPagedResults.ps1
+    . $PSScriptRoot/../../Private/Graph/Resolve-GraphErrorRecord.ps1
+    . $PSScriptRoot/../../Private/Hydration/Test-HydrationKitObject.ps1
+    . $PSScriptRoot/../../Private/Hydration/Get-HydrationMarkerSet.ps1
     . $PSScriptRoot/../../Private/Graph/Get-GraphStatusCode.ps1
     . $PSScriptRoot/../../Private/Graph/Get-HydrationBatchRetryAfterSeconds.ps1
     . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphRequest.ps1

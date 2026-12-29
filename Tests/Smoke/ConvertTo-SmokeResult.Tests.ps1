@@ -215,7 +215,6 @@ Describe 'ConvertTo-SmokeResult' {
             @{ Status = 'Not deleted: policy is enabledForReportingButNotEnforced (must be disabled)'; Outcome = 'skipped-inuse' }
             @{ Status = 'Device filter is used by one or more assignments. Remove the filter from those assignments, then delete it again.'; Outcome = 'skipped-inuse' }
             @{ Status = 'Already deleted'; Outcome = 'skipped-other' }
-            @{ Status = 'Group exists after indeterminate creation response'; Outcome = 'skipped-other' }
             @{ Status = 'No packages'; Outcome = 'skipped-other' }
             @{ Status = 'Unsupported @odata.type: #microsoft.graph.windowsKioskConfiguration'; Outcome = 'skipped-other' }
             @{ Status = 'Missing @odata.type'; Outcome = 'skipped-other' }
