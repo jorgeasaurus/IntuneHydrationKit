@@ -329,6 +329,21 @@ Describe 'Browser authentication helpers' {
             $pages[3].Content | Should -Match 'Authentication complete'
         }
 
+        It 'Should keep the listener open until the browser has the last page when <Case>' -ForEach @(
+            @{ Case = 'the sign-in works'; Path = '?code=abc&state={0}'; Page = 'Authentication complete' }
+            @{ Case = 'the sign-in fails'; Path = '?error=access_denied&state={0}'; Page = 'Authentication failed' }
+        ) {
+            $script:paths = $Path
+            $script:pageArrived = $false
+            # The listener is still open during this wait
+            Mock Start-Sleep { $script:pageArrived = $script:browserRun.AsyncWaitHandle.WaitOne(10000) }
+
+            try { $null = Get-HydrationTokenViaBrowser @script:signIn } catch { $_ | Should -BeLike '*access_denied*' }
+
+            $script:pageArrived | Should -BeTrue
+            $script:browser.EndInvoke($script:browserRun).Content | Should -Match $Page
+        }
+
         It 'Should show the error page when the token request fails' {
             $script:paths = '?code=abc&state={0}'
             Mock Invoke-HydrationOAuthTokenRequest { throw 'AADSTS50011: token refused' }

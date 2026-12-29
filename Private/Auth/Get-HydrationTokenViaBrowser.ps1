@@ -70,6 +70,7 @@ function Get-HydrationTokenViaBrowser {
     $listener = [System.Net.HttpListener]::new()
     $listener.Prefixes.Add($redirectUri)
     $listener.Start()
+    $callbackReceived = $false
 
     try {
         Write-Information (Format-HydrationDisplayMessage -Message "Opening browser for Microsoft Graph sign-in" -Style 'Info') -InformationAction Continue
@@ -102,6 +103,7 @@ function Get-HydrationTokenViaBrowser {
             Send-BrowserResponse -Context $context -StatusCode 404
             $contextTask = $listener.GetContextAsync()
         }
+        $callbackReceived = $true
 
         $code = $query['code']
         $authError = $query['error']
@@ -138,6 +140,10 @@ function Get-HydrationTokenViaBrowser {
         Send-BrowserResponse -Context $context -Html (New-HydrationBrowserAuthResponseHtml -Status Success)
         $token
     } finally {
+        # Stop() does not wait until a response is sent, so the browser could lose the last page
+        if ($callbackReceived) {
+            Start-Sleep -Milliseconds 500
+        }
         $listener.Stop()
         $listener.Close()
     }
