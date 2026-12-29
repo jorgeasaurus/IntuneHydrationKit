@@ -566,6 +566,22 @@ Describe 'New-IntuneStaticGroup and New-IntuneDynamicGroup against a hostile ten
         @($run.Tenant.Requests | Where-Object { $_.Method -eq 'POST' -and $_.Path -eq "groups/$($run.Static.Id)/owners/`$ref" }) | Should -HaveCount 1
     }
 
+    It 'Should skip the group on a second run, because the owner is in place' {
+        $tenant = New-HostileTenant -Collection $script:Collections
+        $null = Add-HostileTenantObject -Tenant $tenant -Collection 'servicePrincipals' -Object @{ id = 'sp-intune-provisioning'; appId = 'f1346770-5b25-470b-88bd-d5744ab7952c' }
+        $script:HostileTenant = $tenant
+
+        $first = New-IntuneStaticGroup -DisplayName 'Hostile Standalone Static' -RequiresServicePrincipalOwner
+        $writes = @($tenant.Requests | Where-Object Method -NE 'GET').Count
+        $second = New-IntuneStaticGroup -DisplayName 'Hostile Standalone Static' -RequiresServicePrincipalOwner
+
+        $first.Status | Should -BeExactly 'Created with service principal owner'
+        $second.Action | Should -BeExactly 'Skipped'
+        $second.Status | Should -BeExactly 'Group already exists with correct owner'
+        @($tenant.Requests | Where-Object Method -NE 'GET') | Should -HaveCount $writes
+        $tenant.Unhandled | Should -HaveCount 0
+    }
+
     It 'Strict: should create its own groups and leave the pre-existing ones alone' {
         $run = Invoke-StandaloneGroupRun -Prefix $script:SmokePrefix
 

@@ -282,7 +282,7 @@ function Invoke-HostileTenantCall {
         ($target.Kind -eq 'Collection' -and $Method -in @('GET', 'POST')) -or
         ($target.Kind -eq 'Item' -and $Method -in @('GET', 'DELETE', 'PATCH')) -or
         ($target.Kind -eq 'Action' -and $Method -eq 'POST' -and $target.Action -in $allowedActions) -or
-        ($target.Kind -eq 'Action' -and $Method -eq 'GET' -and $target.Action -eq 'retrieveEnrollmentTimeDeviceMembershipTarget')
+        ($target.Kind -eq 'Action' -and $Method -eq 'GET' -and $target.Action -in @('owners', 'retrieveEnrollmentTimeDeviceMembershipTarget'))
     )
     if (-not $handled) {
         $Tenant.Unhandled.Add("$Method $Uri")
@@ -344,6 +344,16 @@ function Invoke-HostileTenantCall {
             return @{ Status = 200; Body = (Copy-HostileTenantValue -Value $item) }
         }
         'Action' {
+            if ($target.Action -in @('owners', 'owners/$ref')) {
+                $group = @($items | Where-Object { $_['id'] -eq $target.Id })[0]
+                if ($Method -eq 'POST') {
+                    if ($group) { $group['testOwnerIds'] = @($group['testOwnerIds']) + @("$($requestBody['@odata.id'])" -split '/')[-1] }
+                    return @{ Status = 204; Body = $null }
+                }
+                # The kit adds only service principals as owners, and Graph lists those on beta only.
+                $ownerIds = if ($group -and $Uri -match '(^|/)beta/') { @($group['testOwnerIds'] | Where-Object { $_ }) } else { @() }
+                return @{ Status = 200; Body = @{ value = @($ownerIds | ForEach-Object { @{ id = $_ } }) } }
+            }
             if ($target.Action -eq 'localizedNotificationMessages') {
                 return @{ Status = 201; Body = @{ id = "loc-$($target.Id)" } }
             }
