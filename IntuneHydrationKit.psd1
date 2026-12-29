@@ -2,7 +2,7 @@
     # Module manifest for IntuneHydrationKit
 
     # Version number of this module
-    ModuleVersion     = '1.6.0'
+    ModuleVersion     = '1.6.1'
 
     # ID used to uniquely identify this module
     GUID              = 'f755f41b-d5fc-48db-8b11-62b7ed71b1cd'
@@ -85,6 +85,12 @@
 
             # Release notes for this module
             ReleaseNotes = @'
+
+## v1.6.1
+
+- An object whose create gets HTTP `503` no longer fails at once. The kit waits, checks the tenant, and sends the create again only when the object is absent.
+- After any other `5xx` or a lost response, an object that exists in the tenant is reported as `Created` instead of `Failed`. The create is still never sent again.
+- A WinGet app is created again, up to three attempts, when Intune rejects its upload (`commitFileFailed` or `commitFileTimedOut`).
 
 ## v1.6.0
 
