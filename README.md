@@ -62,7 +62,7 @@ These counts reflect the bundled template set at the time of the latest validate
 | WinGet Win32 Apps | 28 | [Bundled Windows WinGet app catalog](#windows-winget-app-catalog) packaged as Intune Win32 apps |
 | Notification Templates | 1 | Notification message templates for compliance and enrollment |
 | Enrollment Profiles | 4 | Autopilot deployment profiles, Enrollment Status Page, and Autopilot device preparation |
-| Conditional Access | 21 | [Starter pack policy templates](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policy-common) (created disabled) |
+| Conditional Access | 23 | [Starter pack policy templates](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policy-common) (created disabled) |
 
 ---
 
@@ -383,6 +383,8 @@ Conditional Access policies receive additional protection:
 - **Always created in `disabled` state** - Never automatically enabled
 - **Deletion requires disabled state** - Cannot delete enabled CA policies
 - **Manual review required** - You must manually enable policies after review
+- **Emergency access account exclusions** - Before switching any policy to report-only or enabled, exclude your tenant's emergency access (break-glass) accounts or break-glass exclusion group under **Users > Exclude**. All-user templates such as `Require compliant device` and `Require app protection policy` exclude only the built-in `Directory Synchronization Accounts` role (`d29b2b05-8046-44ba-8758-1e26182fcf32`) because emergency access account object IDs are tenant-specific.
+- **Compliance and app protection prerequisites** - Before enabling `Require compliant device`, ensure Intune device compliance policies are assigned and devices report compliant. Before enabling `Require app protection policy`, assign Intune App Protection Policies (such as the iOS and Android templates in `Templates/AppProtection/`) and ensure mobile devices have the required broker app (Microsoft Authenticator on iOS, Intune Company Portal on Android). This template uses the `compliantApplication` (`Require app protection policy`) grant control on iOS and Android because Microsoft retired the legacy `approvedApplication` (`Require approved client app`) control to read-only on June 30, 2026.
 
 ### WhatIf Support (Preview Mode)
 

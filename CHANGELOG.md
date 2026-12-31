@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Conditional Access compliant device and app protection templates**: Added `Require compliant device` and `Require app protection policy` to `Templates/ConditionalAccess/` (both imported in `disabled` state; `Require app protection policy` targets iOS and Android with `compliantApplication` since Microsoft retired `approvedApplication` to read-only on June 30, 2026) (#167).
+
 ## [1.6.2] - 2026-12-29
 
 ### Security
