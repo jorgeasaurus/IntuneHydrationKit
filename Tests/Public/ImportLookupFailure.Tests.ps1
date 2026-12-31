@@ -14,6 +14,7 @@ BeforeDiscovery {
         @{ Name = 'Import-IntuneConditionalAccessPolicy'; Parameters = @{} }
         @{ Name = 'Import-IntuneNotificationTemplate'; Parameters = @{} }
         @{ Name = 'Import-IntuneRemediation'; Parameters = @{} }
+        @{ Name = 'Import-IntuneWindowsUpdatePolicy'; Parameters = @{} }
     )
 
     $deleteImporters = @(
@@ -27,6 +28,7 @@ BeforeDiscovery {
         @{ Name = 'Import-IntuneConditionalAccessPolicy'; Parameters = @{ RemoveExisting = $true } }
         @{ Name = 'Import-IntuneNotificationTemplate'; Parameters = @{ RemoveExisting = $true } }
         @{ Name = 'Import-IntuneRemediation'; Parameters = @{ RemoveExisting = $true } }
+        @{ Name = 'Import-IntuneWindowsUpdatePolicy'; Parameters = @{ RemoveExisting = $true } }
     )
 }
 
@@ -44,6 +46,7 @@ Describe 'Import when existing objects cannot be listed' {
         Mock Start-Sleep -ModuleName IntuneHydrationKit
         Mock Test-WindowsDriverUpdateLicense { $true } -ModuleName IntuneHydrationKit
         Mock Test-WindowsRemediationLicense { $true } -ModuleName IntuneHydrationKit
+        Mock Test-WindowsAutopatchLicense { $true } -ModuleName IntuneHydrationKit
         Mock Get-HydrationEnabledServicePlan { @([pscustomobject]@{ ServicePlanName = 'AAD_PREMIUM_P2' }) } -ModuleName IntuneHydrationKit
         Mock Invoke-GraphBatchOperation {
             foreach ($item in $Items) { [pscustomobject]@{ Name = $item.Name; Action = 'Created'; Status = 'Success' } }
@@ -59,6 +62,7 @@ Describe 'Import when existing objects cannot be listed' {
         @{ Name = 'Import-IntuneAppProtectionPolicy' }
         @{ Name = 'Import-IntuneDeviceFilter' }
         @{ Name = 'Import-IntuneMobileApp' }
+        @{ Name = 'Import-IntuneWindowsUpdatePolicy' }
     ) {
         $script:failedOnce = @{}
         Mock Invoke-MgGraphRequest {
@@ -108,6 +112,7 @@ Describe 'Import when existing objects cannot be listed' {
     It '<Name> should skip an item read before a later page failed' -ForEach @(
         @{ Name = 'Import-IntuneDeviceFilter' }
         @{ Name = 'Import-IntuneNotificationTemplate' }
+        @{ Name = 'Import-IntuneWindowsUpdatePolicy' }
     ) {
         $script:SeenName = @(& $Name -Confirm:$false -WarningAction SilentlyContinue)[0].Name
         Mock Invoke-MgGraphRequest {
@@ -256,5 +261,30 @@ Describe 'Delete mode when existing objects cannot be listed' {
         $createFailure = @(Import-IntuneEnrollmentProfile -TemplatePath $macTemplateDir -Platform @('macOS') -Confirm:$false -WarningAction SilentlyContinue)
         @($createFailure | Where-Object { $_.Action -eq 'Failed' }) | Should -HaveCount 1
         Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0 -Exactly -ParameterFilter { $Method -eq 'POST' }
+    }
+
+    It 'Import-IntuneEnrollmentProfile should report Failed when iOS DEP onboarding settings or token profiles cannot be listed' {
+        $iosTemplateDir = Join-Path $TestDrive 'IOSEnrollment'
+        New-Item -Path $iosTemplateDir -ItemType Directory -Force | Out-Null
+        @{
+            '@odata.type' = '#microsoft.graph.depIOSEnrollmentProfile'
+            displayName   = 'iOS ADE Test Profile'
+            description   = 'Imported by Intune Hydration Kit'
+        } | ConvertTo-Json | Set-Content -Path (Join-Path $iosTemplateDir 'iOS-ADE.json')
+
+        # Case 1: depOnboardingSettings list fails
+        $depSettingsFailure = @(Import-IntuneEnrollmentProfile -TemplatePath $iosTemplateDir -Platform @('iOS') -RemoveExisting -Confirm:$false -WarningAction SilentlyContinue)
+        @($depSettingsFailure | Where-Object { $_.Action -eq 'Failed' }).Name | Should -Contain 'iOS DEP onboarding settings'
+
+        # Case 2: depOnboardingSettings succeeds, per-token enrollmentProfiles list fails
+        Mock Invoke-MgGraphRequest {
+            if ($Uri -notlike '*enrollmentProfiles*') {
+                return @{ value = @(@{ id = 'tok-1'; displayName = 'ABM Token 1' }) }
+            }
+            throw 'Service unavailable'
+        } -ModuleName IntuneHydrationKit
+
+        $tokenFailure = @(Import-IntuneEnrollmentProfile -TemplatePath $iosTemplateDir -Platform @('iOS') -RemoveExisting -Confirm:$false -WarningAction SilentlyContinue)
+        @($tokenFailure | Where-Object { $_.Action -eq 'Failed' }).Name | Should -Contain 'iOS DEP enrollment profiles (ABM Token 1)'
     }
 }

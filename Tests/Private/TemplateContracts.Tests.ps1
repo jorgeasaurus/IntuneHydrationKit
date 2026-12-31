@@ -897,6 +897,50 @@ Describe 'Bundled template @odata.bind contract' {
             $enrollmentNames.Add($name) | Should -BeTrue -Because "Duplicate Enrollment template name: $name"
         }
 
+        # Apple ADE enrollment profiles (iOS/iPadOS and macOS) - resolved against ABM token at runtime
+        $expectedAdeTemplates = [ordered]@{
+            'iOS-ADE-Enrollment-Profile.json'   = '#microsoft.graph.depIOSEnrollmentProfile'
+            'macOS-ADE-Enrollment-Profile.json' = '#microsoft.graph.depMacOSEnrollmentProfile'
+        }
+        foreach ($fileName in $expectedAdeTemplates.Keys) {
+            $adePath = Join-Path $templatesRoot "Enrollment/$fileName"
+            Test-Path -LiteralPath $adePath -PathType Leaf | Should -BeTrue -Because $fileName
+            $ade = Get-Content -LiteralPath $adePath -Raw | ConvertFrom-Json -Depth 20
+
+            [string]$ade.'@odata.type' | Should -BeExactly $expectedAdeTemplates[$fileName] -Because $fileName
+            [string]::IsNullOrWhiteSpace([string]$ade.displayName) | Should -BeFalse -Because $fileName
+            [string]::IsNullOrWhiteSpace([string]$ade.description) | Should -BeFalse -Because $fileName
+            $ade.isDefault | Should -BeFalse -Because "$fileName should not override an existing tenant default ADE profile"
+            $ade.isMandatory | Should -BeTrue -Because $fileName
+            $ade.supervisedModeEnabled | Should -BeTrue -Because $fileName
+            $ade.profileRemovalDisabled | Should -BeTrue -Because $fileName
+            $ade.requiresUserAuthentication | Should -BeTrue -Because $fileName
+            $ade.configurationWebUrl | Should -BeTrue -Because "$fileName should use Setup Assistant with modern authentication"
+            $ade.enableAuthenticationViaCompanyPortal | Should -BeFalse -Because $fileName
+
+            # Must not embed ABM tokens, VPP tokens, or hardcoded local admin credentials
+            foreach ($forbiddenProp in 'id', 'depOnboardingSettingId', 'companyPortalVppTokenId', 'adminAccountPassword') {
+                $ade.PSObject.Properties[$forbiddenProp] | Should -BeNullOrEmpty -Because "$fileName must not hardcode $forbiddenProp"
+            }
+
+            $skipKeys = @($ade.enabledSkipKeys)
+            $skipKeys.Count | Should -BeGreaterThan 0 -Because $fileName
+            @($skipKeys | Select-Object -Unique).Count | Should -Be $skipKeys.Count -Because "$fileName enabledSkipKeys must not contain duplicates"
+
+            $adePlaceholders = @(& $script:HydrationModule { param($Policy) Get-HydrationTemplatePlaceholder -PolicyContent $Policy } $ade)
+            $adePlaceholders | Should -BeNullOrEmpty -Because "$fileName must not ship unfilled placeholders"
+
+            if ($fileName -eq 'iOS-ADE-Enrollment-Profile.json') {
+                [string]$ade.iTunesPairingMode | Should -BeExactly 'disallow'
+                $ade.enableSharedIPad | Should -BeFalse
+            } else {
+                # Without a provisioned local admin password, Apple MDM requires primary account creation to stay enabled and admin-capable
+                $ade.skipPrimarySetupAccountCreation | Should -BeFalse
+                $ade.setPrimarySetupAccountAsRegularUser | Should -BeFalse
+                $ade.usePlatformSSODuringSetupAssistant | Should -BeFalse -Because 'configurationWebUrl and usePlatformSSODuringSetupAssistant are mutually exclusive'
+            }
+        }
+
         # Conditional Access starter pack - NEVER enabled in bundled templates
         $caFiles = @(Get-ChildItem -LiteralPath (Join-Path $templatesRoot 'ConditionalAccess') -Filter '*.json' -File)
         $caFiles.Count | Should -BeGreaterThan 0
@@ -977,5 +1021,36 @@ Describe 'Bundled template @odata.bind contract' {
                 @($parseErrors) | Should -BeNullOrEmpty -Because $scriptPath
             }
         }
+
+        # Windows update policies
+        $windowsUpdateFiles = @(Get-ChildItem -LiteralPath (Join-Path $templatesRoot 'WindowsUpdates') -Filter '*.json' -File)
+        $windowsUpdateFiles.Count | Should -BeGreaterThan 0
+        $windowsUpdateNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $expectedFeatureVersions = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        $qualityHotpatchStates = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        foreach ($file in $windowsUpdateFiles) {
+            $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 100
+            [string]::IsNullOrWhiteSpace([string]$json.displayName) | Should -BeFalse -Because $file.FullName
+            [string]::IsNullOrWhiteSpace([string]$json.description) | Should -BeFalse -Because $file.FullName
+            $odataType = [string]$json.'@odata.type'
+            $odataType | Should -BeIn @('#microsoft.graph.windowsFeatureUpdateProfile', '#microsoft.graph.windowsQualityUpdatePolicy') -Because $file.FullName
+            if ($odataType -eq '#microsoft.graph.windowsFeatureUpdateProfile') {
+                [string]::IsNullOrWhiteSpace([string]$json.featureUpdateVersion) | Should -BeFalse -Because $file.FullName
+                [void]$expectedFeatureVersions.Add([string]$json.featureUpdateVersion)
+            } else {
+                $json.hotpatchEnabled | Should -BeOfType [bool] -Because $file.FullName
+                @($json.approvalSettings).Count | Should -BeGreaterThan 0 -Because $file.FullName
+                [void]$qualityHotpatchStates.Add([string]$json.hotpatchEnabled)
+            }
+            $json.PSObject.Properties['assignments'] | Should -BeNullOrEmpty -Because "Template '$($file.Name)' must be unassigned"
+            if ($json.PSObject.Properties['roleScopeTagIds']) {
+                @($json.roleScopeTagIds | Where-Object { [string]$_ -ne '0' }) | Should -BeNullOrEmpty -Because $file.FullName
+            }
+            $windowsUpdateNames.Add([string]$json.displayName) | Should -BeTrue -Because "Duplicate WindowsUpdates template name: $($json.displayName)"
+        }
+        $expectedFeatureVersions.Contains('Windows 11, version 25H2') | Should -BeTrue
+        $expectedFeatureVersions.Contains('Windows 11, version 26H2') | Should -BeTrue
+        $qualityHotpatchStates.Contains('True') | Should -BeTrue -Because 'a hotpatch quality update policy is bundled'
+        $qualityHotpatchStates.Contains('False') | Should -BeTrue -Because 'a standard quality update policy is bundled'
     }
 }

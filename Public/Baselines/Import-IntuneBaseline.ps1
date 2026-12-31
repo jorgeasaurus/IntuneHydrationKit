@@ -1,11 +1,12 @@
 function Import-IntuneBaseline {
     <#
     .SYNOPSIS
-        Imports OpenIntuneBaseline, Apple software update, or Endpoint Privilege Management policies from bundled templates
+        Imports OpenIntuneBaseline, Apple software update, Endpoint Privilege Management, or Windows maintenance window policies from bundled templates
     .DESCRIPTION
-        Imports OpenIntuneBaseline policies from the Templates/OpenIntuneBaseline directory, or
-        Apple declarative device management (DDM) software update policies from Templates/AppleUpdates, or
-        Windows Endpoint Privilege Management (EPM) policies from Templates/EndpointPrivilegeManagement.
+        Imports OpenIntuneBaseline policies from the Templates/OpenIntuneBaseline directory,
+        Apple declarative device management (DDM) software update policies from Templates/AppleUpdates,
+        Windows Endpoint Privilege Management (EPM) policies from Templates/EndpointPrivilegeManagement, or
+        Windows update maintenance window policies from Templates/MaintenanceWindows.
         Templates with unfilled placeholders (such as REPLACE_TARGET_OS_VERSION) are skipped.
         EPM templates are skipped when the tenant has no Endpoint Privilege Management add-on,
         Microsoft Intune Suite, or Microsoft 365 E5 license.
@@ -13,10 +14,10 @@ function Import-IntuneBaseline {
     .PARAMETER BaselinePath
         Path to the template directory (defaults to Templates/<TemplateSetName>)
     .PARAMETER TemplateSetName
-        Bundled template set to import: OpenIntuneBaseline (default), AppleUpdates, or
-        EndpointPrivilegeManagement. Sets the default BaselinePath and the names used in logs
-        and results. Other sets use the type '<TemplateSetName>/<OS>/<folder>' and
-        '<TemplateSetName>Policy', such as 'AppleUpdatesPolicy'.
+        Bundled template set to import: OpenIntuneBaseline (default), AppleUpdates,
+        EndpointPrivilegeManagement, or MaintenanceWindows. Sets the default BaselinePath and the
+        names used in logs and results. Sets other than OpenIntuneBaseline use the result type
+        '<TemplateSetName>/<OS>/<folder>' and '<TemplateSetName>Policy', such as 'AppleUpdatesPolicy'.
     .PARAMETER TenantId
         Target tenant ID (uses connected tenant if not specified)
     .PARAMETER ImportMode
@@ -38,6 +39,8 @@ function Import-IntuneBaseline {
         Import-IntuneBaseline -TemplateSetName AppleUpdates -Platform iOS -WhatIf
     .EXAMPLE
         Import-IntuneBaseline -TemplateSetName EndpointPrivilegeManagement -WhatIf
+    .EXAMPLE
+        Import-IntuneBaseline -TemplateSetName MaintenanceWindows -Platform Windows -WhatIf
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -59,7 +62,7 @@ function Import-IntuneBaseline {
         [switch]$RemoveExisting,
 
         [Parameter()]
-        [ValidateSet('OpenIntuneBaseline', 'AppleUpdates', 'EndpointPrivilegeManagement')]
+        [ValidateSet('OpenIntuneBaseline', 'AppleUpdates', 'EndpointPrivilegeManagement', 'MaintenanceWindows')]
         [string]$TemplateSetName = 'OpenIntuneBaseline'
     )
 

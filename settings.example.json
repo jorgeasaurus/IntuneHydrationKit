@@ -28,10 +28,12 @@
         "deviceFilters": true,
         "conditionalAccess": true,
         "mobileApps": true,
+        "windowsUpdates": true,
         "cisBaselines": false,
         "appleUpdates": false,
         "remediations": false,
-        "endpointPrivilegeManagement": false
+        "endpointPrivilegeManagement": false,
+        "maintenanceWindows": false
     },
     "mobileApps": {
         "presetId": null,

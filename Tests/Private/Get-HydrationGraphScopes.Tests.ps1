@@ -80,4 +80,16 @@ Describe 'Get-HydrationGraphScopes' {
             $scopes | Should -Not -Contain 'Group.ReadWrite.All'
         }
     }
+
+    It 'Should request DeviceManagementConfiguration.ReadWrite.All for windowsUpdates' {
+        InModuleScope IntuneHydrationKit {
+            $scopes = Get-HydrationGraphScopes -Imports @{ windowsUpdates = $true } -Create
+
+            $scopes | Should -Contain 'Organization.Read.All'
+            $scopes | Should -Contain 'LicenseAssignment.Read.All'
+            $scopes | Should -Contain 'DeviceManagementConfiguration.ReadWrite.All'
+            $scopes | Should -Not -Contain 'DeviceManagementApps.ReadWrite.All'
+            $scopes | Should -Not -Contain 'Group.ReadWrite.All'
+        }
+    }
 }

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "moduleVersion": "1.6.2",
   "hashAlgorithm": "sha256 of the text as UTF-8 without BOM and with LF line endings; .png files as raw bytes",
-  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "endpointPrivilegeManagement", "enrollmentProfiles", "mobileApps", "notificationTemplates", "openIntuneBaseline", "remediations", "staticGroups"],
+  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "endpointPrivilegeManagement", "enrollmentProfiles", "maintenanceWindows", "mobileApps", "notificationTemplates", "openIntuneBaseline", "remediations", "staticGroups", "windowsUpdates"],
   "graphScopes": ["Application.Read.All", "DeviceManagementApps.ReadWrite.All", "DeviceManagementConfiguration.ReadWrite.All", "DeviceManagementManagedDevices.ReadWrite.All", "DeviceManagementScripts.ReadWrite.All", "DeviceManagementServiceConfig.ReadWrite.All", "Directory.ReadWrite.All", "Group.ReadWrite.All", "LicenseAssignment.Read.All", "Organization.Read.All", "Policy.Read.All", "Policy.ReadWrite.ConditionalAccess"],
   "win32Upload": {"terminalStateSuffixes":["Failed","TimedOut"],"sameUrlAuthRetryDelaysMs":[2000,4000,8000,16000,16000],"appAttempts":3,"appRemovalWaitDelaysMs":[2000,4000,8000,16000,30000],"renewalRefusedMessage":"SAS renewal can not be started","contentNotCommittedMessage":"cannot be updated before the first content version is committed"},
   "categories": {
@@ -831,12 +831,14 @@
       }
     },
     "Enrollment": {
-      "count": 4,
+      "count": 6,
       "files": {
         "Windows-Autopilot-Device-Preparation-UserDriven.json": "7f434ee084c3155ef825d7a38e5d327a123cd445710753f6365266c165672bd9",
         "Windows-Autopilot-Profile.json": "bb15da2f53173b946ea0843aceae5386a90858c68abcfc94e5f9a31878d0c703",
         "Windows-ESP-Profile.json": "6eeeab3ee57158776943180dd1298446c5488f79e8ba767493d88ebe706e0095",
-        "Windows-Self-Deploy-Autopilot-Profile.json": "a9756de094c2e594f22f80974f5d588f23ec1a420e7746278cb15bdeaea9a31e"
+        "Windows-Self-Deploy-Autopilot-Profile.json": "a9756de094c2e594f22f80974f5d588f23ec1a420e7746278cb15bdeaea9a31e",
+        "iOS-ADE-Enrollment-Profile.json": "0a3949ca4b3d519e4f8775fbd811cf81365d7d8997a41758245a087f1e221e9b",
+        "macOS-ADE-Enrollment-Profile.json": "f182facfda2c7b3deb55fca16dcd0827d7d6516da9b168882fac341184d13a19"
       }
     },
     "Filters": {
@@ -853,6 +855,13 @@
         "macOS-Architecture-Filters.json": "4725a119e6b3e8d96490f2addc6d8ea39718b31f70d18681f920b4cb41bd6a29",
         "macOS-Filters.json": "4039df7e2987894066534e4ac21646d8d0ce8a332fec83d32f141df7cae5c475",
         "macOS-OSVersion-Filters.json": "4bc5961f79028dfedd9d0d0b3d4ba70b086a7ab1cb684175ee1d37bb5f25b243"
+      }
+    },
+    "MaintenanceWindows": {
+      "count": 2,
+      "files": {
+        "WINDOWS/IntuneManagement/SettingsCatalog/Win - Maintenance Window - Monthly Fourth Saturday.json": "deefc32972cca5f7e2b9eb7bb1f51943c140ed509cf15a574f0b4226585070b5",
+        "WINDOWS/IntuneManagement/SettingsCatalog/Win - Maintenance Window - Weekly Sunday Overnight.json": "7c3c1564a7ee00f347644bb27e12bd711e765a49cf00e209ef18b30e3f9d31b8"
       }
     },
     "MobileApps": {
@@ -1081,6 +1090,15 @@
       "count": 1,
       "files": {
         "Static-Groups.json": "b4d750764a26850186c71ef659a83e94679b38373cd273aba98e40ec624ef15f"
+      }
+    },
+    "WindowsUpdates": {
+      "count": 4,
+      "files": {
+        "Windows-Feature-Update-25H2.json": "bb71c09655ea84be380479e9b5f7ccb8833646614ad4b309c6f2de48ff55079c",
+        "Windows-Feature-Update-26H2.json": "e7cf0cf46ddad34dd8ecf4ef2de5510b93a169c19b646cedd067a7f87783effd",
+        "Windows-Quality-Update-Hotpatch.json": "b422a0512744c7504a8e5c431954543f1e53e5757f264860e599f7e592e9deea",
+        "Windows-Quality-Update-Standard.json": "cf2e413660b1fefe3d248de2d65d105ad698b38fe9d58be84188e0bfc5d6236e"
       }
     }
   }
