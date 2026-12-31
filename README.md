@@ -67,7 +67,7 @@ These counts reflect the bundled template set at the time of the latest validate
 | Enrollment Profiles | 6 | Autopilot deployment profiles, Enrollment Status Page, Autopilot device preparation, and Apple ADE profiles for iOS/iPadOS and macOS (skipped when no Apple Business Manager enrollment token is configured) |
 | Cloud PKI Certificates | 14 | [Microsoft Cloud PKI](https://learn.microsoft.com/en-us/intune/cloud-pki/) root and issuing CA, plus unassigned trusted root certificate, trusted issuing CA certificate, and SCEP user certificate profiles for Windows, macOS, iOS/iPadOS, and Android Enterprise fully managed. Requires the Cloud PKI license; skipped when it is missing |
 | Conditional Access | 23 | [Starter pack policy templates](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policy-common) (created disabled) |
-| Windows Updates | 2 | Windows feature update policies pinning Windows 11 25H2 and 26H2 (created unassigned; requires Windows Autopatch entitlement) |
+| Windows Updates | 4 | Unassigned Windows feature update policies pinning Windows 11 25H2 and 26H2, plus Windows quality update policies (standard and hotpatch). Need a Windows license with the Windows Autopatch entitlement (Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 F3, or Microsoft 365 Business Premium) and are skipped without one. Hotpatch also needs Windows 11 Enterprise 24H2 or later with virtualization-based security (VBS) running |
 
 #### Cloud PKI and SCEP Certificate Profiles
 
@@ -317,7 +317,7 @@ Get-Help Invoke-IntuneHydration -Detailed
 | `-ConditionalAccess` | Process Conditional Access starter pack |
 | `-MobileApps` | Process mobile apps |
 | `-Remediations` | Process Windows remediation script packages (device health scripts) |
-| `-WindowsUpdates` | Process Windows update policies |
+| `-WindowsUpdates` | Process Windows update policies (feature updates and quality updates, including hotpatch) |
 | `-All` | Enable all targets |
 | `-Platform` | Filter supported resource types by platform |
 | `-ReportOutputPath` | Write reports to a custom folder |

@@ -1,0 +1,39 @@
+{
+    "@odata.type": "#microsoft.graph.windowsQualityUpdatePolicy",
+    "displayName": "Windows Quality Updates - Hotpatch",
+    "description": "Windows quality update policy with hotpatch on: eligible devices install monthly security updates without a restart in hotpatch months, and take a baseline update with a restart each quarter. Created unassigned. Hotpatch needs Windows 11 Enterprise 24H2 or later, virtualization-based security (VBS) running, and on Arm64 devices CHPE turned off (HotPatchRestrictions=1); devices that do not qualify get the standard cumulative update. Requires Intune Plan 1 and a Windows license with the Windows Autopatch entitlement (Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 F3, or Microsoft 365 Business Premium).",
+    "roleScopeTagIds": [
+        "0"
+    ],
+    "hotpatchEnabled": true,
+    "approvalSettings": [
+        {
+            "@odata.type": "#microsoft.graph.windowsQualityUpdateApprovalSetting",
+            "windowsQualityUpdateCadence": "monthly",
+            "windowsQualityUpdateCategory": "security",
+            "approvalMethodType": "automatic",
+            "deferredDeploymentInDay": 0
+        },
+        {
+            "@odata.type": "#microsoft.graph.windowsQualityUpdateApprovalSetting",
+            "windowsQualityUpdateCadence": "monthly",
+            "windowsQualityUpdateCategory": "nonSecurity",
+            "approvalMethodType": "automatic",
+            "deferredDeploymentInDay": 7
+        },
+        {
+            "@odata.type": "#microsoft.graph.windowsQualityUpdateApprovalSetting",
+            "windowsQualityUpdateCadence": "outOfBand",
+            "windowsQualityUpdateCategory": "security",
+            "approvalMethodType": "automatic",
+            "deferredDeploymentInDay": 0
+        },
+        {
+            "@odata.type": "#microsoft.graph.windowsQualityUpdateApprovalSetting",
+            "windowsQualityUpdateCadence": "outOfBand",
+            "windowsQualityUpdateCategory": "nonSecurity",
+            "approvalMethodType": "automatic",
+            "deferredDeploymentInDay": 7
+        }
+    ]
+}

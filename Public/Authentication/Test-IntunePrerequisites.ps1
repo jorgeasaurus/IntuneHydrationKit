@@ -124,7 +124,7 @@
 
         if ($windowsUpdatesSelected -and -not (Test-WindowsAutopatchLicense -EnabledPlans $enabledPlans)) {
             $notes.Add([PSCustomObject]@{
-                    Message     = 'Windows Autopatch license not detected. Windows feature update templates will be skipped (requires Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 Business Premium, or Microsoft 365 F3).'
+                    Message     = 'Windows Autopatch license not detected. Windows feature and quality update templates will be skipped (requires Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 Business Premium, or Microsoft 365 F3).'
                     DetailLines = @()
                 })
         }

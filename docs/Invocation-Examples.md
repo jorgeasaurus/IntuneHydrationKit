@@ -32,7 +32,7 @@ Use `Get-Help Invoke-IntuneHydration -Detailed` for the live source of truth. Th
 | `-ConditionalAccess` | Process Conditional Access starter pack |
 | `-MobileApps` | Process mobile apps |
 | `-Remediations` | Process Windows remediation script packages (device health scripts) |
-| `-WindowsUpdates` | Process Windows update policies |
+| `-WindowsUpdates` | Process Windows update policies (feature updates and quality updates, including hotpatch) |
 | `-All` | Enable all targets |
 | `-Platform` | Filter supported resource types by platform |
 | `-ReportOutputPath` | Write reports to a custom folder |

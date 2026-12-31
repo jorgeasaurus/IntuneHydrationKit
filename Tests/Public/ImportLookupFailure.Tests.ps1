@@ -112,6 +112,7 @@ Describe 'Import when existing objects cannot be listed' {
     It '<Name> should skip an item read before a later page failed' -ForEach @(
         @{ Name = 'Import-IntuneDeviceFilter' }
         @{ Name = 'Import-IntuneNotificationTemplate' }
+        @{ Name = 'Import-IntuneWindowsUpdatePolicy' }
     ) {
         $script:SeenName = @(& $Name -Confirm:$false -WarningAction SilentlyContinue)[0].Name
         Mock Invoke-MgGraphRequest {

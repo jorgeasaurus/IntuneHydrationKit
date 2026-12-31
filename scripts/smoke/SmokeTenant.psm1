@@ -36,6 +36,7 @@ $script:SmokeCollections = @(
     [ordered]@{ Path = 'deviceManagement/intents'; Name = 'displayName'; Modified = 'lastModifiedDateTime' }
     [ordered]@{ Path = 'deviceManagement/windowsDriverUpdateProfiles'; Name = 'displayName'; Modified = 'lastModifiedDateTime' }
     [ordered]@{ Path = 'deviceManagement/windowsFeatureUpdateProfiles'; Name = 'displayName'; Modified = 'lastModifiedDateTime' }
+    [ordered]@{ Path = 'deviceManagement/windowsQualityUpdatePolicies'; Name = 'displayName'; Modified = 'lastModifiedDateTime' }
     [ordered]@{ Path = 'identity/conditionalAccess/policies'; Name = 'displayName'; Modified = 'modifiedDateTime' }
     [ordered]@{ Path = 'deviceAppManagement/iosManagedAppProtections'; Name = 'displayName'; Modified = 'lastModifiedDateTime' }
     [ordered]@{ Path = 'deviceAppManagement/androidManagedAppProtections'; Name = 'displayName'; Modified = 'lastModifiedDateTime' }
@@ -67,6 +68,7 @@ $script:SmokeLicensedCollections = @{
     'deviceManagement/deviceHealthScripts'          = 'Windows Enterprise E3 or E5 (proactive remediations)'
     'deviceManagement/windowsDriverUpdateProfiles'  = 'a Windows driver update licence'
     'deviceManagement/windowsFeatureUpdateProfiles' = 'a Windows Autopatch licence'
+    'deviceManagement/windowsQualityUpdatePolicies' = 'a Windows Autopatch licence'
 }
 
 # Properties the inventory records besides id, name and the timestamp, per collection.
