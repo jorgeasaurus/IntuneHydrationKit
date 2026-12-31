@@ -21,11 +21,16 @@
             "settingInstance": {
                 "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingCollectionInstance",
                 "settingDefinitionId": "device_vendor_msft_maintenancewindows_workloadtype",
-                "settingInstanceTemplateReference": null,
+                "settingInstanceTemplateReference": {
+                    "settingInstanceTemplateId": "a582b4f4-3a25-474b-8425-4de7a0b4363d"
+                },
                 "choiceSettingCollectionValue": [
                     {
                         "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue",
-                        "settingValueTemplateReference": null,
+                        "settingValueTemplateReference": {
+                            "settingValueTemplateId": "66ab3b65-4c46-4380-aa60-b05250a86b4d",
+                            "useTemplateDefault": false
+                        },
                         "value": "device_vendor_msft_maintenancewindows_workloadtype_1",
                         "children": []
                     }
@@ -38,10 +43,15 @@
             "settingInstance": {
                 "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
                 "settingDefinitionId": "device_vendor_msft_maintenancewindows_enablemaintenancewindows",
-                "settingInstanceTemplateReference": null,
+                "settingInstanceTemplateReference": {
+                    "settingInstanceTemplateId": "1604f223-5f9b-47f0-9906-4c624c2f3d06"
+                },
                 "choiceSettingValue": {
                     "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue",
-                    "settingValueTemplateReference": null,
+                    "settingValueTemplateReference": {
+                        "settingValueTemplateId": "32a09fc8-4de9-481b-b2f6-8ea8f8a1462f",
+                        "useTemplateDefault": false
+                    },
                     "value": "device_vendor_msft_maintenancewindows_enablemaintenancewindows_1",
                     "children": [
                         {

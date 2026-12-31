@@ -12,6 +12,28 @@ BeforeAll {
         param($ChoiceInstance, [string]$Name)
         @($ChoiceInstance.choiceSettingValue.children | Where-Object { $_.settingDefinitionId -eq "$script:DefinitionPrefix$Name" })
     }
+
+    # Setting template IDs from configurationPolicyTemplates/376dba80-ed56-46a7-9975-a655e95ff24c_1/settingTemplates.
+    # Graph rejects a template policy whose root settings omit these with "TemplateReference not found for SettingInstance".
+    function Assert-MaintenanceWindowRootTemplateReference {
+        param($Settings)
+        $workload = $Settings[0].settingInstance
+        $workload.settingDefinitionId | Should -BeExactly "${script:DefinitionPrefix}workloadtype"
+        $workload.settingInstanceTemplateReference.settingInstanceTemplateId | Should -BeExactly 'a582b4f4-3a25-474b-8425-4de7a0b4363d'
+        @($workload.choiceSettingCollectionValue) | Should -HaveCount 1
+        $workload.choiceSettingCollectionValue[0].settingValueTemplateReference.settingValueTemplateId | Should -BeExactly '66ab3b65-4c46-4380-aa60-b05250a86b4d'
+        $workload.choiceSettingCollectionValue[0].settingValueTemplateReference.useTemplateDefault | Should -BeFalse
+
+        $enabled = $Settings[1].settingInstance
+        $enabled.settingDefinitionId | Should -BeExactly "${script:DefinitionPrefix}enablemaintenancewindows"
+        $enabled.settingInstanceTemplateReference.settingInstanceTemplateId | Should -BeExactly '1604f223-5f9b-47f0-9906-4c624c2f3d06'
+        $enabled.choiceSettingValue.settingValueTemplateReference.settingValueTemplateId | Should -BeExactly '32a09fc8-4de9-481b-b2f6-8ea8f8a1462f'
+        $enabled.choiceSettingValue.settingValueTemplateReference.useTemplateDefault | Should -BeFalse
+
+        foreach ($child in @($enabled.choiceSettingValue.children)) {
+            $child.settingInstanceTemplateReference | Should -BeNullOrEmpty
+        }
+    }
 }
 
 AfterAll {
@@ -75,6 +97,13 @@ Describe 'Windows update maintenance window templates' {
         $duration | Should -BeLessOrEqual 24
         (Get-MaintenanceWindowChild $enabled 'startdate')[0].simpleSettingValue.value | Should -Match '^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$'
         (Get-MaintenanceWindowChild $enabled 'starttime')[0].simpleSettingValue.value | Should -Match '^([01]\d|2[0-3]):[0-5]\d$'
+    }
+
+    It 'Should carry the Maintenance windows setting template references on the root settings in <_>' -ForEach @(
+        'Win - Maintenance Window - Monthly Fourth Saturday'
+        'Win - Maintenance Window - Weekly Sunday Overnight'
+    ) {
+        Assert-MaintenanceWindowRootTemplateReference -Settings @($script:Templates[$_].settings)
     }
 
     It 'Should restrict installs and restarts to Sunday 23:00 for 4 hours in the weekly template' {
@@ -177,6 +206,12 @@ Describe 'Import-IntuneBaseline with the maintenance window templates' {
         @($body.settings | Where-Object { $_.PSObject.Properties['id'] }) | Should -HaveCount 0
         $weekly.BodyJson | Should -Match '"value":"device_vendor_msft_maintenancewindows_weeklydayselection_1"'
         $weekly.BodyJson | Should -Match '"settingDefinitionId":"device_vendor_msft_maintenancewindows_startdate","settingInstanceTemplateReference":null,"simpleSettingValue":\{[^}]*"value":"2027-01-03"'
+        Assert-MaintenanceWindowRootTemplateReference -Settings @($body.settings)
+
+        $monthly = $script:CapturedItems | Where-Object { $_.Name -eq '[IHD] Win - Maintenance Window - Monthly Fourth Saturday' }
+        $monthlyBody = $monthly.BodyJson | ConvertFrom-Json
+        $monthlyBody.templateReference.templateId | Should -BeExactly '376dba80-ed56-46a7-9975-a655e95ff24c_1'
+        Assert-MaintenanceWindowRootTemplateReference -Settings @($monthlyBody.settings)
     }
 
     It 'Should delete only kit-tagged maintenance window policies with a template name when -RemoveExisting' {
