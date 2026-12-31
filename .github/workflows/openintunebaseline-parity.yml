@@ -66,7 +66,7 @@ jobs:
           cp -R "$macos_upstream_path/MACOS/IntuneManagement" "$BASELINE_PATH/MACOS/IntuneManagement"
 
           # releases.json records the bundled macOS commit; upstream main does not carry that field.
-          if ! grep -q '"commit":' "$BASELINE_PATH/releases.json"; then
+          if ! grep -q "\"commit\": \"$UPSTREAM_MACOS_COMMIT\"" "$BASELINE_PATH/releases.json"; then
             sed -i "/\"branch\": \"$UPSTREAM_MACOS_BRANCH\",/a\\          \"commit\": \"$UPSTREAM_MACOS_COMMIT\"," "$BASELINE_PATH/releases.json"
           fi
 
