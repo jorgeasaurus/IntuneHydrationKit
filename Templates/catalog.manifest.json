@@ -879,8 +879,8 @@
     "MaintenanceWindows": {
       "count": 2,
       "files": {
-        "WINDOWS/IntuneManagement/SettingsCatalog/Win - Maintenance Window - Monthly Fourth Saturday.json": "deefc32972cca5f7e2b9eb7bb1f51943c140ed509cf15a574f0b4226585070b5",
-        "WINDOWS/IntuneManagement/SettingsCatalog/Win - Maintenance Window - Weekly Sunday Overnight.json": "7c3c1564a7ee00f347644bb27e12bd711e765a49cf00e209ef18b30e3f9d31b8"
+        "WINDOWS/IntuneManagement/SettingsCatalog/Win - Maintenance Window - Monthly Fourth Saturday.json": "a62a0b9e7a853d8e818e4521d65f52ce67908e524a1dd91ed88d22394e618689",
+        "WINDOWS/IntuneManagement/SettingsCatalog/Win - Maintenance Window - Weekly Sunday Overnight.json": "c2eb3fc59384432a14a4a5209ebd08ec78c613df95456b6606d99ec55af717b2"
       }
     },
     "MobileApps": {
