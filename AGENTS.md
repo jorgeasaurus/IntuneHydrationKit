@@ -5,7 +5,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 ## Project Overview
 
 Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune tenants with best-practice defaults. It hydrates tenants with:
-- OpenIntuneBaseline policies (99 bundled JSON templates - no external download required)
+- OpenIntuneBaseline policies (111 bundled JSON templates - no external download required)
 - CIS Baselines (724 bundled benchmark-derived policies)
 - Apple Software Updates (4 DDM policies: latest-version and targeted-version enforcement for macOS and iOS/iPadOS)
 - Compliance Baseline Pack (10 multi-platform policies)
@@ -16,7 +16,7 @@ Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune ten
 - Notification Templates (3 compliance warning templates)
 - Mobile Apps (8 legacy templates plus 28 WinGet Win32 app templates)
 - Windows Remediations (2 unassigned device health script packages: Disk Cleanup and Time Synchronization, with bundled detection and remediation scripts)
-- Conditional Access Starter Pack (21 policies, all disabled by default)
+- Conditional Access Starter Pack (23 policies, all disabled by default)
 
 Uses Microsoft Graph API via `Invoke-MgGraphRequest` (only `Microsoft.Graph.Authentication` module required). Most resources are prefixed with `[IHD] ` for instant identification; mobile apps and WinGet apps append ` - [IHD]`. Created objects are tagged with a hydration kit marker for safe deletion.
 

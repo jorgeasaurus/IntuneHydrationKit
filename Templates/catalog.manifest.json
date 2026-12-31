@@ -783,7 +783,7 @@
       }
     },
     "ConditionalAccess": {
-      "count": 21,
+      "count": 23,
       "files": {
         "Block access for unknown or unsupported device platform.json": "2d28a3a7409a9cffe036dfbfb28a8f2a9a2e91bbfbfb580ead5cdcae3ccb3dc2",
         "Block access to Office365 apps for users with insider risk.json": "d3fadc1aee727f8bf2bfa7a8213b071fe36501f814d8250c5c5c7b7413963931",
@@ -793,6 +793,8 @@
         "Block legacy authentication.json": "ec6a382b1c50acfd12a9cced1975619deed1d5de731db856266fd395171c0107",
         "No persistent browser session.json": "4fc3213b9616e3389a9f69013aceccaedd697095d69413143a107b58eb3bdea2",
         "Require MDM-enrolled and compliant device to access cloud apps for all users (Preview).json": "f2c2f22b1347d870412586610816f2ef06d5b4b0396df09976a3493ce6c4a3da",
+        "Require app protection policy.json": "b20a761b6aaf9aaa3626d797a00badbe909868c7d086a04b105a652478bd0228",
+        "Require compliant device.json": "046e2dac68eca86c1e460703e6e8b2197d8f4f14f4ed80d5ad12f3da0f8ef090",
         "Require compliant or hybrid Azure AD joined device for admins.json": "243c873fd535284e7cb631b304fa1e9673127a75f9886d2fc0b689520ae507fd",
         "Require compliant or hybrid Azure AD joined device or multifactor authentication for all users.json": "73740aa5839e82607006e091fad46463e0a6e8b4791fdfdfcb3cd6574e7c2265",
         "Require multifactor authentication for Azure management.json": "5d8d2b35ec8d2475d00821ef641e13a3ad5dbf3072b7c026c708f7db2f1cc83d",
@@ -937,11 +939,22 @@
       }
     },
     "OpenIntuneBaseline": {
-      "count": 105,
+      "count": 116,
       "files": {
         "BYOD/IntuneManagement/AppProtection/Android - OIB - App Protection - U - BYOD L2+ - v2.0.json": "f12c02435632891fe2bb4355b620214b71b982f6c32b0c7d2242e0bd7b26c95e",
         "BYOD/IntuneManagement/AppProtection/iOS - OIB - App Protection - U - BYOD L2+ - v2.0.json": "f5ea06eff631dcfaf8a30a092593c37abcfe47c58f2fa8602fdd600780561878",
         "BYOD/PolicyManifest.json": "ff61ff537020ac0cb6d887027b6b8dc855b6f6f9e978da24df73bbaab4e57694",
+        "IOS/IntuneManagement/CompliancePolicies/iOS - OIB - CP - Device Health - U - Block Jailbroken - v1.0.json": "6315a2dcfd87385f9d05a0fc91f437a925526c2c0df52b1591ae75af15c565d7",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - OIB - SC - Authentication - D - Enterprise SSO - v1.0.json": "dba86e5076359b9cea345fed80bf42d75af6f3024b6e5b679831082f7087e9ec",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - OIB - SC - Device Security - D - App Store - v1.0.json": "0d5012e807a7a82b8d7edbb539562bb2582a4109499c6023b0adb12284f0c1d1",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - OIB - SC - Device Security - D - Apple Intelligence - v1.0.json": "1a0f7cab49bf722ff15cf533f9942bf6cc12c52dc2d1077d9793f69eccd12cb0",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - OIB - SC - Device Security - D - Cloud and Storage - v1.0.json": "5edbf5a4c0cf0c87a6efc0a1a94c3e1c75647465dfa6297cef2c973f33fae440",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - OIB - SC - Device Security - D - Lock Screen - v1.0.json": "e7405c66cb3b2365d61b562a21614e6c746be2f2fd4d8a3586c761a4bde1e9fc",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - OIB - SC - Device Security - D - Password - v1.0.json": "b9d0474d45d2d35fbabf4faa477abe3d7e90af1ae4829a1e1784ebeff98a1ebf",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - OIB - SC - Device Security - D - Security Hardening - v1.0.json": "ec8c6fb416a1e5508b5ed550a28f575e38b599cce9a8c259d2ad8e5e066b9c10",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - OIB - SC - Updates - D - Update Configuration - v1.0.json": "233dbdfe4ab35e150580379ee921c97e8403914618ce8551bba1313f8d373b24",
+        "IOS/LICENSE.txt": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "IOS/PolicyManifest.json": "0ab262123d905332602c2c6bc41ff4eb593fc68879c0d3ad7a8e2ef9bb6a5bf3",
         "MACOS/IntuneManagement/CompliancePolicies/MacOS - OIB - Compliance - U - Device Health - v1.0.json": "7d333c90aa66d479667297c37a4d2b39721f14393910a1db304bce65df490b3c",
         "MACOS/IntuneManagement/CompliancePolicies/MacOS - OIB - Compliance - U - Device Security - v1.0.json": "277eadc5cf4028a3add9a72205be9669c8a90e972a27c19e68f8ff56e4b37661",
         "MACOS/IntuneManagement/CompliancePolicies/MacOS - OIB - Compliance - U - Password - v1.0.json": "400412ca23f6807cd60aa5fdf27806625e63a92c5ef569639c60f97c7e5492b4",
@@ -1043,7 +1056,7 @@
         "WINDOWS365/IntuneManagement/CompliancePolicies/Win365 - OIB - Compliance - U - Device Health - v1.0.json": "d2016fa4cafa65a1f9396a7cf0467273fad80385aaa45197db2274d3a5e1edf4",
         "WINDOWS365/IntuneManagement/SettingsCatalog/Win365 - OIB - Device Security - D - Connectivity Settings - v1.0.json": "e27b4a786f33eb129cff785403569392c30f0edff805e16939517b5313c08261",
         "WINDOWS365/IntuneManagement/SettingsCatalog/Win365 - OIB - Device Security - D - Resource Redirection - v1.0.json": "5a2bdb4c0b7ddb2b3d0821f1e96b924e4d24638d3b69599080a3cc9c17ece63e",
-        "releases.json": "e54d2cfdea8b60c24b8f48a76623665490cfc24b34683ba5e5b9bbeb932dffca"
+        "releases.json": "7c7f1da43e54fd41346ea23e804f27f6369f5112cea2acd0b2f34db18234592e"
       }
     },
     "Remediations": {
