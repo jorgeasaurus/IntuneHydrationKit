@@ -31,6 +31,7 @@
         "windowsUpdates": true,
         "cisBaselines": false,
         "appleUpdates": false,
+        "securityBaselines": false,
         "remediations": false,
         "endpointPrivilegeManagement": false,
         "maintenanceWindows": false,

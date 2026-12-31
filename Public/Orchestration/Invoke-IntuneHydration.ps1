@@ -71,6 +71,9 @@ function Invoke-IntuneHydration {
         Process CIS benchmark baseline policies
     .PARAMETER AppleUpdates
         Process Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS
+    .PARAMETER SecurityBaselines
+        Process the Microsoft 365 Apps for Enterprise and Microsoft Defender for Endpoint security baselines (Windows).
+        The Defender for Endpoint baseline is skipped when the tenant has no Defender for Endpoint license.
     .PARAMETER CloudPki
         Process the Microsoft Cloud PKI root and issuing CA with trusted certificate and SCEP certificate profiles (requires the Cloud PKI license)
     .PARAMETER MaintenanceWindows
@@ -266,6 +269,11 @@ function Invoke-IntuneHydration {
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
         [Parameter(ParameterSetName = 'AccessToken')]
+        [switch]$SecurityBaselines,
+
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$CloudPki,
 
         [Parameter(ParameterSetName = 'Interactive')]
@@ -383,6 +391,7 @@ function Invoke-IntuneHydration {
             MobileApps            = $MobileApps
             CISBaselines          = $CISBaselines
             AppleUpdates          = $AppleUpdates
+            SecurityBaselines     = $SecurityBaselines
             CloudPki              = $CloudPki
             MaintenanceWindows    = $MaintenanceWindows
             Remediations          = $Remediations
@@ -689,6 +698,26 @@ function Invoke-IntuneHydration {
             }
             $maintenanceWindowResults = @((Import-IntuneBaseline @maintenanceWindowParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'maintenanceWindows')
             $allResults += $maintenanceWindowResults
+        }
+
+        # Step 5f: Microsoft security baselines (Microsoft 365 Apps, Defender for Endpoint)
+        if ($settings.imports.securityBaselines) {
+            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
+            $logParams = @{
+                Message = "Step 5f: $stepAction Microsoft security baseline policies"
+                Level   = 'Info'
+            }
+            Write-HydrationLog @logParams
+
+            $securityBaselineParams = @{
+                TemplateSetName = 'SecurityBaselines'
+                RemoveExisting  = $RemoveExisting
+                WhatIf          = $effectiveWhatIfEnabled
+                Platform        = $platformFilters.SecurityBaselines
+                Verbose         = $effectiveVerboseEnabled
+            }
+            $securityBaselineResults = @((Import-IntuneBaseline @securityBaselineParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'securityBaselines')
+            $allResults += $securityBaselineResults
         }
 
         # Step 6: Compliance Templates

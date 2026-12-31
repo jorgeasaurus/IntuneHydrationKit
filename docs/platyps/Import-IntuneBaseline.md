@@ -8,7 +8,7 @@ schema: 2.0.0
 # Import-IntuneBaseline
 
 ## SYNOPSIS
-Imports OpenIntuneBaseline, Apple software update, Endpoint Privilege Management, or Windows maintenance window policies from bundled templates
+Imports OpenIntuneBaseline, Apple software update, Microsoft security baseline, Endpoint Privilege Management, or Windows maintenance window policies from bundled templates
 
 ## SYNTAX
 
@@ -21,9 +21,14 @@ Import-IntuneBaseline [[-BaselinePath] <String>] [[-TenantId] <String>] [[-Platf
 ## DESCRIPTION
 Imports OpenIntuneBaseline policies from the Templates/OpenIntuneBaseline directory,
 Apple declarative device management (DDM) software update policies from Templates/AppleUpdates,
-Windows Endpoint Privilege Management (EPM) policies from Templates/EndpointPrivilegeManagement, or
-Windows update maintenance window policies from Templates/MaintenanceWindows.
+the Microsoft 365 Apps for Enterprise and Microsoft Defender for Endpoint security baselines from
+Templates/SecurityBaselines, Windows Endpoint Privilege Management (EPM) policies from
+Templates/EndpointPrivilegeManagement, or Windows update maintenance window policies from
+Templates/MaintenanceWindows.
+Security baselines keep their baseline template reference.
 Templates with unfilled placeholders (such as REPLACE_TARGET_OS_VERSION) are skipped.
+The Defender for Endpoint security baseline is skipped when the tenant has no
+Defender for Endpoint license (WINDEFATP, MDE_LITE, or MDE_SMB service plan).
 EPM templates are skipped when the tenant has no Endpoint Privilege Management add-on,
 Microsoft Intune Suite, or Microsoft 365 E5 license.
 Supports Settings Catalog, Device Configuration, Compliance, and Update policies.
@@ -129,9 +134,9 @@ Accept wildcard characters: False
 ```
 
 ### -TemplateSetName
-Bundled template set to import: OpenIntuneBaseline (default), AppleUpdates, EndpointPrivilegeManagement, or MaintenanceWindows.
+Bundled template set to import: OpenIntuneBaseline (default), AppleUpdates, SecurityBaselines, EndpointPrivilegeManagement, or MaintenanceWindows.
 Sets the default BaselinePath and the names used in logs and results.
-Sets other than OpenIntuneBaseline use the result type '<TemplateSetName>/<OS>/<folder>' and '<TemplateSetName>Policy', such as 'AppleUpdatesPolicy'.
+Sets other than OpenIntuneBaseline use the result type '<TemplateSetName>/<OS>/<folder>' and '<TemplateSetName>Policy', such as 'AppleUpdatesPolicy' or 'SecurityBaselinesPolicy'.
 
 ```yaml
 Type: String

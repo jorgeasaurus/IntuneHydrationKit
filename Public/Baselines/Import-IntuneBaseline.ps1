@@ -1,23 +1,28 @@
 function Import-IntuneBaseline {
     <#
     .SYNOPSIS
-        Imports OpenIntuneBaseline, Apple software update, Endpoint Privilege Management, or Windows maintenance window policies from bundled templates
+        Imports OpenIntuneBaseline, Apple software update, Microsoft security baseline, Endpoint Privilege Management, or Windows maintenance window policies from bundled templates
     .DESCRIPTION
         Imports OpenIntuneBaseline policies from the Templates/OpenIntuneBaseline directory,
         Apple declarative device management (DDM) software update policies from Templates/AppleUpdates,
-        Windows Endpoint Privilege Management (EPM) policies from Templates/EndpointPrivilegeManagement, or
-        Windows update maintenance window policies from Templates/MaintenanceWindows.
+        the Microsoft 365 Apps for Enterprise and Microsoft Defender for Endpoint security baselines from
+        Templates/SecurityBaselines, Windows Endpoint Privilege Management (EPM) policies from
+        Templates/EndpointPrivilegeManagement, or Windows update maintenance window policies from
+        Templates/MaintenanceWindows. Security baselines keep their baseline template reference.
         Templates with unfilled placeholders (such as REPLACE_TARGET_OS_VERSION) are skipped.
+        The Defender for Endpoint security baseline is skipped when the tenant has no
+        Defender for Endpoint license (WINDEFATP, MDE_LITE, or MDE_SMB service plan).
         EPM templates are skipped when the tenant has no Endpoint Privilege Management add-on,
         Microsoft Intune Suite, or Microsoft 365 E5 license.
         Supports Settings Catalog, Device Configuration, Compliance, and Update policies.
     .PARAMETER BaselinePath
         Path to the template directory (defaults to Templates/<TemplateSetName>)
     .PARAMETER TemplateSetName
-        Bundled template set to import: OpenIntuneBaseline (default), AppleUpdates,
+        Bundled template set to import: OpenIntuneBaseline (default), AppleUpdates, SecurityBaselines,
         EndpointPrivilegeManagement, or MaintenanceWindows. Sets the default BaselinePath and the
         names used in logs and results. Sets other than OpenIntuneBaseline use the result type
-        '<TemplateSetName>/<OS>/<folder>' and '<TemplateSetName>Policy', such as 'AppleUpdatesPolicy'.
+        '<TemplateSetName>/<OS>/<folder>' and '<TemplateSetName>Policy', such as 'AppleUpdatesPolicy'
+        or 'SecurityBaselinesPolicy'.
     .PARAMETER TenantId
         Target tenant ID (uses connected tenant if not specified)
     .PARAMETER ImportMode
@@ -37,6 +42,8 @@ function Import-IntuneBaseline {
         Import-IntuneBaseline -Platform Windows,macOS
     .EXAMPLE
         Import-IntuneBaseline -TemplateSetName AppleUpdates -Platform iOS -WhatIf
+    .EXAMPLE
+        Import-IntuneBaseline -TemplateSetName SecurityBaselines -WhatIf
     .EXAMPLE
         Import-IntuneBaseline -TemplateSetName EndpointPrivilegeManagement -WhatIf
     .EXAMPLE
@@ -62,7 +69,7 @@ function Import-IntuneBaseline {
         [switch]$RemoveExisting,
 
         [Parameter()]
-        [ValidateSet('OpenIntuneBaseline', 'AppleUpdates', 'EndpointPrivilegeManagement', 'MaintenanceWindows')]
+        [ValidateSet('OpenIntuneBaseline', 'AppleUpdates', 'SecurityBaselines', 'EndpointPrivilegeManagement', 'MaintenanceWindows')]
         [string]$TemplateSetName = 'OpenIntuneBaseline'
     )
 
@@ -104,6 +111,10 @@ function Import-IntuneBaseline {
     # Check Windows Driver Update license upfront (cached for all driver update profiles)
     $hasDriverUpdateLicense = $null  # Lazy-loaded when needed
     $hasEpmLicense = $null  # Lazy-loaded when an Endpoint Privilege Management template is prepared
+
+    # The Microsoft Defender for Endpoint security baseline needs a Defender for Endpoint license
+    $defenderBaselineTemplateBaseId = '49b8320f-e179-472e-8e2c-2fde00289ca2'
+    $hasDefenderLicense = $null  # Lazy-loaded when needed
 
     # Remove existing baseline policies if requested
     # SAFETY: Only delete policies that have "Imported by Intune Hydration Kit" in description
@@ -369,6 +380,24 @@ function Import-IntuneBaseline {
                         if (-not $hasDriverUpdateLicense) {
                             Write-HydrationLog -Message "  Skipped: $policyName - Missing Windows Driver Update license" -Level Warning
                             $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName" -Action 'Skipped' -Status 'Missing Windows Driver Update license (requires Windows E3/E5, M365 Business Premium, or equivalent)'
+                            continue
+                        }
+                    }
+
+                    # Check for Microsoft Defender for Endpoint license requirement (security baseline)
+                    $baselineTemplateId = if ($policyContent.PSObject.Properties['templateReference'] -and $policyContent.templateReference) { [string]$policyContent.templateReference.templateId } else { '' }
+                    if ($baselineTemplateId -like "${defenderBaselineTemplateBaseId}_*") {
+                        if ($null -eq $hasDefenderLicense) {
+                            Write-Verbose "Checking Microsoft Defender for Endpoint license..."
+                            $hasDefenderLicense = Test-DefenderForEndpointLicense
+                            if (-not $hasDefenderLicense) {
+                                Write-HydrationLog -Message "The Microsoft Defender for Endpoint security baseline requires a Microsoft Defender for Endpoint license (Plan 1, Plan 2, or Defender for Business)" -Level Warning
+                            }
+                        }
+
+                        if (-not $hasDefenderLicense) {
+                            Write-HydrationLog -Message "  Skipped: $policyName - Missing Microsoft Defender for Endpoint license" -Level Warning
+                            $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName" -Action 'Skipped' -Status 'Missing Microsoft Defender for Endpoint license (requires Defender for Endpoint Plan 1 or Plan 2, Defender for Business, or a suite that includes one)'
                             continue
                         }
                     }

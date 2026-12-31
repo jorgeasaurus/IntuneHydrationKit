@@ -191,6 +191,11 @@
                     "default": false,
                     "description": "Import Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS. Targeted-version templates are skipped until their placeholders are filled in."
                 },
+                "securityBaselines": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Import the Microsoft security baselines for Microsoft 365 Apps for Enterprise (Version 2512) and Microsoft Defender for Endpoint (Version 24H1) with Microsoft default values (Windows). The Defender for Endpoint baseline is skipped when the tenant has no Defender for Endpoint license."
+                },
                 "remediations": {
                     "type": "boolean",
                     "default": false,

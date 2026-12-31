@@ -8,6 +8,7 @@ Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune ten
 - OpenIntuneBaseline policies (110 bundled JSON templates - no external download required)
 - CIS Baselines (724 bundled benchmark-derived policies)
 - Apple Software Updates (4 DDM policies: latest-version and targeted-version enforcement for macOS and iOS/iPadOS)
+- Security Baselines (2 Microsoft security baselines: Microsoft 365 Apps for Enterprise v2512 and Defender for Endpoint 24H1)
 - Endpoint Privilege Management (2 Windows EPM policies: elevation settings and a user-confirmed elevation rule; license-gated)
 - Windows Update Maintenance Windows (2 policies: weekly and monthly windows; Windows 11 24H2 with KB5077181 or later)
 - Compliance Baseline Pack (11 multi-platform policies)
@@ -117,6 +118,7 @@ All JSON templates for import operations:
 
 - `Templates/OpenIntuneBaseline/` - Bundled baseline security policies (OS/PolicyType/policy.json structure)
 - `Templates/AppleUpdates/` - Apple DDM software update policies (MACOS/ and IOS/ folders, imported with `Import-IntuneBaseline -TemplateSetName AppleUpdates`; targeted-version templates keep `REPLACE_*` placeholders and are skipped until filled in)
+- `Templates/SecurityBaselines/` - Microsoft security baselines (WINDOWS/ folder, imported with `Import-IntuneBaseline -TemplateSetName SecurityBaselines`; each keeps its baseline `templateReference`, and the Defender for Endpoint baseline is skipped without a Defender for Endpoint license). Regenerate with `scripts/ConvertFrom-SecurityBaselineTemplate.ps1` from a `configurationPolicyTemplates` export
 - `Templates/EndpointPrivilegeManagement/` - Windows EPM elevation settings and elevation rules policies (WINDOWS/ folder, imported with `Import-IntuneBaseline -TemplateSetName EndpointPrivilegeManagement`; skipped without an EPM add-on, Intune Suite, or Microsoft 365 E5 license; the rule template keeps `REPLACE_*` placeholders and is skipped until filled in)
 - `Templates/MaintenanceWindows/` - Windows update maintenance window policies (WINDOWS/ folder, settings catalog policies on the Intune `Maintenance windows` template `376dba80-ed56-46a7-9975-a655e95ff24c_1`, imported with `Import-IntuneBaseline -TemplateSetName MaintenanceWindows`; devices need Windows 11, version 24H2 with KB5077181, build 26100.7840 or later)
 - `Templates/Compliance/` - Platform compliance policies (Windows, iOS, macOS, Android, Linux)
@@ -266,6 +268,7 @@ Private helper functions:
 - `Test-HydrationKitObject` - Check if object was created by this kit (via description marker)
 - `Get-ObfuscatedTenantId` - Obfuscate tenant ID for logging
 - `Test-WindowsDriverUpdateLicense` - Pre-check for Windows E3/E5 license for driver updates
+- `Test-DefenderForEndpointLicense` - Pre-check for a Defender for Endpoint license (WINDEFATP, MDE_LITE, MDE_SMB) for the Defender for Endpoint security baseline
 - `Test-WindowsRemediationLicense` - Pre-check for Windows Enterprise E3/E5, Education A3/A5, or VDA license for Intune Remediations
 - `Test-EndpointPrivilegeManagementLicense` - Pre-check for an EPM add-on, Intune Suite, or Microsoft 365 E5 license for EPM policies
 - `Get-PremiumP2ServicePlans` - Check for Azure AD Premium P2 license

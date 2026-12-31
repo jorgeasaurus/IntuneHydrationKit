@@ -63,6 +63,9 @@
     Process bundled CIS baseline policies
 .PARAMETER AppleUpdates
     Process Apple declarative device management (DDM) software update policies
+.PARAMETER SecurityBaselines
+    Process the Microsoft 365 Apps for Enterprise and Microsoft Defender for Endpoint security baselines (Windows).
+    The Defender for Endpoint baseline is skipped when the tenant has no Defender for Endpoint license.
 .PARAMETER CloudPki
     Process the Microsoft Cloud PKI root and issuing CA with trusted certificate and SCEP certificate profiles
 .PARAMETER MaintenanceWindows
@@ -222,6 +225,11 @@ param(
     [Parameter(ParameterSetName = 'ServicePrincipal')]
     [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$AppleUpdates,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$SecurityBaselines,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]

@@ -56,6 +56,7 @@ These counts reflect the bundled template set at the time of the latest validate
 | Device Filters | 44 | Platform, OS-version, architecture, manufacturer, VM, and join-type filters (Windows, macOS, iOS, Android) |
 | OpenIntuneBaseline | 110 | [OpenIntuneBaseline](https://github.com/jorgeasaurus/OpenIntuneBaseline) policies (Windows, macOS, iOS, Android) - bundled, no download required |
 | Apple Software Updates | 4 | Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS: enforce the latest version, or a targeted version by a deadline. Targeted-version templates are skipped until you fill in their `REPLACE_*` placeholders |
+| Security Baselines | 2 | Microsoft security baselines for Microsoft 365 Apps for Enterprise (Version 2512) and Microsoft Defender for Endpoint (Version 24H1) with Microsoft default values, linked to their baseline templates (Windows). The Defender for Endpoint baseline is skipped when the tenant has no Defender for Endpoint license |
 | Endpoint Privilege Management | 2 | Windows EPM elevation settings (EPM on, deny elevation requests that match no rule) and a user-confirmed elevation rule for one file. Requires the EPM add-on, Intune Suite, or Microsoft 365 E5; skipped when no such license is found. The rule template is skipped until you fill in its `REPLACE_*` placeholders |
 | Maintenance Windows | 2 | Windows update maintenance windows (Intune **Maintenance windows** template): a weekly Sunday overnight install and restart window, and a monthly fourth-Saturday window for all update actions. Covers quality, feature, hotpatch, driver, and firmware updates. Requires Windows 11, version 24H2 with KB5077181 (build 26100.7840) or later |
 | CIS Baselines | 724 | Bundled [IntuneBaselines](https://github.com/jorgeasaurus/IntuneBaselines) CIS benchmark-derived policies across Windows, macOS, iOS, Android, Edge, Chrome, and related administrative template workloads |
@@ -306,6 +307,7 @@ Get-Help Invoke-IntuneHydration -Detailed
 | `-OpenIntuneBaseline` | Process OpenIntuneBaseline policies |
 | `-CISBaselines` | Process bundled CIS baseline policies |
 | `-AppleUpdates` | Process Apple DDM software update policies (macOS, iOS/iPadOS) |
+| `-SecurityBaselines` | Process Microsoft 365 Apps and Defender for Endpoint security baselines (Windows) |
 | `-EndpointPrivilegeManagement` | Process Windows Endpoint Privilege Management elevation settings and elevation rules policies |
 | `-CloudPki` | Process the Cloud PKI root and issuing CA with trusted certificate and SCEP profiles (requires the Cloud PKI license) |
 | `-MaintenanceWindows` | Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later) |
@@ -539,6 +541,7 @@ Repair-IntuneBaselineScopeTag
 │   ├── EndpointPrivilegeManagement/
 │   ├── MaintenanceWindows/
 │   ├── OpenIntuneBaseline/
+│   ├── SecurityBaselines/
 │   ├── ConditionalAccess/
 │   ├── DynamicGroups/
 │   ├── Filters/

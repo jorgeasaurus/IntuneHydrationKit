@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "moduleVersion": "1.6.2",
   "hashAlgorithm": "sha256 of the text as UTF-8 without BOM and with LF line endings; .png files as raw bytes",
-  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "cloudPki", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "endpointPrivilegeManagement", "enrollmentProfiles", "maintenanceWindows", "mobileApps", "notificationTemplates", "openIntuneBaseline", "remediations", "staticGroups", "windowsUpdates"],
+  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "cloudPki", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "endpointPrivilegeManagement", "enrollmentProfiles", "maintenanceWindows", "mobileApps", "notificationTemplates", "openIntuneBaseline", "remediations", "securityBaselines", "staticGroups", "windowsUpdates"],
   "graphScopes": ["Application.Read.All", "DeviceManagementApps.ReadWrite.All", "DeviceManagementConfiguration.ReadWrite.All", "DeviceManagementManagedDevices.ReadWrite.All", "DeviceManagementScripts.ReadWrite.All", "DeviceManagementServiceConfig.ReadWrite.All", "Directory.ReadWrite.All", "Group.ReadWrite.All", "LicenseAssignment.Read.All", "Organization.Read.All", "Policy.Read.All", "Policy.ReadWrite.ConditionalAccess"],
   "win32Upload": {"terminalStateSuffixes":["Failed","TimedOut"],"sameUrlAuthRetryDelaysMs":[2000,4000,8000,16000,16000],"appAttempts":3,"appRemovalWaitDelaysMs":[2000,4000,8000,16000,30000],"renewalRefusedMessage":"SAS renewal can not be started","contentNotCommittedMessage":"cannot be updated before the first content version is committed"},
   "categories": {
@@ -1103,6 +1103,13 @@
         "Windows-Time-Sync/Windows-Time-Sync.json": "a5b79d6724ba6fdd3d654b3801b4f0117473750268b9ac4227e690d67258d97f",
         "Windows-Time-Sync/detect.ps1": "f65de66b1be79c649bec668d2393ecca44bab47c69baf03e84ef6aa62b134784",
         "Windows-Time-Sync/remediate.ps1": "e1a0790046064cc3f478f60bb2f9a9749d0b9dbd663a77e773f917c92827eb8f"
+      }
+    },
+    "SecurityBaselines": {
+      "count": 2,
+      "files": {
+        "WINDOWS/IntuneManagement/SettingsCatalog/Win - Security Baseline - Microsoft 365 Apps for Enterprise - Version 2512.json": "a6bfd488fa6d77b4d0075ba62505d75c7b84c37b9e42c72bb3e323978edcc3c8",
+        "WINDOWS/IntuneManagement/SettingsCatalog/Win - Security Baseline - Microsoft Defender for Endpoint - Version 24H1.json": "1e595c47e9b17e595a79a263261d6577cf26a77578d576c7cd91b6442ce7cfcf"
       }
     },
     "StaticGroups": {
