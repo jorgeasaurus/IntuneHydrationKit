@@ -86,5 +86,9 @@ function Get-HydrationGraphScopes {
         [void]$scopes.Add('DeviceManagementScripts.ReadWrite.All')
     }
 
-    return @($allScopes | Where-Object { $scopes.Contains($_) })
+    # Keep the default-set order, then add workload-only scopes (such as the Cloud PKI CA scope) that
+    # the default set leaves out so that a session without that workload does not need their consent.
+    $orderedScopes = @($allScopes | Where-Object { $scopes.Contains($_) })
+    $workloadOnlyScopes = @($scopes | Where-Object { $allScopes -notcontains $_ } | Sort-Object)
+    return @($orderedScopes + $workloadOnlyScopes)
 }

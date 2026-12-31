@@ -595,6 +595,33 @@ Describe 'Import-IntuneCloudPki' {
             $ca.Status | Should -BeLike '*not all certificate profiles were deleted*'
         }
 
+        It 'Should continue past already-deleted SCEP profiles but stop after a tenant-refused SCEP delete' -ForEach @(
+            @{ Status = 'Already deleted'; ExpectTrustedDelete = $true }
+            @{ Status = 'Tenant refused the delete'; ExpectTrustedDelete = $false }
+        ) {
+            $state = Set-CloudPkiTestState -Profiles $script:KitProfiles
+            $script:SkipStatus = $Status
+            Mock Invoke-HydrationDeleteCandidates {
+                foreach ($candidate in $Candidates) {
+                    if ($Label -like 'SCEP*') {
+                        New-HydrationResult -Name $candidate.Name -Type $ResultType -Action 'Skipped' -Status $script:SkipStatus
+                    } else {
+                        $script:CloudPkiTest.Deletes.Add($candidate.Url)
+                        New-HydrationResult -Name $candidate.Name -Type $ResultType -Action 'Deleted' -Status 'Success'
+                    }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $results = @(Import-IntuneCloudPki -RemoveExisting)
+
+            if ($ExpectTrustedDelete) {
+                @($state.Deletes) | Should -Be @('/deviceManagement/deviceConfigurations/trusted-win')
+            } else {
+                $state.Deletes | Should -HaveCount 0
+                ($results | Where-Object { $_.Type -eq 'TrustedCertificateProfile' }).Action | Should -BeExactly 'Skipped'
+            }
+        }
+
         It 'Should keep the root CA when the issuing CA delete is declined' {
             $state = Set-CloudPkiTestState -Cas @(
                 (New-TestCa -Id 'root-1' -Name '[IHD] Cloud PKI Root CA' -Type 'rootCertificationAuthority')

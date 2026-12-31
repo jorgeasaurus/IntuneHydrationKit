@@ -215,7 +215,7 @@ Graph API calls use batch operations for performance (~61% faster than sequentia
 "Organization.Read.All"
 ```
 
-The `cloudPki` import also requests `DeviceManagementCloudCA.ReadWrite.All` (Cloud PKI CA list, read, create, and delete); it is not in the default scope set.
+The `cloudPki` import also requests `DeviceManagementCloudCA.ReadWrite.All` (Cloud PKI CA list and read); it is not in the default scope set.
 
 ## Exported Functions
 
