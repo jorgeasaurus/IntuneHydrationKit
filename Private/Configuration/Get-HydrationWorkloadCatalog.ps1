@@ -40,6 +40,12 @@ function Get-HydrationWorkloadCatalog {
             PlatformNeutral = $false
         }
         [pscustomobject]@{
+            ImportKey       = 'securityBaselines'
+            FilterKey       = 'SecurityBaselines'
+            Platforms       = @('Windows')
+            PlatformNeutral = $false
+        }
+        [pscustomobject]@{
             ImportKey       = 'complianceTemplates'
             FilterKey       = 'Compliance'
             Platforms       = @('Windows', 'macOS', 'iOS', 'Android', 'Linux')

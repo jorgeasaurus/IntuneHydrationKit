@@ -54,6 +54,7 @@ function Get-HydrationGraphScopes {
         mobileApps            = @('DeviceManagementApps.ReadWrite.All')
         cisBaselines          = @('DeviceManagementConfiguration.ReadWrite.All')
         appleUpdates          = @('DeviceManagementConfiguration.ReadWrite.All')
+        securityBaselines     = @('DeviceManagementConfiguration.ReadWrite.All')
     }
 
     foreach ($importKey in $Imports.Keys) {

@@ -8,6 +8,7 @@ Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune ten
 - OpenIntuneBaseline policies (99 bundled JSON templates - no external download required)
 - CIS Baselines (724 bundled benchmark-derived policies)
 - Apple Software Updates (4 DDM policies: latest-version and targeted-version enforcement for macOS and iOS/iPadOS)
+- Security Baselines (2 Microsoft security baselines: Microsoft 365 Apps for Enterprise v2512 and Defender for Endpoint 24H1)
 - Compliance Baseline Pack (10 multi-platform policies)
 - Enrollment Profiles (Autopilot, Self-Deploy, ESP, macOS DEP, Device Preparation)
 - Dynamic Group Suite (50 groups) and Static Groups (5 groups)
@@ -112,6 +113,7 @@ All JSON templates for import operations:
 
 - `Templates/OpenIntuneBaseline/` - Bundled baseline security policies (OS/PolicyType/policy.json structure)
 - `Templates/AppleUpdates/` - Apple DDM software update policies (MACOS/ and IOS/ folders, imported with `Import-IntuneBaseline -TemplateSetName AppleUpdates`; targeted-version templates keep `REPLACE_*` placeholders and are skipped until filled in)
+- `Templates/SecurityBaselines/` - Microsoft security baselines (WINDOWS/ folder, imported with `Import-IntuneBaseline -TemplateSetName SecurityBaselines`; each keeps its baseline `templateReference`, and the Defender for Endpoint baseline is skipped without a Defender for Endpoint license). Regenerate with `scripts/ConvertFrom-SecurityBaselineTemplate.ps1` from a `configurationPolicyTemplates` export
 - `Templates/Compliance/` - Platform compliance policies (Windows, iOS, macOS, Android, Linux)
 - `Templates/Enrollment/` - Autopilot, ESP, macOS DEP, and Device Preparation profiles
 - `Templates/DynamicGroups/` - OS, Manufacturer, and Autopilot group definitions
@@ -248,6 +250,7 @@ Private helper functions:
 - `Test-HydrationKitObject` - Check if object was created by this kit (via description marker)
 - `Get-ObfuscatedTenantId` - Obfuscate tenant ID for logging
 - `Test-WindowsDriverUpdateLicense` - Pre-check for Windows E3/E5 license for driver updates
+- `Test-DefenderForEndpointLicense` - Pre-check for a Defender for Endpoint license (WINDEFATP, MDE_LITE, MDE_SMB) for the Defender for Endpoint security baseline
 - `Get-PremiumP2ServicePlans` - Check for Azure AD Premium P2 license
 - `Test-ConditionalAccessPolicyRequiresP2` - Detect CA policies needing P2 license
 - `Test-ConditionalAccessPolicyRequiresPreview` - Detect CA policies needing preview features
