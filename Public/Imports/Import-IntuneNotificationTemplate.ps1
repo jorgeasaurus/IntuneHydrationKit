@@ -3,11 +3,16 @@ function Import-IntuneNotificationTemplate {
     .SYNOPSIS
         Imports notification message templates from JSON templates
     .DESCRIPTION
-        Reads templates from Templates/Notifications and creates notificationMessageTemplates with localized messages.
+        Reads templates from Templates/Notifications (including First Alert, Second Alert, and Final Alert compliance warning templates) and creates notificationMessageTemplates with localized messages.
     .PARAMETER TemplatePath
         Path to the notifications template directory (defaults to Templates/Notifications)
     .EXAMPLE
         Import-IntuneNotificationTemplate
+    .NOTES
+        Imported notification templates are not automatically attached to existing compliance policies.
+        Attach them in the Microsoft Intune admin center under Devices > Compliance > [policy] > Properties > Actions for noncompliance > Edit by adding "Send email to end user" actions for each warning stage.
+    .LINK
+        https://learn.microsoft.com/en-us/intune/intune-service/protect/actions-for-noncompliance
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(

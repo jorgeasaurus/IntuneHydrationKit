@@ -1,0 +1,15 @@
+{
+    "displayName": "Final Alert",
+    "brandingOptions": "includeCompanyLogo,includeCompanyName,includeContactInformation",
+    "roleScopeTagIds": [
+        "0"
+    ],
+    "localizedMessages": [
+        {
+            "isDefault": true,
+            "locale": "en-US",
+            "messageTemplate": "This is your final warning that your device is non-compliant. Please check Company Portal or contact IT immediately to resolve the issue.\nYour access to company resources will be blocked if the device is not brought into compliance.",
+            "subject": "Final Warning"
+        }
+    ]
+}
