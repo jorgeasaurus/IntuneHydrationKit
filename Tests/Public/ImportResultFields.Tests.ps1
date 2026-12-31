@@ -92,11 +92,18 @@ Describe 'TemplatePath on import results' {
     }
 
     It 'Should give every enrollment dry-run result the template file it came from' {
-        $results = @(Import-IntuneEnrollmentProfile -Platform 'Windows' -WhatIf)
+        $windowsResults = @(Import-IntuneEnrollmentProfile -Platform 'Windows' -WhatIf)
+        $windowsTemplatePaths = @(Get-TemplateRelativePath -Folder 'Enrollment' | Where-Object { $_ -like 'Enrollment/Windows-*' })
 
-        $results | Should -HaveCount 4
-        $results.Action | Sort-Object -Unique | Should -Be 'WouldCreate'
-        ($results.TemplatePath | Sort-Object) | Should -Be (Get-TemplateRelativePath -Folder 'Enrollment' | Sort-Object)
+        $windowsResults | Should -HaveCount 4
+        $windowsResults.Action | Sort-Object -Unique | Should -Be 'WouldCreate'
+        ($windowsResults.TemplatePath | Sort-Object) | Should -Be ($windowsTemplatePaths | Sort-Object)
+
+        $allResults = @(Import-IntuneEnrollmentProfile -Platform 'All' -WhatIf)
+
+        $allResults | Should -HaveCount 6
+        ($allResults.TemplatePath | Sort-Object) | Should -Be (Get-TemplateRelativePath -Folder 'Enrollment' | Sort-Object)
+        @($allResults | Where-Object { $_.Action -eq 'Skipped' -and $_.Status -eq 'No DEP token configured' }) | Should -HaveCount 2
     }
 }
 

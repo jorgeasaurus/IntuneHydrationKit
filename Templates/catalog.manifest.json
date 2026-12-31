@@ -824,12 +824,14 @@
       }
     },
     "Enrollment": {
-      "count": 4,
+      "count": 6,
       "files": {
         "Windows-Autopilot-Device-Preparation-UserDriven.json": "7f434ee084c3155ef825d7a38e5d327a123cd445710753f6365266c165672bd9",
         "Windows-Autopilot-Profile.json": "bb15da2f53173b946ea0843aceae5386a90858c68abcfc94e5f9a31878d0c703",
         "Windows-ESP-Profile.json": "6eeeab3ee57158776943180dd1298446c5488f79e8ba767493d88ebe706e0095",
-        "Windows-Self-Deploy-Autopilot-Profile.json": "a9756de094c2e594f22f80974f5d588f23ec1a420e7746278cb15bdeaea9a31e"
+        "Windows-Self-Deploy-Autopilot-Profile.json": "a9756de094c2e594f22f80974f5d588f23ec1a420e7746278cb15bdeaea9a31e",
+        "iOS-ADE-Enrollment-Profile.json": "0a3949ca4b3d519e4f8775fbd811cf81365d7d8997a41758245a087f1e221e9b",
+        "macOS-ADE-Enrollment-Profile.json": "f182facfda2c7b3deb55fca16dcd0827d7d6516da9b168882fac341184d13a19"
       }
     },
     "Filters": {

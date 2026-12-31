@@ -257,4 +257,29 @@ Describe 'Delete mode when existing objects cannot be listed' {
         @($createFailure | Where-Object { $_.Action -eq 'Failed' }) | Should -HaveCount 1
         Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0 -Exactly -ParameterFilter { $Method -eq 'POST' }
     }
+
+    It 'Import-IntuneEnrollmentProfile should report Failed when iOS DEP onboarding settings or token profiles cannot be listed' {
+        $iosTemplateDir = Join-Path $TestDrive 'IOSEnrollment'
+        New-Item -Path $iosTemplateDir -ItemType Directory -Force | Out-Null
+        @{
+            '@odata.type' = '#microsoft.graph.depIOSEnrollmentProfile'
+            displayName   = 'iOS ADE Test Profile'
+            description   = 'Imported by Intune Hydration Kit'
+        } | ConvertTo-Json | Set-Content -Path (Join-Path $iosTemplateDir 'iOS-ADE.json')
+
+        # Case 1: depOnboardingSettings list fails
+        $depSettingsFailure = @(Import-IntuneEnrollmentProfile -TemplatePath $iosTemplateDir -Platform @('iOS') -RemoveExisting -Confirm:$false -WarningAction SilentlyContinue)
+        @($depSettingsFailure | Where-Object { $_.Action -eq 'Failed' }).Name | Should -Contain 'iOS DEP onboarding settings'
+
+        # Case 2: depOnboardingSettings succeeds, per-token enrollmentProfiles list fails
+        Mock Invoke-MgGraphRequest {
+            if ($Uri -notlike '*enrollmentProfiles*') {
+                return @{ value = @(@{ id = 'tok-1'; displayName = 'ABM Token 1' }) }
+            }
+            throw 'Service unavailable'
+        } -ModuleName IntuneHydrationKit
+
+        $tokenFailure = @(Import-IntuneEnrollmentProfile -TemplatePath $iosTemplateDir -Platform @('iOS') -RemoveExisting -Confirm:$false -WarningAction SilentlyContinue)
+        @($tokenFailure | Where-Object { $_.Action -eq 'Failed' }).Name | Should -Contain 'iOS DEP enrollment profiles (ABM Token 1)'
+    }
 }
