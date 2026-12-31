@@ -1,0 +1,11 @@
+{
+    "@odata.type": "#microsoft.graph.windowsFeatureUpdateProfile",
+    "displayName": "Windows 11 26H2 Feature Update",
+    "description": "Pins targeted Windows devices to Windows 11, version 26H2 until an administrator changes the policy. Created unassigned; requires a Windows Autopatch entitlement (Business Premium, A3+, E3+, or F3).",
+    "featureUpdateVersion": "Windows 11, version 26H2",
+    "installFeatureUpdatesOptional": false,
+    "installLatestWindows10OnWindows11IneligibleDevice": false,
+    "roleScopeTagIds": [
+        "0"
+    ]
+}

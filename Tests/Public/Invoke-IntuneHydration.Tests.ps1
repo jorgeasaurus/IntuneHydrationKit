@@ -248,6 +248,14 @@ Describe 'Invoke-IntuneHydration' {
             $param | Should -Not -BeNullOrEmpty
             $param.ParameterType | Should -Be ([switch])
         }
+
+        It 'Should have WindowsUpdates switch parameter' {
+            $command = Get-Command Invoke-IntuneHydration
+            $param = $command.Parameters['WindowsUpdates']
+
+            $param | Should -Not -BeNullOrEmpty
+            $param.ParameterType | Should -Be ([switch])
+        }
     }
 
     Context 'Settings File Validation' {
@@ -328,6 +336,7 @@ Describe 'Invoke-IntuneHydration' {
             Mock Import-IntuneMobileApp { @() } -ModuleName IntuneHydrationKit
             Mock Import-IntuneWinGetApp { @() } -ModuleName IntuneHydrationKit
             Mock Import-IntuneRemediation { @() } -ModuleName IntuneHydrationKit
+            Mock Import-IntuneWindowsUpdatePolicy { @() } -ModuleName IntuneHydrationKit
             Mock New-IntuneDynamicGroup -ModuleName IntuneHydrationKit
             Mock Get-ChildItem { @() } -ModuleName IntuneHydrationKit
 
@@ -746,6 +755,7 @@ Describe 'Invoke-IntuneHydration' {
             Mock Import-IntuneMobileApp { @() } -ModuleName IntuneHydrationKit
             Mock Import-IntuneWinGetApp { @() } -ModuleName IntuneHydrationKit
             Mock Import-IntuneRemediation { @() } -ModuleName IntuneHydrationKit
+            Mock Import-IntuneWindowsUpdatePolicy { @() } -ModuleName IntuneHydrationKit
             Mock Import-CISBaseline { @() } -ModuleName IntuneHydrationKit
             Mock New-IntuneDynamicGroup { @{ Action = 'Created'; Id = 'test-id' } } -ModuleName IntuneHydrationKit
             Mock Invoke-GroupBatchImport { @() } -ModuleName IntuneHydrationKit
@@ -797,6 +807,20 @@ Describe 'Invoke-IntuneHydration' {
             Invoke-IntuneHydration -TenantId '12345678-1234-1234-1234-123456789abc' -Interactive -Create -Remediations -WhatIf
 
             Should -Invoke Import-IntuneRemediation -ModuleName IntuneHydrationKit -Times 1
+        }
+
+        It 'Should call Import-IntuneWindowsUpdatePolicy when WindowsUpdates is enabled' {
+            Invoke-IntuneHydration -TenantId '12345678-1234-1234-1234-123456789abc' -Interactive -Create -WindowsUpdates -WhatIf
+
+            Should -Invoke Import-IntuneWindowsUpdatePolicy -ModuleName IntuneHydrationKit -Times 1 -ParameterFilter {
+                $WhatIf -eq $true
+            }
+        }
+
+        It 'Should skip WindowsUpdates when selected platform is unsupported' {
+            Invoke-IntuneHydration -TenantId '12345678-1234-1234-1234-123456789abc' -Interactive -Create -WindowsUpdates -Platform macOS -WhatIf
+
+            Should -Invoke Import-IntuneWindowsUpdatePolicy -ModuleName IntuneHydrationKit -Times 0
         }
 
         It 'Should call WinGet and scoped legacy mobile app importers when MobileApps is enabled' {
@@ -867,6 +891,7 @@ Describe 'Invoke-IntuneHydration' {
             Should -Invoke Import-IntuneConditionalAccessPolicy -ModuleName IntuneHydrationKit -Times 1
             Should -Invoke Import-IntuneWinGetApp -ModuleName IntuneHydrationKit -Times 1
             Should -Invoke Import-IntuneRemediation -ModuleName IntuneHydrationKit -Times 1
+            Should -Invoke Import-IntuneWindowsUpdatePolicy -ModuleName IntuneHydrationKit -Times 1
         }
 
         It 'Should call Import-IntuneBaseline without BaselinePath parameter' {

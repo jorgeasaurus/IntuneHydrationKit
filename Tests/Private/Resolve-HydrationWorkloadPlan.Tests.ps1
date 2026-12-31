@@ -21,6 +21,7 @@ Describe 'Get-HydrationWorkloadCatalog' {
             'enrollmentProfiles'
             'mobileApps'
             'remediations'
+            'windowsUpdates'
             'notificationTemplates'
             'conditionalAccess'
         )
@@ -73,6 +74,7 @@ Describe 'Resolve-HydrationWorkloadPlan' {
         $imports = @{
             mobileApps            = $true
             remediations          = $true
+            windowsUpdates        = $true
             deviceFilters         = $true
             appProtection         = $true
             enrollmentProfiles    = $true
@@ -89,6 +91,7 @@ Describe 'Resolve-HydrationWorkloadPlan' {
 
         $result.Imports.mobileApps | Should -BeFalse
         $result.Imports.remediations | Should -BeFalse
+        $result.Imports.windowsUpdates | Should -BeFalse
         $result.Imports.deviceFilters | Should -BeFalse
         $result.Imports.appProtection | Should -BeFalse
         $result.Imports.enrollmentProfiles | Should -BeFalse
@@ -100,6 +103,7 @@ Describe 'Resolve-HydrationWorkloadPlan' {
         $result.Imports.notificationTemplates | Should -BeTrue
         $result.Imports.conditionalAccess | Should -BeTrue
         $result.PlatformFilters.MobileApps | Should -BeNullOrEmpty
+        $result.PlatformFilters.WindowsUpdates | Should -BeNullOrEmpty
         $result.PlatformFilters.Compliance | Should -Be @('Linux')
         $result.PlatformFilters.CISBaseline | Should -Be @('Linux')
     }
@@ -122,16 +126,29 @@ Describe 'Resolve-HydrationWorkloadPlan' {
 
     It 'Should keep All as the platform filter for platform-scoped workloads' {
         $imports = @{
-            deviceFilters = $true
-            mobileApps    = $true
+            deviceFilters  = $true
+            mobileApps     = $true
+            windowsUpdates = $true
         }
 
         $result = Resolve-HydrationWorkloadPlan -Imports $imports -Platforms All
 
         $result.PlatformFilters.DeviceFilters | Should -Be @('All')
         $result.PlatformFilters.MobileApps | Should -Be @('All')
+        $result.PlatformFilters.WindowsUpdates | Should -Be @('All')
         $result.Imports.deviceFilters | Should -BeTrue
         $result.Imports.mobileApps | Should -BeTrue
+        $result.Imports.windowsUpdates | Should -BeTrue
+    }
+
+    It 'Should keep windowsUpdates enabled only when Windows is selected' {
+        $windowsResult = Resolve-HydrationWorkloadPlan -Imports @{ windowsUpdates = $true } -Platforms Windows
+        $macResult = Resolve-HydrationWorkloadPlan -Imports @{ windowsUpdates = $true } -Platforms macOS
+
+        $windowsResult.Imports.windowsUpdates | Should -BeTrue
+        $windowsResult.PlatformFilters.WindowsUpdates | Should -Be @('Windows')
+        $macResult.Imports.windowsUpdates | Should -BeFalse
+        $macResult.PlatformFilters.WindowsUpdates | Should -BeNullOrEmpty
     }
 
     It 'Should disable platform-neutral workloads during platform-scoped delete' {

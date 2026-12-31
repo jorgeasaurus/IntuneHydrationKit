@@ -19,7 +19,7 @@ BeforeAll {
     $script:Collections = @(
         'groups', 'servicePrincipals', 'subscribedSkus', 'identity/conditionalAccess/policies'
         'deviceManagement/assignmentFilters', 'deviceManagement/configurationPolicies', 'deviceManagement/deviceConfigurations'
-        'deviceManagement/deviceCompliancePolicies', 'deviceManagement/compliancePolicies', 'deviceManagement/windowsDriverUpdateProfiles'
+        'deviceManagement/deviceCompliancePolicies', 'deviceManagement/compliancePolicies', 'deviceManagement/windowsDriverUpdateProfiles', 'deviceManagement/windowsFeatureUpdateProfiles'
         'deviceManagement/groupPolicyConfigurations', 'deviceManagement/intents', 'deviceManagement/deviceHealthScripts'
         'deviceManagement/deviceManagementScripts', 'deviceManagement/deviceComplianceScripts', 'deviceManagement/notificationMessageTemplates'
         'deviceManagement/windowsAutopilotDeploymentProfiles', 'deviceManagement/deviceEnrollmentConfigurations'
@@ -262,6 +262,23 @@ BeforeAll {
             }
             Import = { param($Path, $Delete, $WhatIf) Import-IntuneAppProtectionPolicy -TemplatePath $Path -RemoveExisting:$Delete -WhatIf:$WhatIf -WarningAction SilentlyContinue }
         }
+        'Windows update policies'  = @{
+            Sets      = @(@{ Collection = 'deviceManagement/windowsFeatureUpdateProfiles'; Shape = @{ '@odata.type' = '#microsoft.graph.windowsFeatureUpdateProfile'; featureUpdateVersion = 'Windows 11, version 25H2' }; Full = @('Hostile Feature Update Alpha'); BareOnly = @('Hostile Feature Update Bravo') })
+            SeedExtra = {
+                param($Tenant)
+                $null = Add-HostileTenantObject -Tenant $Tenant -Collection 'subscribedSkus' -Object @{
+                    id = 'hostile-autopatch-sku'; skuPartNumber = 'SPE_E3'; capabilityStatus = 'Enabled'
+                    servicePlans = @(@{ servicePlanName = 'WINDOWSUPDATEFORBUSINESS_DEPLOYMENTSERVICE'; provisioningStatus = 'Success' })
+                }
+            }
+            Write     = {
+                param($Root)
+                Write-HostileTemplate -Path (Join-Path $Root 'Windows-Hostile-Alpha.json') -From 'WindowsUpdates/Windows-Feature-Update-25H2.json' -Set @{ displayName = 'Hostile Feature Update Alpha' }
+                Write-HostileTemplate -Path (Join-Path $Root 'Windows-Hostile-Bravo.json') -From 'WindowsUpdates/Windows-Feature-Update-26H2.json' -Set @{ displayName = 'Hostile Feature Update Bravo' }
+                return $Root
+            }
+            Import    = { param($Path, $Delete, $WhatIf) Import-IntuneWindowsUpdatePolicy -TemplatePath $Path -RemoveExisting:$Delete -WhatIf:$WhatIf -WarningAction SilentlyContinue }
+        }
         'Conditional Access'       = @{
             Sets   = @(@{ Collection = 'identity/conditionalAccess/policies'; NameOnly = $true; Shape = @{ state = 'disabled' }; Full = @('Block legacy authentication'); BareOnly = @('Hostile CA Bravo') })
             Write  = {
@@ -329,6 +346,7 @@ Describe 'Import prefix against a hostile tenant: <TypeName>' -ForEach @(
     @{ TypeName = 'compliance policies' }
     @{ TypeName = 'notification templates' }
     @{ TypeName = 'app protection policies' }
+    @{ TypeName = 'Windows update policies' }
     @{ TypeName = 'Conditional Access' }
     @{ TypeName = 'enrollment profiles' }
 ) {
@@ -440,6 +458,7 @@ Describe "A marked '[SMOKEPS] X' next to an unmarked '[smokeps] X' with the pref
     @{ TypeName = 'device filters' }
     @{ TypeName = 'compliance policies' }
     @{ TypeName = 'app protection policies' }
+    @{ TypeName = 'Windows update policies' }
 ) {
     # These imports key existing objects by name and keep the marked one per name. Names that differ only in
     # case must not share an entry, or the marked variant stands in for the run's own name on create and delete.
@@ -449,6 +468,9 @@ Describe "A marked '[SMOKEPS] X' next to an unmarked '[smokeps] X' with the pref
         $script:TemplateName = "$script:SmokePrefix$($set.Full[0])"
         $templatePath = & $type.Write (Join-Path $TestDrive ([guid]::NewGuid().ToString('N')))
         $tenant = New-HostileTenant -Collection $script:Collections
+        if ($type.SeedExtra) {
+            & $type.SeedExtra $tenant
+        }
         $script:Seeded = @{}
         foreach ($seed in @(
                 @{ Kind = 'HandMade'; Name = $script:TemplateName; Description = 'Made by hand' }

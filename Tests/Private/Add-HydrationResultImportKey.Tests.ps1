@@ -76,6 +76,7 @@ Describe 'Invoke-IntuneHydration import keys' {
         Mock Import-IntuneWinGetApp { New-StepResult -Name 'winGet' } -ModuleName IntuneHydrationKit
         Mock Import-IntuneMobileApp { New-StepResult -Name "mobileApp $($Platform -join ',')" } -ModuleName IntuneHydrationKit
         Mock Import-IntuneRemediation { New-StepResult -Name 'remediation' } -ModuleName IntuneHydrationKit
+        Mock Import-IntuneWindowsUpdatePolicy { New-StepResult -Name 'windowsUpdate' } -ModuleName IntuneHydrationKit
 
         $script:Run = Invoke-IntuneHydration -TenantId '12345678-1234-1234-1234-123456789abc' -Interactive -Create -All -WhatIf
     }
@@ -98,6 +99,7 @@ Describe 'Invoke-IntuneHydration import keys' {
         @{ Name = 'mobileApp macOS'; ImportKey = 'mobileApps' }
         @{ Name = 'mobileApp Windows'; ImportKey = 'mobileApps' }
         @{ Name = 'remediation'; ImportKey = 'remediations' }
+        @{ Name = 'windowsUpdate'; ImportKey = 'windowsUpdates' }
     ) {
         $results = @($script:Run.Results | Where-Object { $_.Name -eq $Name })
 
@@ -106,7 +108,7 @@ Describe 'Invoke-IntuneHydration import keys' {
     }
 
     It 'Should keep one result per step result and drop nulls' {
-        $script:Run.Results | Should -HaveCount 17
+        $script:Run.Results | Should -HaveCount 18
     }
 
     It 'Should use only import keys that the settings schema knows' {

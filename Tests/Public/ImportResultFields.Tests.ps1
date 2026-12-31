@@ -105,6 +105,16 @@ Describe 'TemplatePath on import results' {
         ($allResults.TemplatePath | Sort-Object) | Should -Be (Get-TemplateRelativePath -Folder 'Enrollment' | Sort-Object)
         @($allResults | Where-Object { $_.Action -eq 'Skipped' -and $_.Status -eq 'No DEP token configured' }) | Should -HaveCount 2
     }
+
+    It 'Should give every Windows update dry-run result the template file it came from' {
+        Mock Test-WindowsAutopatchLicense { $true } -ModuleName IntuneHydrationKit
+
+        $results = @(Import-IntuneWindowsUpdatePolicy -Platform 'Windows' -WhatIf)
+
+        $results | Should -HaveCount 2
+        $results.Action | Sort-Object -Unique | Should -Be 'WouldCreate'
+        ($results.TemplatePath | Sort-Object) | Should -Be (Get-TemplateRelativePath -Folder 'WindowsUpdates' | Sort-Object)
+    }
 }
 
 Describe 'A direct Graph call that fails' {

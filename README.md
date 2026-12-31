@@ -66,6 +66,7 @@ These counts reflect the bundled template set at the time of the latest validate
 | Notification Templates | 3 | Compliance notification message templates (First Alert, Second Alert, Final Alert) |
 | Enrollment Profiles | 6 | Autopilot deployment profiles, Enrollment Status Page, Autopilot device preparation, and Apple ADE profiles for iOS/iPadOS and macOS (skipped when no Apple Business Manager enrollment token is configured) |
 | Conditional Access | 23 | [Starter pack policy templates](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policy-common) (created disabled) |
+| Windows Updates | 2 | Windows feature update policies pinning Windows 11 25H2 and 26H2 (created unassigned; requires Windows Autopatch entitlement) |
 
 #### Attaching Compliance Notification Templates
 
@@ -303,6 +304,7 @@ Get-Help Invoke-IntuneHydration -Detailed
 | `-ConditionalAccess` | Process Conditional Access starter pack |
 | `-MobileApps` | Process mobile apps |
 | `-Remediations` | Process Windows remediation script packages (device health scripts) |
+| `-WindowsUpdates` | Process Windows update policies |
 | `-All` | Enable all targets |
 | `-Platform` | Filter supported resource types by platform |
 | `-ReportOutputPath` | Write reports to a custom folder |
@@ -526,8 +528,9 @@ Repair-IntuneBaselineScopeTag
 │   ├── StaticGroups/
 │   ├── MobileApps/
 │   ├── Notifications/
-│   └── Remediations/
-├── Tests/                         # 67 Pester test files
+│   ├── Remediations/
+│   └── WindowsUpdates/
+├── Tests/                         # 144 Pester test files
 ├── docs/                          # MkDocs and PlatyPS reference docs
 └── scripts/                       # Maintenance and assignment helpers
 ```

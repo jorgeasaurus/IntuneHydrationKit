@@ -18,6 +18,7 @@ Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune ten
 - Mobile Apps (8 legacy templates plus 28 WinGet Win32 app templates)
 - Windows Remediations (2 unassigned device health script packages: Disk Cleanup and Time Synchronization, with bundled detection and remediation scripts)
 - Conditional Access Starter Pack (23 policies, all disabled by default)
+- Windows Updates (2 Windows feature update policies pinning Windows 11 25H2 and 26H2)
 
 Uses Microsoft Graph API via `Invoke-MgGraphRequest` (only `Microsoft.Graph.Authentication` module required). Most resources are prefixed with `[IHD] ` for instant identification; mobile apps and WinGet apps append ` - [IHD]`. Created objects are tagged with a hydration kit marker for safe deletion.
 
@@ -95,8 +96,8 @@ Invoke-IntuneHydration -Interactive -Create -TenantId "guid" -All
 ### Module Structure
 
 - `IntuneHydrationKit.psd1` / `IntuneHydrationKit.psm1` - Module manifest and loader (dot-sources Public/Private)
-- `Public/` - 19 exported public functions (one file per function)
-- `Private/` - 95 internal helper functions
+- `Public/` - 22 public functions (one file per function)
+- `Private/` - 202 internal helper functions
 
 ### Module-Level State
 
@@ -126,6 +127,7 @@ All JSON templates for import operations:
 - WinGet app imports are limited to bundled templates. New apps should be requested by issue or added by PR with template metadata.
 - `Templates/Notifications/` - Notification message templates
 - `Templates/Remediations/` - Windows remediation script packages (`Windows-Disk-Cleanup/` and `Windows-Time-Sync/`, each bundling its policy JSON with `detect.ps1` and `remediate.ps1`, created unassigned via `Import-IntuneRemediation`)
+- `Templates/WindowsUpdates/` - Windows feature update policy templates (Windows 11 25H2, 26H2)
 
 ### Build System
 
@@ -140,9 +142,9 @@ All JSON templates for import operations:
 
 ### Test Structure
 
-Tests mirror the module structure (64 test files, 860+ tests):
-- `Tests/Public/` - 19 test files for public functions
-- `Tests/Private/` - 45 test files for private helper functions
+Tests mirror the module structure (144 test files, 2,700+ tests):
+- `Tests/Public/` - 33 test files for public functions
+- `Tests/Private/` - 95 test files for private helper functions
 
 ### Output
 
@@ -166,6 +168,8 @@ The orchestrator (`Invoke-IntuneHydration`) runs 12 steps:
 9. Import/delete enrollment profiles (Autopilot, ESP, DEP, Device Prep)
 10. Import/delete conditional access starter pack (CA policies always disabled on import)
 11. Import/delete mobile apps
+11b. Import/delete Windows remediations
+11c. Import/delete Windows update policies
 12. Generate summary report
 
 ## Batch API Architecture
@@ -228,6 +232,7 @@ Key module functions for hydration operations:
 - `Import-IntuneMobileApp` - Import mobile applications
 - `Import-IntuneWinGetApp` - Import WinGet-backed Windows Win32 applications
 - `Import-IntuneRemediation` - Import Windows remediation script packages (device health scripts, unassigned)
+- `Import-IntuneWindowsUpdatePolicy` - Import Windows update policies (feature updates)
 
 Helper functions (Public):
 

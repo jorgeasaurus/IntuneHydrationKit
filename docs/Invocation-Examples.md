@@ -31,6 +31,7 @@ Use `Get-Help Invoke-IntuneHydration -Detailed` for the live source of truth. Th
 | `-ConditionalAccess` | Process Conditional Access starter pack |
 | `-MobileApps` | Process mobile apps |
 | `-Remediations` | Process Windows remediation script packages (device health scripts) |
+| `-WindowsUpdates` | Process Windows update policies |
 | `-All` | Enable all targets |
 | `-Platform` | Filter supported resource types by platform |
 | `-ReportOutputPath` | Write reports to a custom folder |
@@ -231,7 +232,8 @@ Enable only the categories you need:
     "deviceFilters": true,
     "conditionalAccess": true,
     "mobileApps": true,
-    "remediations": true
+    "remediations": true,
+    "windowsUpdates": true
 }
 ```
 
@@ -270,6 +272,7 @@ Only bundled WinGet templates are supported. To add another app, open a request 
 - Mobile Apps
 - Enrollment Profiles
 - Windows Remediations
+- Windows Updates
 
 **Cross-platform resources (not filtered):**
 

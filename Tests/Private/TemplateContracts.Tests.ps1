@@ -1021,5 +1021,26 @@ Describe 'Bundled template @odata.bind contract' {
                 @($parseErrors) | Should -BeNullOrEmpty -Because $scriptPath
             }
         }
+
+        # Windows update policies
+        $windowsUpdateFiles = @(Get-ChildItem -LiteralPath (Join-Path $templatesRoot 'WindowsUpdates') -Filter '*.json' -File)
+        $windowsUpdateFiles.Count | Should -BeGreaterThan 0
+        $windowsUpdateNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $expectedFeatureVersions = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        foreach ($file in $windowsUpdateFiles) {
+            $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 100
+            [string]::IsNullOrWhiteSpace([string]$json.displayName) | Should -BeFalse -Because $file.FullName
+            [string]::IsNullOrWhiteSpace([string]$json.description) | Should -BeFalse -Because $file.FullName
+            [string]$json.'@odata.type' | Should -Be '#microsoft.graph.windowsFeatureUpdateProfile' -Because $file.FullName
+            [string]::IsNullOrWhiteSpace([string]$json.featureUpdateVersion) | Should -BeFalse -Because $file.FullName
+            $json.PSObject.Properties['assignments'] | Should -BeNullOrEmpty -Because "Template '$($file.Name)' must be unassigned"
+            if ($json.PSObject.Properties['roleScopeTagIds']) {
+                @($json.roleScopeTagIds | Where-Object { [string]$_ -ne '0' }) | Should -BeNullOrEmpty -Because $file.FullName
+            }
+            $windowsUpdateNames.Add([string]$json.displayName) | Should -BeTrue -Because "Duplicate WindowsUpdates template name: $($json.displayName)"
+            [void]$expectedFeatureVersions.Add([string]$json.featureUpdateVersion)
+        }
+        $expectedFeatureVersions.Contains('Windows 11, version 25H2') | Should -BeTrue
+        $expectedFeatureVersions.Contains('Windows 11, version 26H2') | Should -BeTrue
     }
 }

@@ -75,6 +75,8 @@ function Invoke-IntuneHydration {
         Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later)
     .PARAMETER Remediations
         Process Windows remediation script packages (device health scripts)
+    .PARAMETER WindowsUpdates
+        Process Windows update policies (feature updates)
     .PARAMETER All
         Enable all targets
     .PARAMETER Platform
@@ -269,6 +271,11 @@ function Invoke-IntuneHydration {
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
         [Parameter(ParameterSetName = 'AccessToken')]
+        [switch]$WindowsUpdates,
+
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$All,
 
         # Platform filter - available for all parameter sets
@@ -363,6 +370,7 @@ function Invoke-IntuneHydration {
             AppleUpdates          = $AppleUpdates
             MaintenanceWindows    = $MaintenanceWindows
             Remediations          = $Remediations
+            WindowsUpdates        = $WindowsUpdates
             All                   = $All
             ReportOutputPath      = $ReportOutputPath
             ReportFormats         = $ReportFormats
@@ -821,6 +829,26 @@ function Invoke-IntuneHydration {
             }
             $remediationResults = @((Import-IntuneRemediation @remediationParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'remediations')
             $allResults += $remediationResults
+        }
+
+        # Step 11c: Windows Updates
+        if ($settings.imports.windowsUpdates) {
+            $null = Update-HydrationGraphTokenIfNeeded
+            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
+            $logParams = @{
+                Message = "Step 11c: $stepAction Windows Update Policies"
+                Level   = 'Info'
+            }
+            Write-HydrationLog @logParams
+
+            $windowsUpdateParams = @{
+                Platform       = $platformFilters.WindowsUpdates
+                RemoveExisting = $RemoveExisting
+                WhatIf         = $effectiveWhatIfEnabled
+                Verbose        = $effectiveVerboseEnabled
+            }
+            $windowsUpdateResults = @((Import-IntuneWindowsUpdatePolicy @windowsUpdateParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'windowsUpdates')
+            $allResults += $windowsUpdateResults
         }
 
         $summaryParams = @{

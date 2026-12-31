@@ -67,6 +67,8 @@
     Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later)
 .PARAMETER Remediations
     Process Windows remediation script packages (device health scripts)
+.PARAMETER WindowsUpdates
+    Process Windows update policies (feature updates)
 .PARAMETER All
     Enable all targets
 .PARAMETER Platform
@@ -226,6 +228,11 @@ param(
     [Parameter(ParameterSetName = 'ServicePrincipal')]
     [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$Remediations,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$WindowsUpdates,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]

@@ -18,5 +18,6 @@ function Get-HydrationTuiImportOption {
         [pscustomobject]@{ Number = 12; Key = 'appleUpdates'; Label = 'Apple Software Updates' }
         [pscustomobject]@{ Number = 13; Key = 'remediations'; Label = 'Windows Remediations' }
         [pscustomobject]@{ Number = 14; Key = 'maintenanceWindows'; Label = 'Windows Update Maintenance Windows' }
+        [pscustomobject]@{ Number = 15; Key = 'windowsUpdates'; Label = 'Windows Updates' }
     )
 }

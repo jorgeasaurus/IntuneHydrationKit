@@ -76,6 +76,12 @@ function Get-HydrationWorkloadCatalog {
             PlatformNeutral = $false
         }
         [pscustomobject]@{
+            ImportKey       = 'windowsUpdates'
+            FilterKey       = 'WindowsUpdates'
+            Platforms       = @('Windows')
+            PlatformNeutral = $false
+        }
+        [pscustomobject]@{
             ImportKey       = 'notificationTemplates'
             FilterKey       = $null
             Platforms       = @()

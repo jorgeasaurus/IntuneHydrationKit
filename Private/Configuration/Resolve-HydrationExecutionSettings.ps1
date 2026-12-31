@@ -89,6 +89,9 @@ function Resolve-HydrationExecutionSettings {
         [switch]$Remediations,
 
         [Parameter()]
+        [switch]$WindowsUpdates,
+
+        [Parameter()]
         [switch]$All,
 
         [Parameter()]
@@ -221,6 +224,7 @@ function Resolve-HydrationExecutionSettings {
         appleUpdates          = $All.IsPresent -or $AppleUpdates.IsPresent
         maintenanceWindows    = $All.IsPresent -or $MaintenanceWindows.IsPresent
         remediations          = $All.IsPresent -or $Remediations.IsPresent
+        windowsUpdates        = $All.IsPresent -or $WindowsUpdates.IsPresent
     }
 
     if ($All.IsPresent) {
