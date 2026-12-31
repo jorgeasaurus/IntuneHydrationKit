@@ -54,17 +54,19 @@ These counts reflect the bundled template set at the time of the latest validate
 | Dynamic Groups | 62 | Device and user targeting groups (OS, manufacturer, Autopilot, ownership, VMs, join type, license-based) |
 | Static Groups | 5 | Update ring groups (Pilot, UAT) and Autopilot device preparation group |
 | Device Filters | 44 | Platform, OS-version, architecture, manufacturer, VM, and join-type filters (Windows, macOS, iOS, Android) |
-| OpenIntuneBaseline | 111 | [OpenIntuneBaseline](https://github.com/jorgeasaurus/OpenIntuneBaseline) policies (Windows, macOS, iOS, Android) - bundled, no download required |
+| OpenIntuneBaseline | 110 | [OpenIntuneBaseline](https://github.com/jorgeasaurus/OpenIntuneBaseline) policies (Windows, macOS, iOS, Android) - bundled, no download required |
 | Apple Software Updates | 4 | Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS: enforce the latest version, or a targeted version by a deadline. Targeted-version templates are skipped until you fill in their `REPLACE_*` placeholders |
+| Maintenance Windows | 2 | Windows update maintenance windows (Intune **Maintenance windows** template): a weekly Sunday overnight install and restart window, and a monthly fourth-Saturday window for all update actions. Covers quality, feature, hotpatch, driver, and firmware updates. Requires Windows 11, version 24H2 with KB5077181 (build 26100.7840) or later |
 | CIS Baselines | 724 | Bundled [IntuneBaselines](https://github.com/jorgeasaurus/IntuneBaselines) CIS benchmark-derived policies across Windows, macOS, iOS, Android, Edge, Chrome, and related administrative template workloads |
-| Compliance Policies | 10 | Multi-platform compliance (Windows, macOS, iOS, Android, Linux) |
+| Compliance Policies | 11 | Multi-platform compliance (Windows, macOS, iOS, Android, Linux), including Windows and macOS custom compliance policies |
 | App Protection | 8 | MAM policies following [Microsoft's App Protection Framework](https://learn.microsoft.com/en-us/intune/intune-service/apps/app-protection-framework) (Level 1-3 for iOS and Android) |
 | Mobile Apps | 8 | Bundled legacy mobile app templates (macOS Edge, macOS M365 Apps, Windows M365 Apps, plus Windows Store templates for Adobe Acrobat Reader DC, Company Portal, PowerShell, Spotify, and WhatsApp) |
 | WinGet Win32 Apps | 28 | [Bundled Windows WinGet app catalog](#windows-winget-app-catalog) packaged as Intune Win32 apps |
+| Windows Remediations | 2 | Unassigned Windows remediation script packages (Disk Cleanup, Time Synchronization) with bundled detection and remediation scripts; skipped when Windows Enterprise E3/E5, Education A3/A5, or VDA licensing is missing |
 | Notification Templates | 3 | Compliance notification message templates (First Alert, Second Alert, Final Alert) |
-| Windows Update Policies | 2 | Unassigned Windows quality update policies: standard and hotpatch. Need a Windows license with the Windows Autopatch entitlement (Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 F3, or Microsoft 365 Business Premium) and are skipped without one. Hotpatch also needs Windows 11 Enterprise 24H2 or later with virtualization-based security (VBS) running |
-| Enrollment Profiles | 4 | Autopilot deployment profiles, Enrollment Status Page, and Autopilot device preparation |
+| Enrollment Profiles | 6 | Autopilot deployment profiles, Enrollment Status Page, Autopilot device preparation, and Apple ADE profiles for iOS/iPadOS and macOS (skipped when no Apple Business Manager enrollment token is configured) |
 | Conditional Access | 23 | [Starter pack policy templates](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policy-common) (created disabled) |
+| Windows Updates | 4 | Unassigned Windows feature update policies pinning Windows 11 25H2 and 26H2, plus Windows quality update policies (standard and hotpatch). Need a Windows license with the Windows Autopatch entitlement (Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 F3, or Microsoft 365 Business Premium) and are skipped without one. Hotpatch also needs Windows 11 Enterprise 24H2 or later with virtualization-based security (VBS) running |
 
 #### Attaching Compliance Notification Templates
 
@@ -99,6 +101,10 @@ To attach them to a compliance policy's scheduled actions in the Microsoft Intun
 ### Updating Bundled Templates
 
 Existing kit-tagged filters with matching names are skipped; importing updated templates does not update their rules. Retired OpenIntuneBaseline policies remain in the tenant because deletion is scoped to names in the current templates; review existing policies and assignments when upgrading.
+
+The bundled macOS baseline is OpenIntuneBaseline v2.0-beta (16 settings catalog policies and 3 compliance policies), pinned to upstream commit `2825a66` on the `macos-v2.0-beta` branch. Every macOS settings catalog name changed from `MacOS - OIB - <Area> - v1.0` to `MacOS - OIB - SC - <Area> - v2.0`, so this version neither updates nor deletes the 17 v1.0 settings catalog policies. To remove them, run `-Delete -OpenIntuneBaseline -Platform macOS` with module version 1.6.2 or earlier before you upgrade, or delete them in the Intune admin center. The 3 compliance policies keep their v1.0 names. See the CHANGELOG for the full name map.
+
+The v2.0 `MacOS - OIB - SC - Updates - D - Update Configuration - v2.0` policy uses the same DDM setting (`ddm-latestsoftwareupdate`) as the macOS Apple Software Updates policies. Assign only one of them to a device, because Intune reports a conflict when two policies configure the same setting on a device.
 
 ### Deletion Safety
 
@@ -287,6 +293,7 @@ Get-Help Invoke-IntuneHydration -Detailed
 | `-OpenIntuneBaseline` | Process OpenIntuneBaseline policies |
 | `-CISBaselines` | Process bundled CIS baseline policies |
 | `-AppleUpdates` | Process Apple DDM software update policies (macOS, iOS/iPadOS) |
+| `-MaintenanceWindows` | Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later) |
 | `-ComplianceTemplates` | Process compliance templates |
 | `-AppProtection` | Process app protection policies |
 | `-NotificationTemplates` | Process notification templates |
@@ -296,7 +303,8 @@ Get-Help Invoke-IntuneHydration -Detailed
 | `-DeviceFilters` | Process device filters |
 | `-ConditionalAccess` | Process Conditional Access starter pack |
 | `-MobileApps` | Process mobile apps |
-| `-WindowsUpdates` | Process Windows update policies (quality updates, including hotpatch) |
+| `-Remediations` | Process Windows remediation script packages (device health scripts) |
+| `-WindowsUpdates` | Process Windows update policies (feature updates and quality updates, including hotpatch) |
 | `-All` | Enable all targets |
 | `-Platform` | Filter supported resource types by platform |
 | `-ReportOutputPath` | Write reports to a custom folder |
@@ -512,6 +520,7 @@ Repair-IntuneBaselineScopeTag
 ├── Templates/                     # Bundled import templates
 │   ├── AppleUpdates/
 │   ├── CISBaselines/
+│   ├── MaintenanceWindows/
 │   ├── OpenIntuneBaseline/
 │   ├── ConditionalAccess/
 │   ├── DynamicGroups/
@@ -519,8 +528,9 @@ Repair-IntuneBaselineScopeTag
 │   ├── StaticGroups/
 │   ├── MobileApps/
 │   ├── Notifications/
+│   ├── Remediations/
 │   └── WindowsUpdates/
-├── Tests/                         # 67 Pester test files
+├── Tests/                         # 144 Pester test files
 ├── docs/                          # MkDocs and PlatyPS reference docs
 └── scripts/                       # Maintenance and assignment helpers
 ```

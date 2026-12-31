@@ -1,0 +1,118 @@
+{
+    "@odata.type": "#microsoft.graph.deviceManagementConfigurationPolicy",
+    "name": "Win - Maintenance Window - Weekly Sunday Overnight",
+    "description": "Updates download at any time; installs and update restarts start only every Sunday from 23:00 for 4 hours. Requires Windows 11, version 24H2 with KB5077181 (build 26100.7840) or later. Governs quality, feature, hotpatch, .NET, driver, and firmware updates; expedited updates and expired deadlines can still act outside the window. Times are device local time. The start date is ignored for recurring windows.",
+    "platforms": "windows10",
+    "technologies": "mdm",
+    "roleScopeTagIds": [
+        "0"
+    ],
+    "templateReference": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationPolicyTemplateReference",
+        "templateId": "376dba80-ed56-46a7-9975-a655e95ff24c_1",
+        "templateFamily": "maintenanceWindows",
+        "templateDisplayName": "Maintenance windows",
+        "templateDisplayVersion": "Version 1"
+    },
+    "settings": [
+        {
+            "@odata.type": "#microsoft.graph.deviceManagementConfigurationSetting",
+            "id": "0",
+            "settingInstance": {
+                "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingCollectionInstance",
+                "settingDefinitionId": "device_vendor_msft_maintenancewindows_workloadtype",
+                "settingInstanceTemplateReference": null,
+                "choiceSettingCollectionValue": [
+                    {
+                        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue",
+                        "settingValueTemplateReference": null,
+                        "value": "device_vendor_msft_maintenancewindows_workloadtype_1",
+                        "children": []
+                    }
+                ]
+            }
+        },
+        {
+            "@odata.type": "#microsoft.graph.deviceManagementConfigurationSetting",
+            "id": "1",
+            "settingInstance": {
+                "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+                "settingDefinitionId": "device_vendor_msft_maintenancewindows_enablemaintenancewindows",
+                "settingInstanceTemplateReference": null,
+                "choiceSettingValue": {
+                    "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue",
+                    "settingValueTemplateReference": null,
+                    "value": "device_vendor_msft_maintenancewindows_enablemaintenancewindows_1",
+                    "children": [
+                        {
+                            "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+                            "settingDefinitionId": "device_vendor_msft_maintenancewindows_updateaction",
+                            "settingInstanceTemplateReference": null,
+                            "choiceSettingValue": {
+                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue",
+                                "settingValueTemplateReference": null,
+                                "value": "device_vendor_msft_maintenancewindows_updateaction_2",
+                                "children": []
+                            }
+                        },
+                        {
+                            "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+                            "settingDefinitionId": "device_vendor_msft_maintenancewindows_repeatschedule",
+                            "settingInstanceTemplateReference": null,
+                            "choiceSettingValue": {
+                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue",
+                                "settingValueTemplateReference": null,
+                                "value": "device_vendor_msft_maintenancewindows_repeatschedule_3",
+                                "children": [
+                                    {
+                                        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingCollectionInstance",
+                                        "settingDefinitionId": "device_vendor_msft_maintenancewindows_weeklydayselection",
+                                        "settingInstanceTemplateReference": null,
+                                        "choiceSettingCollectionValue": [
+                                            {
+                                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue",
+                                                "settingValueTemplateReference": null,
+                                                "value": "device_vendor_msft_maintenancewindows_weeklydayselection_1",
+                                                "children": []
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "@odata.type": "#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance",
+                            "settingDefinitionId": "device_vendor_msft_maintenancewindows_startdate",
+                            "settingInstanceTemplateReference": null,
+                            "simpleSettingValue": {
+                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationStringSettingValue",
+                                "settingValueTemplateReference": null,
+                                "value": "2027-01-03"
+                            }
+                        },
+                        {
+                            "@odata.type": "#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance",
+                            "settingDefinitionId": "device_vendor_msft_maintenancewindows_duration",
+                            "settingInstanceTemplateReference": null,
+                            "simpleSettingValue": {
+                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationIntegerSettingValue",
+                                "settingValueTemplateReference": null,
+                                "value": 4
+                            }
+                        },
+                        {
+                            "@odata.type": "#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance",
+                            "settingDefinitionId": "device_vendor_msft_maintenancewindows_starttime",
+                            "settingInstanceTemplateReference": null,
+                            "simpleSettingValue": {
+                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationStringSettingValue",
+                                "settingValueTemplateReference": null,
+                                "value": "23:00"
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}

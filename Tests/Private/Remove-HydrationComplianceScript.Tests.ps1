@@ -101,4 +101,57 @@ Describe 'Remove-HydrationComplianceScript' {
         $result[0].Action | Should -Be 'Failed'
         $result[0].HttpStatus | Should -Be 500
     }
+
+    It 'Should delete a macOS custom compliance script recovered via LinkedScriptId when absent from the list' {
+        $macTemplatePath = Join-Path $script:templateDir 'macOS-Custom-Compliance.json'
+        @{
+            '@odata.type'                          = '#microsoft.graph.macOSCompliancePolicy'
+            displayName                            = 'macOS Custom Compliance'
+            deviceCompliancePolicyScriptDefinition = @{
+                displayName = 'macOS Custom Compliance Script'
+                platform    = 'macOS'
+            }
+        } | ConvertTo-Json -Depth 5 | Set-Content -Path $macTemplatePath -Encoding utf8
+        $macTemplateFiles = @(Get-Item -LiteralPath $macTemplatePath)
+
+        Mock Get-GraphPagedResults {
+            param($ProcessItems)
+            if ($ProcessItems) { & $ProcessItems @() }
+        } -ModuleName IntuneHydrationKit
+        Mock Invoke-MgGraphRequest {
+            return [pscustomobject]@{
+                id          = 'macos-script-lag-1'
+                displayName = 'macOS Custom Compliance Script'
+                description = 'Returns FileVault, Firewall, Gatekeeper, and System Integrity Protection state - Imported by Intune Hydration Kit'
+            }
+        } -ModuleName IntuneHydrationKit -ParameterFilter {
+            $Method -eq 'GET' -and $Uri -like 'beta/deviceManagement/deviceComplianceScripts/macos-script-lag-1*'
+        }
+        Mock Invoke-MgGraphRequest { return $null } -ModuleName IntuneHydrationKit -ParameterFilter {
+            $Method -eq 'DELETE' -and $Uri -eq 'beta/deviceManagement/deviceComplianceScripts/macos-script-lag-1'
+        }
+
+        function Invoke-MacScriptCleanup {
+            [CmdletBinding(SupportsShouldProcess)]
+            [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Delegates ShouldProcess via CommandRuntime.')]
+            param(
+                [Parameter(Mandatory)]
+                [System.IO.FileInfo[]]$TemplateFiles,
+
+                [Parameter(Mandatory)]
+                [string[]]$LinkedScriptId
+            )
+
+            InModuleScope IntuneHydrationKit -Parameters @{ TemplateFiles = $TemplateFiles; LinkedScriptId = $LinkedScriptId; Caller = $PSCmdlet } {
+                Remove-HydrationComplianceScript -TemplateFiles $TemplateFiles -LinkedScriptId $LinkedScriptId -CommandRuntime $Caller -WhatIfEnabled $false
+            }
+        }
+
+        $result = @(Invoke-MacScriptCleanup -TemplateFiles $macTemplateFiles -LinkedScriptId @('macos-script-lag-1') -Confirm:$false)
+
+        $result | Should -HaveCount 1
+        $result[0].Action | Should -Be 'Deleted'
+        $result[0].Name | Should -Be 'macOS Custom Compliance Script'
+        $result[0].Id | Should -Be 'macos-script-lag-1'
+    }
 }
