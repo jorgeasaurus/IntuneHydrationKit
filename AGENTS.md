@@ -16,6 +16,7 @@ Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune ten
 - Notification Templates (3 compliance warning templates)
 - Mobile Apps (8 legacy templates plus 28 WinGet Win32 app templates)
 - Conditional Access Starter Pack (21 policies, all disabled by default)
+- Windows Updates (2 Windows feature update policies pinning Windows 11 25H2 and 26H2)
 
 Uses Microsoft Graph API via `Invoke-MgGraphRequest` (only `Microsoft.Graph.Authentication` module required). Most resources are prefixed with `[IHD] ` for instant identification; mobile apps and WinGet apps append ` - [IHD]`. Created objects are tagged with a hydration kit marker for safe deletion.
 
@@ -122,6 +123,7 @@ All JSON templates for import operations:
 - `Templates/MobileApps/` - macOS, Microsoft Store/M365 fallback, and Windows WinGet app templates
 - WinGet app imports are limited to bundled templates. New apps should be requested by issue or added by PR with template metadata.
 - `Templates/Notifications/` - Notification message templates
+- `Templates/WindowsUpdates/` - Windows feature update policy templates (Windows 11 25H2, 26H2)
 
 ### Build System
 
@@ -162,6 +164,7 @@ The orchestrator (`Invoke-IntuneHydration`) runs 12 steps:
 9. Import/delete enrollment profiles (Autopilot, ESP, DEP, Device Prep)
 10. Import/delete conditional access starter pack (CA policies always disabled on import)
 11. Import/delete mobile apps
+11b. Import/delete Windows update policies
 12. Generate summary report
 
 ## Batch API Architecture
@@ -223,6 +226,7 @@ Key module functions for hydration operations:
 - `Import-IntuneConditionalAccessPolicy` - Import CA policies (always disabled)
 - `Import-IntuneMobileApp` - Import mobile applications
 - `Import-IntuneWinGetApp` - Import WinGet-backed Windows Win32 applications
+- `Import-IntuneWindowsUpdatePolicy` - Import Windows update policies (feature updates)
 
 Helper functions (Public):
 

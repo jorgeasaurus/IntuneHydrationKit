@@ -251,4 +251,44 @@ Describe 'Delete mode removes all same-named hydration duplicates in a single ru
         @($script:deletedAppIds) | Should -Be @('app-1', 'app-2')
         @($results | Where-Object { $_.Action -eq 'Deleted' }) | Should -HaveCount 2
     }
+
+    It 'Import-IntuneWindowsUpdatePolicy deletes all tagged duplicates while keeping an untagged copy of the same name' {
+        $templateDir = Join-Path -Path $TestDrive -ChildPath 'winupd-dups'
+        [System.IO.Directory]::CreateDirectory($templateDir) | Out-Null
+        [System.IO.File]::WriteAllText(
+            (Join-Path -Path $templateDir -ChildPath 'Windows-Feature-Update-25H2.json'),
+            '{"@odata.type":"#microsoft.graph.windowsFeatureUpdateProfile","displayName":"Windows 11 25H2 Feature Update","featureUpdateVersion":"Windows 11, version 25H2"}'
+        )
+
+        Mock Invoke-MgGraphRequest {
+            param($Method, $Uri)
+            if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceManagement/windowsFeatureUpdateProfiles') {
+                return @{
+                    value             = @(
+                        @{ id = 'fu-admin'; displayName = '[IHD] Windows 11 25H2 Feature Update'; description = 'Manual feature update' }
+                        @{ id = 'fu-1'; displayName = '[IHD] Windows 11 25H2 Feature Update'; description = 'Imported by Intune Hydration Kit' }
+                        @{ id = 'fu-2'; displayName = '[IHD] Windows 11 25H2 Feature Update'; description = 'Imported by Intune Hydration Kit' }
+                    )
+                    '@odata.nextLink' = $null
+                }
+            }
+            return @{ value = @(); '@odata.nextLink' = $null }
+        } -ModuleName IntuneHydrationKit
+
+        $script:deletedWinUpdIds = [System.Collections.Generic.List[string]]::new()
+        Mock Invoke-GraphBatchOperation {
+            param($Items)
+            foreach ($item in $Items) {
+                $script:deletedWinUpdIds.Add([string]$item.Id)
+            }
+            return @($Items | ForEach-Object {
+                    New-HydrationResult -Name $_.Name -Type 'WindowsFeatureUpdateProfile' -Action 'Deleted' -Status 'Success'
+                })
+        } -ModuleName IntuneHydrationKit
+
+        $results = @(Import-IntuneWindowsUpdatePolicy -TemplatePath $templateDir -Platform 'Windows' -RemoveExisting)
+
+        @($script:deletedWinUpdIds) | Should -Be @('fu-1', 'fu-2')
+        @($results | Where-Object { $_.Action -eq 'Deleted' }) | Should -HaveCount 2
+    }
 }

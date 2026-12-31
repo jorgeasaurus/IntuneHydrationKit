@@ -13,6 +13,7 @@ BeforeDiscovery {
         @{ Name = 'Import-IntuneMobileApp'; Parameters = @{} }
         @{ Name = 'Import-IntuneConditionalAccessPolicy'; Parameters = @{} }
         @{ Name = 'Import-IntuneNotificationTemplate'; Parameters = @{} }
+        @{ Name = 'Import-IntuneWindowsUpdatePolicy'; Parameters = @{} }
     )
 
     $deleteImporters = @(
@@ -25,6 +26,7 @@ BeforeDiscovery {
         @{ Name = 'Import-IntuneMobileApp'; Parameters = @{ RemoveExisting = $true } }
         @{ Name = 'Import-IntuneConditionalAccessPolicy'; Parameters = @{ RemoveExisting = $true } }
         @{ Name = 'Import-IntuneNotificationTemplate'; Parameters = @{ RemoveExisting = $true } }
+        @{ Name = 'Import-IntuneWindowsUpdatePolicy'; Parameters = @{ RemoveExisting = $true } }
     )
 }
 
@@ -41,6 +43,7 @@ Describe 'Import when existing objects cannot be listed' {
         Mock Write-HydrationLog -ModuleName IntuneHydrationKit
         Mock Start-Sleep -ModuleName IntuneHydrationKit
         Mock Test-WindowsDriverUpdateLicense { $true } -ModuleName IntuneHydrationKit
+        Mock Test-WindowsAutopatchLicense { $true } -ModuleName IntuneHydrationKit
         Mock Get-HydrationEnabledServicePlan { @([pscustomobject]@{ ServicePlanName = 'AAD_PREMIUM_P2' }) } -ModuleName IntuneHydrationKit
         Mock Invoke-GraphBatchOperation {
             foreach ($item in $Items) { [pscustomobject]@{ Name = $item.Name; Action = 'Created'; Status = 'Success' } }
@@ -56,6 +59,7 @@ Describe 'Import when existing objects cannot be listed' {
         @{ Name = 'Import-IntuneAppProtectionPolicy' }
         @{ Name = 'Import-IntuneDeviceFilter' }
         @{ Name = 'Import-IntuneMobileApp' }
+        @{ Name = 'Import-IntuneWindowsUpdatePolicy' }
     ) {
         $script:failedOnce = @{}
         Mock Invoke-MgGraphRequest {

@@ -64,6 +64,7 @@ These counts reflect the bundled template set at the time of the latest validate
 | Notification Templates | 3 | Compliance notification message templates (First Alert, Second Alert, Final Alert) |
 | Enrollment Profiles | 4 | Autopilot deployment profiles, Enrollment Status Page, and Autopilot device preparation |
 | Conditional Access | 21 | [Starter pack policy templates](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policy-common) (created disabled) |
+| Windows Updates | 2 | Windows feature update policies pinning Windows 11 25H2 and 26H2 (created unassigned; requires Windows Autopatch entitlement) |
 
 #### Attaching Compliance Notification Templates
 
@@ -295,6 +296,7 @@ Get-Help Invoke-IntuneHydration -Detailed
 | `-DeviceFilters` | Process device filters |
 | `-ConditionalAccess` | Process Conditional Access starter pack |
 | `-MobileApps` | Process mobile apps |
+| `-WindowsUpdates` | Process Windows update policies |
 | `-All` | Enable all targets |
 | `-Platform` | Filter supported resource types by platform |
 | `-ReportOutputPath` | Write reports to a custom folder |
@@ -514,7 +516,8 @@ Repair-IntuneBaselineScopeTag
 │   ├── Filters/
 │   ├── StaticGroups/
 │   ├── MobileApps/
-│   └── Notifications/
+│   ├── Notifications/
+│   └── WindowsUpdates/
 ├── Tests/                         # 67 Pester test files
 ├── docs/                          # MkDocs and PlatyPS reference docs
 └── scripts/                       # Maintenance and assignment helpers

@@ -175,4 +175,33 @@ Describe 'Delete marker verification failures preserve structured Graph error de
         $failed[0].Status | Should -BeLike '*Could not verify ownership; not deleted*'
         Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
     }
+
+    It 'Should record structured 403 Failed result in Import-IntuneWindowsUpdatePolicy when marker verification fails' {
+        $dir = Join-Path $TestDrive 'winupd-403'
+        New-Item -Path $dir -ItemType Directory -Force | Out-Null
+        '{"@odata.type":"#microsoft.graph.windowsFeatureUpdateProfile","displayName":"Windows 11 25H2 Feature Update","featureUpdateVersion":"Windows 11, version 25H2"}' |
+            Set-Content -Path (Join-Path $dir 'Windows-Feature-Update-25H2.json') -Encoding utf8
+
+        Mock Invoke-MgGraphRequest {
+            param($Method, $Uri)
+            if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceManagement/windowsFeatureUpdateProfiles') {
+                return @{ value = @(@{ id = 'fu-403'; displayName = '[IHD] Windows 11 25H2 Feature Update' }) }
+            }
+            if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceManagement/windowsFeatureUpdateProfiles/fu-403') {
+                throw (New-Graph403Error)
+            }
+            return @{ value = @() }
+        } -ModuleName IntuneHydrationKit
+
+        $results = @(Import-IntuneWindowsUpdatePolicy -TemplatePath $dir -Platform Windows -RemoveExisting -WarningAction SilentlyContinue)
+
+        $failed = @($results | Where-Object { $_.Action -eq 'Failed' })
+        $failed | Should -HaveCount 1
+        $failed[0].Name | Should -Be '[IHD] Windows 11 25H2 Feature Update'
+        $failed[0].Id | Should -Be 'fu-403'
+        $failed[0].HttpStatus | Should -Be 403
+        $failed[0].ErrorCode | Should -Be 'Forbidden'
+        $failed[0].Status | Should -BeLike '*Could not verify ownership; not deleted*'
+        Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+    }
 }
