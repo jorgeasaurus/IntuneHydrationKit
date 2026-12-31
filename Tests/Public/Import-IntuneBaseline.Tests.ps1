@@ -316,8 +316,9 @@ Describe 'Import-IntuneBaseline' {
 
             $result | Should -HaveCount 19
             @($result | Where-Object { $_.Action -ne 'WouldCreate' }) | Should -BeNullOrEmpty
-            @($result | Where-Object { $_.TemplatePath -like 'OpenIntuneBaseline/MACOS/IntuneManagement/SettingsCatalog/*' }) | Should -HaveCount 16
-            @($result | Where-Object { $_.TemplatePath -like 'OpenIntuneBaseline/MACOS/IntuneManagement/CompliancePolicies/*' }) | Should -HaveCount 3
+            $templateFolders = @($result | ForEach-Object { Split-Path -Path $_.Path -Parent | Split-Path -Leaf })
+            @($templateFolders | Where-Object { $_ -eq 'SettingsCatalog' }) | Should -HaveCount 16
+            @($templateFolders | Where-Object { $_ -eq 'CompliancePolicies' }) | Should -HaveCount 3
             @($result | Where-Object { $_.Name -like '*MacOS - OIB - SC - * - v2.0' }) | Should -HaveCount 16
             Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
             Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0 -ParameterFilter { $Method -and $Method -ne 'GET' }
