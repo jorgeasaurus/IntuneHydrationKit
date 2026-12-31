@@ -349,19 +349,27 @@ Describe 'Get-FilteredTemplates' {
             $result | Should -HaveCount 2
         }
 
-        It 'Should match BYOD folder with iOS in filename for iOS platform' {
+        It 'Should match IOS folder and BYOD iOS templates for iOS platform' {
             $mockTemplates = @(
+                New-MockFileInfo -Name 'iOS - OIB - CP - Block Jailbroken.json' -DirectoryName "$script:BaselinePath/IOS/IntuneManagement/CompliancePolicies"
+                New-MockFileInfo -Name 'iOS - OIB - SC - Password.json' -DirectoryName "$script:BaselinePath/IOS/IntuneManagement/SettingsCatalog"
                 New-MockFileInfo -Name 'iOS-AppProtection.json' -DirectoryName "$script:BaselinePath/BYOD"
                 New-MockFileInfo -Name 'iOS_MAM.json' -DirectoryName "$script:BaselinePath/BYOD/Policies"
                 New-MockFileInfo -Name 'Android-MAM.json' -DirectoryName "$script:BaselinePath/BYOD"
+                New-MockFileInfo -Name 'Mac.json' -DirectoryName "$script:BaselinePath/MACOS/IntuneManagement/SettingsCatalog"
             )
 
             Mock Get-HydrationTemplates { return $mockTemplates }
 
             $result = Get-FilteredTemplates -Path $script:BaselinePath -Platform 'iOS' -FilterMode 'Folder'
 
-            $result | Should -HaveCount 2
+            $result | Should -HaveCount 4
+            $result.Name | Should -Contain 'iOS - OIB - CP - Block Jailbroken.json'
+            $result.Name | Should -Contain 'iOS - OIB - SC - Password.json'
+            $result.Name | Should -Contain 'iOS-AppProtection.json'
+            $result.Name | Should -Contain 'iOS_MAM.json'
             $result.Name | Should -Not -Contain 'Android-MAM.json'
+            $result.Name | Should -Not -Contain 'Mac.json'
         }
 
         It 'Should match BYOD folder with Android in filename for Android platform' {
@@ -377,6 +385,25 @@ Describe 'Get-FilteredTemplates' {
 
             $result | Should -HaveCount 2
             $result.Name | Should -Not -Contain 'iOS-MAM.json'
+        }
+
+        It 'Should match every template in the IOS folder for iOS platform and none for Android or macOS' {
+            $mockTemplates = @(
+                New-MockFileInfo -Name 'Software Update - Latest.json' -DirectoryName "$script:BaselinePath/IOS/IntuneManagement/SettingsCatalog"
+                New-MockFileInfo -Name 'MacPolicy.json' -DirectoryName "$script:BaselinePath/MACOS/IntuneManagement/SettingsCatalog"
+            )
+
+            Mock Get-HydrationTemplates { return $mockTemplates }
+
+            $iosResult = @(Get-FilteredTemplates -Path $script:BaselinePath -Platform 'iOS' -FilterMode 'Folder')
+            $iosResult | Should -HaveCount 1
+            $iosResult[0].Name | Should -BeExactly 'Software Update - Latest.json'
+
+            $androidResult = @(Get-FilteredTemplates -Path $script:BaselinePath -Platform 'Android' -FilterMode 'Folder' -WarningAction SilentlyContinue)
+            $androidResult | Should -HaveCount 0
+
+            $macResult = @(Get-FilteredTemplates -Path $script:BaselinePath -Platform 'macOS' -FilterMode 'Folder')
+            $macResult.Name | Should -Be @('MacPolicy.json')
         }
     }
 
@@ -606,6 +633,22 @@ Describe 'Get-FilteredTemplates' {
 
             $result | Should -HaveCount 1
             $result.Name | Should -Be 'WinPolicy.json'
+        }
+
+        It 'Should not match Windows or macOS policies under /Users/iOS/... in Folder mode for -Platform iOS' {
+            $iosParentBase = '/Users/iOS/repo/Templates/OpenIntuneBaseline'
+            $mockTemplates = @(
+                New-MockFileInfo -Name 'WinPolicy.json' -DirectoryName "$iosParentBase/WINDOWS/IntuneManagement/SettingsCatalog"
+                New-MockFileInfo -Name 'MacPolicy.json' -DirectoryName "$iosParentBase/MACOS/IntuneManagement/SettingsCatalog"
+                New-MockFileInfo -Name 'IosPolicy.json' -DirectoryName "$iosParentBase/IOS/IntuneManagement/SettingsCatalog"
+            )
+
+            Mock Get-HydrationTemplates { return $mockTemplates }
+
+            $result = Get-FilteredTemplates -Path $iosParentBase -Platform 'iOS' -FilterMode 'Folder'
+
+            $result | Should -HaveCount 1
+            $result.Name | Should -Be 'IosPolicy.json'
         }
 
         It 'Should not match Windows policies under /Users/macOS/... in Folder mode for -Platform macOS' {

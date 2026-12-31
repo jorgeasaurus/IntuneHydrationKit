@@ -1,12 +1,18 @@
 function Import-IntuneBaseline {
     <#
     .SYNOPSIS
-        Imports OpenIntuneBaseline policies from bundled templates
+        Imports OpenIntuneBaseline or Apple software update policies from bundled templates
     .DESCRIPTION
-        Imports OpenIntuneBaseline policies from the Templates/OpenIntuneBaseline directory.
+        Imports OpenIntuneBaseline policies from the Templates/OpenIntuneBaseline directory, or
+        Apple declarative device management (DDM) software update policies from Templates/AppleUpdates.
+        Templates with unfilled placeholders (such as REPLACE_TARGET_OS_VERSION) are skipped.
         Supports Settings Catalog, Device Configuration, Compliance, and Update policies.
     .PARAMETER BaselinePath
-        Path to the OpenIntuneBaseline directory (defaults to Templates/OpenIntuneBaseline)
+        Path to the template directory (defaults to Templates/<TemplateSetName>)
+    .PARAMETER TemplateSetName
+        Bundled template set to import: OpenIntuneBaseline (default) or AppleUpdates.
+        Sets the default BaselinePath and the names used in logs and results. AppleUpdates
+        results use the type 'AppleUpdates/<OS>/<folder>' and 'AppleUpdatesPolicy'.
     .PARAMETER TenantId
         Target tenant ID (uses connected tenant if not specified)
     .PARAMETER ImportMode
@@ -16,13 +22,16 @@ function Import-IntuneBaseline {
         Defaults to 'All' which imports all baseline policies regardless of platform.
         - Windows: Imports from WINDOWS/ and WINDOWS365/ folders
         - macOS: Imports from MACOS/ folder
-        - iOS/Android: Imports from BYOD/ folder (app protection policies)
+        - iOS: Imports from IOS/ and BYOD/ folders
+        - Android: Imports from BYOD/ folder (app protection policies)
     .EXAMPLE
         Import-IntuneBaseline
     .EXAMPLE
         Import-IntuneBaseline -BaselinePath ./OpenIntuneBaseline -ImportMode SkipIfExists
     .EXAMPLE
         Import-IntuneBaseline -Platform Windows,macOS
+    .EXAMPLE
+        Import-IntuneBaseline -TemplateSetName AppleUpdates -Platform iOS -WhatIf
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -41,18 +50,26 @@ function Import-IntuneBaseline {
         [string]$ImportMode = 'SkipIfExists',
 
         [Parameter()]
-        [switch]$RemoveExisting
+        [switch]$RemoveExisting,
+
+        [Parameter()]
+        [ValidateSet('OpenIntuneBaseline', 'AppleUpdates')]
+        [string]$TemplateSetName = 'OpenIntuneBaseline'
     )
 
     $baselineContext = Resolve-HydrationBaselineContext `
         -TenantId $TenantId `
         -BaselinePath $BaselinePath `
-        -TemplateSubfolder 'OpenIntuneBaseline' `
-        -Label 'OpenIntuneBaseline' `
+        -TemplateSubfolder $TemplateSetName `
+        -Label $TemplateSetName `
         -RemoveExisting:$RemoveExisting `
         -CommandRuntime $PSCmdlet
     $TenantId = $baselineContext.TenantId
     $BaselinePath = $baselineContext.BaselinePath
+
+    # OpenIntuneBaseline keeps its historical result types; other sets get their own so reports keep them apart
+    $resultTypePrefix = if ($TemplateSetName -eq 'OpenIntuneBaseline') { '' } else { "$TemplateSetName/" }
+    $policyResultType = if ($TemplateSetName -eq 'OpenIntuneBaseline') { 'BaselinePolicy' } else { "${TemplateSetName}Policy" }
 
     # OpenIntuneBaseline uses OS-based folder structure:
     # - OS/IntuneManagement/ - Exported by IntuneManagement tool (requires Windows GUI to import)
@@ -82,9 +99,9 @@ function Import-IntuneBaseline {
     # SAFETY: Only delete policies that have "Imported by Intune Hydration Kit" in description
     if ($RemoveExisting) {
         # Load template names to scope deletes to only policies this kit would create
-        $deleteTemplateFiles = Get-FilteredTemplates -Path $BaselinePath -Platform $Platform -FilterMode 'Folder' -Recurse -ResourceType "OpenIntuneBaseline template"
+        $deleteTemplateFiles = Get-FilteredTemplates -Path $BaselinePath -Platform $Platform -FilterMode 'Folder' -Recurse -ResourceType "$TemplateSetName template"
         if (-not $deleteTemplateFiles -or $deleteTemplateFiles.Count -eq 0) {
-            Write-Verbose "No OpenIntuneBaseline templates in scope for deletion"
+            Write-Verbose "No $TemplateSetName templates in scope for deletion"
             return $results
         }
         $knownTemplateNames = Get-TemplateDisplayNames -TemplateFiles $deleteTemplateFiles
@@ -113,9 +130,9 @@ function Import-IntuneBaseline {
         foreach ($failure in $listFailures) {
             if ($failure.PSObject.Properties['IsVerificationFailure'] -and $failure.IsVerificationFailure) {
                 $errorDetail = Get-GraphErrorDetail -ErrorRecord $failure.ErrorRecord
-                $results += New-HydrationResult -Name $failure.Endpoint -Id $failure.Id -Type 'BaselinePolicy' -Action 'Failed' -Status $failure.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+                $results += New-HydrationResult -Name $failure.Endpoint -Id $failure.Id -Type $policyResultType -Action 'Failed' -Status $failure.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
             } else {
-                $results += New-HydrationLookupFailedResult -Name $failure.Endpoint -Type 'BaselinePolicy' -Delete -ErrorRecord $failure.ErrorRecord
+                $results += New-HydrationLookupFailedResult -Name $failure.Endpoint -Type $policyResultType -Delete -ErrorRecord $failure.ErrorRecord
             }
         }
 
@@ -129,26 +146,26 @@ function Import-IntuneBaseline {
             if ($WhatIfPreference) {
                 foreach ($policy in $policiesToDelete) {
                     Write-HydrationLog -Message "  WouldDelete: $($policy.Name)" -Level Info
-                    $results += New-HydrationResult -Name $policy.Name -Type 'BaselinePolicy' -Action 'WouldDelete' -Status 'DryRun'
+                    $results += New-HydrationResult -Name $policy.Name -Type $policyResultType -Action 'WouldDelete' -Status 'DryRun'
                 }
             }
             return $results
         }
 
         # Batch delete policies using centralized helper
-        $results += Invoke-GraphBatchOperation -Items $policiesToDelete -Operation 'DELETE' -ResultType 'BaselinePolicy'
+        $results += Invoke-GraphBatchOperation -Items $policiesToDelete -Operation 'DELETE' -ResultType $policyResultType
 
         return $results
     }
 
-    # Find all policy type subfolders within OS folders (WINDOWS, MACOS, BYOD, WINDOWS365)
+    # Find all policy type subfolders within OS folders (WINDOWS, MACOS, IOS, BYOD, WINDOWS365)
     # OpenIntuneBaseline structure: OS/PolicyType/policy.json
 
     # Platform to folder mapping for filtering
     $platformFolderMapping = @{
         'Windows' = @('WINDOWS', 'WINDOWS365', 'Windows', 'Windows365')
         'macOS'   = @('MACOS', 'macOS', 'MacOS')
-        'iOS'     = @('BYOD', 'byod')
+        'iOS'     = @('IOS', 'iOS', 'BYOD', 'byod')
         'Android' = @('BYOD', 'byod')
     }
 
@@ -194,13 +211,13 @@ function Import-IntuneBaseline {
         }
     }
 
-    $shouldImport = $PSCmdlet.ShouldProcess("$totalPolicies policies from OpenIntuneBaseline", "Import to Intune")
+    $shouldImport = $PSCmdlet.ShouldProcess("$totalPolicies policies from $TemplateSetName", "Import to Intune")
     if (-not $shouldImport -and -not $WhatIfPreference) {
         return $results
     }
 
     $logParams = @{
-        Message = "Discovered $totalPolicies OpenIntuneBaseline templates across $($policyTypefolders.Count) folders"
+        Message = "Discovered $totalPolicies $TemplateSetName templates across $($policyTypefolders.Count) folders"
         Level   = 'Info'
     }
     Write-HydrationLog @logParams
@@ -272,7 +289,7 @@ function Import-IntuneBaseline {
     }
 
     $logParams = @{
-        Message = 'Caching complete. Preparing OpenIntuneBaseline payloads...'
+        Message = "Caching complete. Preparing $TemplateSetName payloads..."
         Level   = 'Info'
     }
     Write-HydrationLog @logParams
@@ -295,7 +312,7 @@ function Import-IntuneBaseline {
         $jsonFiles = Get-ChildItem -LiteralPath $folder.FullName -Filter "*.json" -File -Recurse
         $folderIndex++
         $logParams = @{
-            Message = "Preparing OpenIntuneBaseline folder ($folderIndex/$($activePolicyFolders.Count)): $osName/$folderName ($($jsonFiles.Count) templates)"
+            Message = "Preparing $TemplateSetName folder ($folderIndex/$($activePolicyFolders.Count)): $osName/$folderName ($($jsonFiles.Count) templates)"
             Level   = 'Info'
         }
         Write-HydrationLog @logParams
@@ -324,7 +341,7 @@ function Import-IntuneBaseline {
                     $typeEndpoint = $odataTypeToEndpoint[$odataType]
                     if (-not $typeEndpoint) {
                         Write-Warning "  Skipping $policyName - unsupported @odata.type: $odataType"
-                        $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status "Unsupported @odata.type: $odataType"
+                        $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName" -Action 'Skipped' -Status "Unsupported @odata.type: $odataType"
                         continue
                     }
 
@@ -341,7 +358,7 @@ function Import-IntuneBaseline {
 
                         if (-not $hasDriverUpdateLicense) {
                             Write-HydrationLog -Message "  Skipped: $policyName - Missing Windows Driver Update license" -Level Warning
-                            $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status 'Missing Windows Driver Update license (requires Windows E3/E5, M365 Business Premium, or equivalent)'
+                            $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName" -Action 'Skipped' -Status 'Missing Windows Driver Update license (requires Windows E3/E5, M365 Business Premium, or equivalent)'
                             continue
                         }
                     }
@@ -362,19 +379,28 @@ function Import-IntuneBaseline {
 
                     if ($existingPolicy -and $ImportMode -eq 'SkipIfExists') {
                         Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
-                        $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status 'Already exists'
+                        $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName" -Action 'Skipped' -Status 'Already exists'
                         continue
                     }
 
                     if ($failedCacheEndpoints.Contains($typeEndpoint)) {
-                        $results += New-HydrationLookupFailedResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName"
+                        $results += New-HydrationLookupFailedResult -Name $displayName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName"
                         continue
                     }
 
                     # Still there when TenantId is a domain. These settings need the GUID.
                     if ($jsonContent -match '%OrganizationId%') {
                         Write-HydrationLog -Message "  Skipped: $displayName - needs the tenant ID as a GUID" -Level Warning
-                        $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status 'Requires the tenant ID as a GUID to fill in %OrganizationId%'
+                        $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName" -Action 'Skipped' -Status 'Requires the tenant ID as a GUID to fill in %OrganizationId%'
+                        continue
+                    }
+
+                    # Templates that need admin input (such as a target OS version and deadline) are not sent
+                    $unfilledPlaceholders = @(Get-HydrationTemplatePlaceholder -PolicyContent $policyContent)
+                    if ($unfilledPlaceholders.Count -gt 0) {
+                        $placeholderList = $unfilledPlaceholders -join ', '
+                        Write-HydrationLog -Message "  Skipped: $displayName - requires customization (unfilled placeholder: $placeholderList)" -Level Warning
+                        $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName" -Action 'Skipped' -Status "Requires customization: unfilled placeholder(s): $placeholderList"
                         continue
                     }
 
@@ -386,14 +412,14 @@ function Import-IntuneBaseline {
                     $policiesToCreate += @{
                         Name     = $displayName
                         Path     = $jsonFile.FullName
-                        Type     = "$osName/$folderName"
+                        Type     = "$resultTypePrefix$osName/$folderName"
                         Url      = "/$typeEndpoint"
                         BodyJson = ($importBody | ConvertTo-Json -Depth 100 -Compress)
                     }
                 } catch {
                     $errorMsg = Get-GraphErrorMessage -ErrorRecord $_
                     Write-HydrationLog -Message "  Failed to prepare: $policyName - $errorMsg" -Level Warning
-                    $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Failed' -Status "Prepare error: $errorMsg"
+                    $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName" -Action 'Failed' -Status "Prepare error: $errorMsg"
                 }
             }
             continue
@@ -405,7 +431,7 @@ function Import-IntuneBaseline {
             Write-Warning "No endpoint mapping for folder: $osName/$folderName - skipping"
             foreach ($jsonFile in $jsonFiles) {
                 $policyName = [System.IO.Path]::GetFileNameWithoutExtension($jsonFile.Name)
-                $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status "No endpoint mapping for $folderName"
+                $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName" -Action 'Skipped' -Status "No endpoint mapping for $folderName"
             }
             continue
         }
@@ -464,19 +490,19 @@ function Import-IntuneBaseline {
 
                 if ($existingPolicy -and $ImportMode -eq 'SkipIfExists') {
                     Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
-                    $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status 'Already exists'
+                    $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName" -Action 'Skipped' -Status 'Already exists'
                     continue
                 }
 
                 if ($existingListFailed) {
-                    $results += New-HydrationLookupFailedResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName"
+                    $results += New-HydrationLookupFailedResult -Name $displayName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName"
                     continue
                 }
 
                 # Still there when TenantId is a domain. These settings need the GUID.
                 if ($jsonContent -match '%OrganizationId%') {
                     Write-HydrationLog -Message "  Skipped: $displayName - needs the tenant ID as a GUID" -Level Warning
-                    $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Skipped' -Status 'Requires the tenant ID as a GUID to fill in %OrganizationId%'
+                    $results += New-HydrationResult -Name $displayName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName" -Action 'Skipped' -Status 'Requires the tenant ID as a GUID to fill in %OrganizationId%'
                     continue
                 }
 
@@ -498,14 +524,14 @@ function Import-IntuneBaseline {
                 $policiesToCreate += @{
                     Name     = $displayName
                     Path     = $jsonFile.FullName
-                    Type     = "$osName/$folderName"
+                    Type     = "$resultTypePrefix$osName/$folderName"
                     Url      = "/$endpoint"
                     BodyJson = ($importBody | ConvertTo-Json -Depth 100 -Compress)
                 }
             } catch {
                 $errorMsg = Get-GraphErrorMessage -ErrorRecord $_
                 Write-HydrationLog -Message "  Failed to prepare: $policyName - $errorMsg" -Level Warning
-                $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$osName/$folderName" -Action 'Failed' -Status "Prepare error: $errorMsg"
+                $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName" -Action 'Failed' -Status "Prepare error: $errorMsg"
             }
         }
     }
@@ -514,14 +540,14 @@ function Import-IntuneBaseline {
     if ($policiesToCreate.Count -gt 0) {
         if ($shouldImport) {
             $logParams = @{
-                Message = "Prepared $($policiesToCreate.Count) OpenIntuneBaseline payloads. Starting batch import..."
+                Message = "Prepared $($policiesToCreate.Count) $TemplateSetName payloads. Starting batch import..."
                 Level   = 'Info'
             }
             Write-HydrationLog @logParams
-            $results += Invoke-GraphBatchOperation -Items $policiesToCreate -Operation 'POST' -ResultType 'BaselinePolicy'
+            $results += Invoke-GraphBatchOperation -Items $policiesToCreate -Operation 'POST' -ResultType $policyResultType
         } else {
             $logParams = @{
-                Message = "Prepared $($policiesToCreate.Count) OpenIntuneBaseline payloads. Reporting WhatIf results..."
+                Message = "Prepared $($policiesToCreate.Count) $TemplateSetName payloads. Reporting WhatIf results..."
                 Level   = 'Info'
             }
             Write-HydrationLog @logParams

@@ -8,18 +8,20 @@ schema: 2.0.0
 # Import-IntuneBaseline
 
 ## SYNOPSIS
-Imports OpenIntuneBaseline policies from bundled templates
+Imports OpenIntuneBaseline or Apple software update policies from bundled templates
 
 ## SYNTAX
 
 ```
 Import-IntuneBaseline [[-BaselinePath] <String>] [[-TenantId] <String>] [[-Platform] <String[]>]
- [[-ImportMode] <String>] [-RemoveExisting] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm]
+ [[-ImportMode] <String>] [-RemoveExisting] [[-TemplateSetName] <String>] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm]
  [<CommonParameters>]
 ```
 
 ## DESCRIPTION
-Imports OpenIntuneBaseline policies from the Templates/OpenIntuneBaseline directory.
+Imports OpenIntuneBaseline policies from the Templates/OpenIntuneBaseline directory, or
+Apple declarative device management (DDM) software update policies from Templates/AppleUpdates.
+Templates with unfilled placeholders (such as REPLACE_TARGET_OS_VERSION) are skipped.
 Supports Settings Catalog, Device Configuration, Compliance, and Update policies.
 
 ## EXAMPLES
@@ -42,7 +44,7 @@ Import-IntuneBaseline -Platform Windows,macOS
 ## PARAMETERS
 
 ### -BaselinePath
-Path to the OpenIntuneBaseline directory (defaults to Templates/OpenIntuneBaseline)
+Path to the template directory (defaults to Templates/<TemplateSetName>)
 
 ```yaml
 Type: String
@@ -77,7 +79,8 @@ Valid values: Windows, macOS, iOS, Android, All.
 Defaults to 'All' which imports all baseline policies regardless of platform.
 - Windows: Imports from WINDOWS/ and WINDOWS365/ folders
 - macOS: Imports from MACOS/ folder
-- iOS/Android: Imports from BYOD/ folder (app protection policies)
+- iOS: Imports from IOS/ and BYOD/ folders
+- Android: Imports from BYOD/ folder (app protection policies)
 
 ```yaml
 Type: String[]
@@ -117,6 +120,23 @@ Aliases:
 Required: False
 Position: Named
 Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -TemplateSetName
+Bundled template set to import: OpenIntuneBaseline (default) or AppleUpdates.
+Sets the default BaselinePath and the names used in logs and results.
+AppleUpdates results use the type 'AppleUpdates/<OS>/<folder>' and 'AppleUpdatesPolicy'.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 5
+Default value: OpenIntuneBaseline
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

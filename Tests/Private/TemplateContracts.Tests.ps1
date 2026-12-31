@@ -268,6 +268,7 @@ Describe 'Bundled template contracts' {
         $releasesPath = Join-Path $modulePath 'Templates/OpenIntuneBaseline/releases.json'
         $releases = Get-Content -Path $releasesPath -Raw | ConvertFrom-Json -Depth 20
         $windows = @($releases.platforms | Where-Object { $_.id -eq 'windows' })
+        $ios = @($releases.platforms | Where-Object { $_.id -eq 'ios' })
 
         $releases.manifestVersion | Should -Be '1.0'
         $windows | Should -HaveCount 1
@@ -275,6 +276,69 @@ Describe 'Bundled template contracts' {
         $windows[0].releases[0].version | Should -Be '4.0.1'
         $windows[0].releases[0].tag | Should -Be 'windows-v4.0.1'
         $windows[0].releases[0].channel | Should -Be 'stable'
+
+        $ios | Should -HaveCount 1
+        $ios[0].status | Should -Be 'available'
+        $ios[0].folder | Should -Be 'IOS'
+        $ios[0].releases[0].version | Should -Be '1.0'
+        $ios[0].releases[0].channel | Should -Be 'beta'
+        $ios[0].releases[0].branch | Should -Be 'ios-v1.0-beta'
+        $ios[0].releases[0].commit | Should -Be '1cca2509f5d50ae9fcaa651c0aaf27dd82b827cb'
+        $ios[0].releases[0].prerelease | Should -BeTrue
+    }
+
+    It 'Should bundle all 9 OpenIntuneBaseline iOS v1.0 beta policies with pinned manifest and upstream license' {
+        $iosRoot = Join-Path $modulePath 'Templates/OpenIntuneBaseline/IOS'
+        $iosComplianceFiles = @(Get-ChildItem -LiteralPath (Join-Path $iosRoot 'IntuneManagement/CompliancePolicies') -Filter '*.json' -File)
+        $iosSettingsFiles = @(Get-ChildItem -LiteralPath (Join-Path $iosRoot 'IntuneManagement/SettingsCatalog') -Filter '*.json' -File)
+        $iosPolicyFiles = @($iosComplianceFiles + $iosSettingsFiles)
+
+        $iosComplianceFiles | Should -HaveCount 1
+        $iosSettingsFiles | Should -HaveCount 8
+        $iosPolicyFiles | Should -HaveCount 9
+
+        $manifestPath = Join-Path $iosRoot 'PolicyManifest.json'
+        Test-Path -LiteralPath $manifestPath -PathType Leaf | Should -BeTrue
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -Depth 20
+        $manifest.manifestVersion | Should -Be '1.0'
+        $manifest.oibVersion | Should -Be '1.0'
+        $manifest.channel | Should -Be 'beta'
+        $manifest.platform | Should -Be 'iOS'
+        $manifest.source.repository | Should -Be 'https://github.com/SkipToTheEndpoint/OpenIntuneBaseline'
+        $manifest.source.branch | Should -Be 'ios-v1.0-beta'
+        $manifest.source.commit | Should -Be '1cca2509f5d50ae9fcaa651c0aaf27dd82b827cb'
+        $manifest.source.license | Should -Be 'GPL-3.0-or-later'
+        $manifest.policies | Should -HaveCount 9
+
+        $manifestNames = @($manifest.policies | ForEach-Object { [string]$_.name } | Sort-Object)
+        $fileNames = @($iosPolicyFiles | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Name) } | Sort-Object)
+        $manifestNames | Should -Be $fileNames
+
+        $licensePath = Join-Path $iosRoot 'LICENSE.txt'
+        Test-Path -LiteralPath $licensePath -PathType Leaf | Should -BeTrue
+        $licenseText = Get-Content -LiteralPath $licensePath -Raw
+        $licenseText | Should -Match 'GNU GENERAL PUBLIC LICENSE'
+        $licenseText | Should -Match 'Version 3, 29 June 2007'
+
+        & $script:HydrationModule {
+            param($Files)
+
+            $metadata = Get-BaselineImportMetadata -Kind 'OpenIntune'
+            foreach ($file in $Files) {
+                $policy = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 100
+                $endpoint = $metadata.ODataTypeToEndpoint[$policy.'@odata.type']
+                $endpoint | Should -BeIn @('deviceManagement/configurationPolicies', 'deviceManagement/deviceCompliancePolicies') -Because $file.Name
+
+                $baseName = if ($policy.displayName) { [string]$policy.displayName } else { [System.IO.Path]::GetFileNameWithoutExtension($file.Name) }
+                $payload = ConvertTo-HydrationBaselinePayload -PolicyContent $policy -DisplayName "[IHD] $baseName" -Endpoint $endpoint
+                $payloadJson = $payload | ConvertTo-Json -Depth 100 -Compress
+
+                $payload.description | Should -Match 'Imported by Intune Hydration Kit' -Because $file.Name
+                $payload.roleScopeTagIds | Should -Be @('0') -Because $file.Name
+                $payloadJson | Should -Not -Match '@odata\.(associationLink|navigationLink|editLink|context)' -Because $file.Name
+                $payloadJson | Should -Not -Match '"settingDefinitions"' -Because $file.Name
+            }
+        } $iosPolicyFiles
     }
 
     It 'Should keep CIS templates routable by shared metadata or importer fallback rules' {
@@ -515,6 +579,34 @@ Describe 'Bundled template contracts' {
             $scriptText | Should -Match ([regex]::Escape([string]$rule.SettingName))
         }
     }
+
+    It 'Should include compliance warning notification templates matching the notification schema' {
+        $notifRoot = Join-Path $modulePath 'Templates/Notifications'
+        $notifFiles = @(Get-ChildItem -LiteralPath $notifRoot -Filter '*.json' -File | Sort-Object Name)
+        $expectedTemplates = [ordered]@{
+            'Final-Warning.json'  = @{ DisplayName = 'Final Alert'; Subject = 'Final Warning' }
+            'First-Warning.json'  = @{ DisplayName = 'First Alert'; Subject = 'First Warning' }
+            'Second-Warning.json' = @{ DisplayName = 'Second Alert'; Subject = 'Second Warning' }
+        }
+
+        $notifFiles.Name | Should -Be @($expectedTemplates.Keys)
+
+        foreach ($file in $notifFiles) {
+            $expected = $expectedTemplates[$file.Name]
+            $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 20
+
+            [string]$json.displayName | Should -BeExactly $expected.DisplayName -Because $file.Name
+            [string]$json.brandingOptions | Should -BeExactly 'includeCompanyLogo,includeCompanyName,includeContactInformation' -Because $file.Name
+            @($json.roleScopeTagIds) | Should -Be @('0') -Because $file.Name
+
+            $messages = @($json.localizedMessages)
+            $messages | Should -HaveCount 1 -Because $file.Name
+            $messages[0].isDefault | Should -BeTrue -Because $file.Name
+            [string]$messages[0].locale | Should -BeExactly 'en-US' -Because $file.Name
+            [string]$messages[0].subject | Should -BeExactly $expected.Subject -Because $file.Name
+            [string]::IsNullOrWhiteSpace([string]$messages[0].messageTemplate) | Should -BeFalse -Because $file.Name
+        }
+    }
 }
 
 Describe 'Bundled template @odata.bind contract' {
@@ -696,8 +788,17 @@ Describe 'Bundled template @odata.bind contract' {
         foreach ($file in $notifFiles) {
             $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 100
             [string]::IsNullOrWhiteSpace([string]$json.displayName) | Should -BeFalse -Because $file.FullName
+            [string]::IsNullOrWhiteSpace([string]$json.brandingOptions) | Should -BeFalse -Because $file.FullName
+            if ($json.PSObject.Properties['roleScopeTagIds']) {
+                @($json.roleScopeTagIds | Where-Object { [string]$_ -ne '0' }) | Should -BeNullOrEmpty -Because $file.FullName
+            }
             @($json.localizedMessages).Count | Should -BeGreaterThan 0 -Because $file.FullName
             @($json.localizedMessages | Where-Object { $_.isDefault -eq $true }).Count | Should -BeGreaterThan 0 -Because $file.FullName
+            foreach ($msg in @($json.localizedMessages)) {
+                [string]::IsNullOrWhiteSpace([string]$msg.locale) | Should -BeFalse -Because $file.FullName
+                [string]::IsNullOrWhiteSpace([string]$msg.subject) | Should -BeFalse -Because $file.FullName
+                [string]::IsNullOrWhiteSpace([string]$msg.messageTemplate) | Should -BeFalse -Because $file.FullName
+            }
             $notifNames.Add([string]$json.displayName) | Should -BeTrue -Because "Duplicate Notification template name: $($json.displayName)"
         }
 

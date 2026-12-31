@@ -1,0 +1,56 @@
+{
+    "@odata.type": "#microsoft.graph.deviceManagementConfigurationPolicy",
+    "name": "macOS - Software Update - DDM Enforce Targeted Version",
+    "description": "Declarative device management (DDM) update enforcement for one OS version by a deadline. Requires macOS 14.0 or later. Requires customization before import: set Target OS Version (for example 26.2) and Target Date Time in device local time (yyyy-MM-ddTHH:mm:ss, for example 2027-01-31T02:00:00). Do not assign it alongside the Enforce Latest Version policy.",
+    "platforms": "macOS",
+    "technologies": "mdm,appleRemoteManagement",
+    "roleScopeTagIds": [
+        "0"
+    ],
+    "templateReference": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationPolicyTemplateReference",
+        "templateId": "",
+        "templateFamily": "none",
+        "templateDisplayName": null,
+        "templateDisplayVersion": null
+    },
+    "settings": [
+        {
+            "@odata.type": "#microsoft.graph.deviceManagementConfigurationSetting",
+            "id": "0",
+            "settingInstance": {
+                "@odata.type": "#microsoft.graph.deviceManagementConfigurationGroupSettingCollectionInstance",
+                "settingDefinitionId": "enforcement_enforcement",
+                "settingInstanceTemplateReference": null,
+                "groupSettingCollectionValue": [
+                    {
+                        "@odata.type": "#microsoft.graph.deviceManagementConfigurationGroupSettingValue",
+                        "settingValueTemplateReference": null,
+                        "children": [
+                            {
+                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance",
+                                "settingDefinitionId": "enforcement_targetosversion",
+                                "settingInstanceTemplateReference": null,
+                                "simpleSettingValue": {
+                                    "@odata.type": "#microsoft.graph.deviceManagementConfigurationStringSettingValue",
+                                    "settingValueTemplateReference": null,
+                                    "value": "REPLACE_TARGET_OS_VERSION"
+                                }
+                            },
+                            {
+                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance",
+                                "settingDefinitionId": "enforcement_targetlocaldatetime",
+                                "settingInstanceTemplateReference": null,
+                                "simpleSettingValue": {
+                                    "@odata.type": "#microsoft.graph.deviceManagementConfigurationStringSettingValue",
+                                    "settingValueTemplateReference": null,
+                                    "value": "REPLACE_TARGET_LOCAL_DATETIME"
+                                }
+                            }
+                        ]
+                    }
+                ]
+            }
+        }
+    ]
+}

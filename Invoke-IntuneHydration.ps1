@@ -61,6 +61,8 @@
     Process mobile app templates
 .PARAMETER CISBaselines
     Process bundled CIS baseline policies
+.PARAMETER AppleUpdates
+    Process Apple declarative device management (DDM) software update policies
 .PARAMETER All
     Enable all targets
 .PARAMETER Platform
@@ -205,6 +207,11 @@ param(
     [Parameter(ParameterSetName = 'ServicePrincipal')]
     [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$CISBaselines,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$AppleUpdates,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]

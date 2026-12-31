@@ -1,0 +1,15 @@
+{
+    "displayName": "Second Alert",
+    "brandingOptions": "includeCompanyLogo,includeCompanyName,includeContactInformation",
+    "roleScopeTagIds": [
+        "0"
+    ],
+    "localizedMessages": [
+        {
+            "isDefault": true,
+            "locale": "en-US",
+            "messageTemplate": "Your device is still showing as non-compliant. Please check Company Portal or contact IT to resolve the issue.\nYour access to company resources will be blocked soon if the device remains non-compliant.",
+            "subject": "Second Warning"
+        }
+    ]
+}

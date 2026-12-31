@@ -14,6 +14,7 @@ Describe 'Get-HydrationWorkloadCatalog' {
             'deviceFilters'
             'openIntuneBaseline'
             'cisBaselines'
+            'appleUpdates'
             'complianceTemplates'
             'appProtection'
             'enrollmentProfiles'
