@@ -56,6 +56,7 @@ These counts reflect the bundled template set at the time of the latest validate
 | Device Filters | 44 | Platform, OS-version, architecture, manufacturer, VM, and join-type filters (Windows, macOS, iOS, Android) |
 | OpenIntuneBaseline | 110 | [OpenIntuneBaseline](https://github.com/jorgeasaurus/OpenIntuneBaseline) policies (Windows, macOS, iOS, Android) - bundled, no download required |
 | Apple Software Updates | 4 | Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS: enforce the latest version, or a targeted version by a deadline. Targeted-version templates are skipped until you fill in their `REPLACE_*` placeholders |
+| Maintenance Windows | 2 | Windows update maintenance windows (Intune **Maintenance windows** template): a weekly Sunday overnight install and restart window, and a monthly fourth-Saturday window for all update actions. Covers quality, feature, hotpatch, driver, and firmware updates. Requires Windows 11, version 24H2 with KB5077181 (build 26100.7840) or later |
 | CIS Baselines | 724 | Bundled [IntuneBaselines](https://github.com/jorgeasaurus/IntuneBaselines) CIS benchmark-derived policies across Windows, macOS, iOS, Android, Edge, Chrome, and related administrative template workloads |
 | Compliance Policies | 11 | Multi-platform compliance (Windows, macOS, iOS, Android, Linux), including Windows and macOS custom compliance policies |
 | App Protection | 8 | MAM policies following [Microsoft's App Protection Framework](https://learn.microsoft.com/en-us/intune/intune-service/apps/app-protection-framework) (Level 1-3 for iOS and Android) |
@@ -291,6 +292,7 @@ Get-Help Invoke-IntuneHydration -Detailed
 | `-OpenIntuneBaseline` | Process OpenIntuneBaseline policies |
 | `-CISBaselines` | Process bundled CIS baseline policies |
 | `-AppleUpdates` | Process Apple DDM software update policies (macOS, iOS/iPadOS) |
+| `-MaintenanceWindows` | Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later) |
 | `-ComplianceTemplates` | Process compliance templates |
 | `-AppProtection` | Process app protection policies |
 | `-NotificationTemplates` | Process notification templates |
@@ -516,6 +518,7 @@ Repair-IntuneBaselineScopeTag
 ├── Templates/                     # Bundled import templates
 │   ├── AppleUpdates/
 │   ├── CISBaselines/
+│   ├── MaintenanceWindows/
 │   ├── OpenIntuneBaseline/
 │   ├── ConditionalAccess/
 │   ├── DynamicGroups/

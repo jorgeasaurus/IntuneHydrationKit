@@ -8,6 +8,7 @@ Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune ten
 - OpenIntuneBaseline policies (110 bundled JSON templates - no external download required)
 - CIS Baselines (724 bundled benchmark-derived policies)
 - Apple Software Updates (4 DDM policies: latest-version and targeted-version enforcement for macOS and iOS/iPadOS)
+- Windows Update Maintenance Windows (2 policies: weekly and monthly windows; Windows 11 24H2 with KB5077181 or later)
 - Compliance Baseline Pack (11 multi-platform policies)
 - Enrollment Profiles (Autopilot, Self-Deploy, ESP, macOS DEP, Device Preparation)
 - Dynamic Group Suite (50 groups) and Static Groups (5 groups)
@@ -113,6 +114,7 @@ All JSON templates for import operations:
 
 - `Templates/OpenIntuneBaseline/` - Bundled baseline security policies (OS/PolicyType/policy.json structure)
 - `Templates/AppleUpdates/` - Apple DDM software update policies (MACOS/ and IOS/ folders, imported with `Import-IntuneBaseline -TemplateSetName AppleUpdates`; targeted-version templates keep `REPLACE_*` placeholders and are skipped until filled in)
+- `Templates/MaintenanceWindows/` - Windows update maintenance window policies (WINDOWS/ folder, settings catalog policies on the Intune `Maintenance windows` template `376dba80-ed56-46a7-9975-a655e95ff24c_1`, imported with `Import-IntuneBaseline -TemplateSetName MaintenanceWindows`; devices need Windows 11, version 24H2 with KB5077181, build 26100.7840 or later)
 - `Templates/Compliance/` - Platform compliance policies (Windows, iOS, macOS, Android, Linux)
 - `Templates/Enrollment/` - Autopilot, ESP, macOS DEP, and Device Preparation profiles
 - `Templates/DynamicGroups/` - OS, Manufacturer, and Autopilot group definitions
