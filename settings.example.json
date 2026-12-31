@@ -28,7 +28,8 @@
         "deviceFilters": true,
         "conditionalAccess": true,
         "mobileApps": true,
-        "cisBaselines": false
+        "cisBaselines": false,
+        "appleUpdates": false
     },
     "mobileApps": {
         "presetId": null,

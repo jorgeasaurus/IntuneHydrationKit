@@ -69,6 +69,8 @@ function Invoke-IntuneHydration {
         Process mobile app templates
     .PARAMETER CISBaselines
         Process CIS benchmark baseline policies
+    .PARAMETER AppleUpdates
+        Process Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS
     .PARAMETER All
         Enable all targets
     .PARAMETER Platform
@@ -248,6 +250,11 @@ function Invoke-IntuneHydration {
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
         [Parameter(ParameterSetName = 'AccessToken')]
+        [switch]$AppleUpdates,
+
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$All,
 
         # Platform filter - available for all parameter sets
@@ -339,6 +346,7 @@ function Invoke-IntuneHydration {
             ConditionalAccess     = $ConditionalAccess
             MobileApps            = $MobileApps
             CISBaselines          = $CISBaselines
+            AppleUpdates          = $AppleUpdates
             All                   = $All
             ReportOutputPath      = $ReportOutputPath
             ReportFormats         = $ReportFormats
@@ -580,6 +588,26 @@ function Invoke-IntuneHydration {
             }
             $cisResults = @((Import-CISBaseline @cisParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'cisBaselines')
             $allResults += $cisResults
+        }
+
+        # Step 5c: Apple DDM software updates
+        if ($settings.imports.appleUpdates) {
+            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
+            $logParams = @{
+                Message = "Step 5c: $stepAction Apple software update policies"
+                Level   = 'Info'
+            }
+            Write-HydrationLog @logParams
+
+            $appleUpdateParams = @{
+                TemplateSetName = 'AppleUpdates'
+                RemoveExisting  = $RemoveExisting
+                WhatIf          = $effectiveWhatIfEnabled
+                Platform        = $platformFilters.AppleUpdates
+                Verbose         = $effectiveVerboseEnabled
+            }
+            $appleUpdateResults = @((Import-IntuneBaseline @appleUpdateParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'appleUpdates')
+            $allResults += $appleUpdateResults
         }
 
         # Step 6: Compliance Templates

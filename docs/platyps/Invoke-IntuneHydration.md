@@ -28,7 +28,7 @@ Invoke-IntuneHydration [-SettingsPath] <String> [-Delete] [-Force] [-Platform <S
 Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] -ClientId <String>
  -ClientSecret <SecureString> [-Environment <String>] [-Create] [-Delete] [-Force] [-OpenIntuneBaseline]
  [-ComplianceTemplates] [-AppProtection] [-NotificationTemplates] [-EnrollmentProfiles] [-DynamicGroups]
- [-StaticGroups] [-DeviceFilters] [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-All]
+ [-StaticGroups] [-DeviceFilters] [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-All]
  [-Platform <String[]>] [-ReportOutputPath <String>] [-ReportFormats <String[]>]
  [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
@@ -38,7 +38,7 @@ Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] -ClientId <Stri
 Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] [-Interactive] [-Environment <String>]
  [-Create] [-Delete] [-Force] [-OpenIntuneBaseline] [-ComplianceTemplates] [-AppProtection]
  [-NotificationTemplates] [-EnrollmentProfiles] [-DynamicGroups] [-StaticGroups] [-DeviceFilters]
- [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-All] [-Platform <String[]>] [-ReportOutputPath <String>]
+ [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-All] [-Platform <String[]>] [-ReportOutputPath <String>]
  [-ReportFormats <String[]>] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
@@ -432,6 +432,21 @@ Accept wildcard characters: False
 
 ### -CISBaselines
 Process bundled CIS baseline policies.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: ServicePrincipal, Interactive
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -AppleUpdates
+Process Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS.
 
 ```yaml
 Type: SwitchParameter

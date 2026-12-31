@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Apple software update policies (DDM)**: A new `appleUpdates` import (`-AppleUpdates`) bundles 4 settings catalog policies in `Templates/AppleUpdates/`. They are imported with `Import-IntuneBaseline -TemplateSetName AppleUpdates` and use declarative device management, because Apple retired the MDM software update commands with OS 27. For macOS and iOS/iPadOS there is one policy that enforces the latest version 7 days after release at 02:00 device time, and one that enforces a targeted version by a deadline. The targeted-version policies keep `REPLACE_TARGET_OS_VERSION` and `REPLACE_TARGET_LOCAL_DATETIME` placeholders, so the kit skips them as `Requires customization` until you fill them in (#166).
+- **`-Platform iOS` covers an `IOS` template folder**: `Import-IntuneBaseline` creates and deletes templates under an `IOS/` folder, next to `BYOD/` (#166).
+- **`Import-IntuneBaseline` skips templates with unfilled placeholders**: Templates in `IntuneManagement` folders now get the same check as `Import-CISBaseline`. They are reported as `Requires customization` and are not sent to Graph (#166).
+- **Apple update results have their own type**: Results from the `AppleUpdates` set use the type `AppleUpdates/<OS>/IntuneManagement`, and `AppleUpdatesPolicy` for created and deleted policies, so reports keep them apart from OpenIntuneBaseline (#166).
 - **Compliance notification templates for second and final warnings**: Added `Templates/Notifications/Second-Warning.json` (`Second Alert`) and `Templates/Notifications/Final-Warning.json` (`Final Alert`) alongside `First-Warning.json` (`First Alert`), and documented how to attach them to compliance policy scheduled actions (#177).
 
 ## [1.6.2] - 2026-12-29

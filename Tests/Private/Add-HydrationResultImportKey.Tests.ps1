@@ -55,7 +55,10 @@ Describe 'Invoke-IntuneHydration import keys' {
 
         Mock Invoke-HydrationGroupStep { New-StepResult -Name "$GroupType group" } -ModuleName IntuneHydrationKit
         Mock Import-IntuneDeviceFilter { New-StepResult -Name 'filter' } -ModuleName IntuneHydrationKit
-        Mock Import-IntuneBaseline { New-StepResult -Name 'baseline' } -ModuleName IntuneHydrationKit
+        Mock Import-IntuneBaseline {
+            $stepName = if ($TemplateSetName -eq 'AppleUpdates') { 'appleUpdates' } else { 'baseline' }
+            New-StepResult -Name $stepName
+        } -ModuleName IntuneHydrationKit
         Mock Import-CISBaseline { New-StepResult -Name 'cis' } -ModuleName IntuneHydrationKit
         Mock Import-IntuneCompliancePolicy { New-StepResult -Name 'compliance' } -ModuleName IntuneHydrationKit
         Mock Import-IntuneNotificationTemplate { New-StepResult -Name 'notification' } -ModuleName IntuneHydrationKit
@@ -78,6 +81,7 @@ Describe 'Invoke-IntuneHydration import keys' {
         @{ Name = 'filter'; ImportKey = 'deviceFilters' }
         @{ Name = 'baseline'; ImportKey = 'openIntuneBaseline' }
         @{ Name = 'cis'; ImportKey = 'cisBaselines' }
+        @{ Name = 'appleUpdates'; ImportKey = 'appleUpdates' }
         @{ Name = 'compliance'; ImportKey = 'complianceTemplates' }
         @{ Name = 'notification'; ImportKey = 'notificationTemplates' }
         @{ Name = 'appProtection'; ImportKey = 'appProtection' }
@@ -95,7 +99,7 @@ Describe 'Invoke-IntuneHydration import keys' {
     }
 
     It 'Should keep one result per step result and drop nulls' {
-        $script:Run.Results | Should -HaveCount 14
+        $script:Run.Results | Should -HaveCount 15
     }
 
     It 'Should use only import keys that the settings schema knows' {

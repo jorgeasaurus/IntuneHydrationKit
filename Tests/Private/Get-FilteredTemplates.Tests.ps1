@@ -378,6 +378,25 @@ Describe 'Get-FilteredTemplates' {
             $result | Should -HaveCount 2
             $result.Name | Should -Not -Contain 'iOS-MAM.json'
         }
+
+        It 'Should match every template in the IOS folder for iOS platform and none for Android or macOS' {
+            $mockTemplates = @(
+                New-MockFileInfo -Name 'Software Update - Latest.json' -DirectoryName "$script:BaselinePath/IOS/IntuneManagement/SettingsCatalog"
+                New-MockFileInfo -Name 'MacPolicy.json' -DirectoryName "$script:BaselinePath/MACOS/IntuneManagement/SettingsCatalog"
+            )
+
+            Mock Get-HydrationTemplates { return $mockTemplates }
+
+            $iosResult = @(Get-FilteredTemplates -Path $script:BaselinePath -Platform 'iOS' -FilterMode 'Folder')
+            $iosResult | Should -HaveCount 1
+            $iosResult[0].Name | Should -BeExactly 'Software Update - Latest.json'
+
+            $androidResult = @(Get-FilteredTemplates -Path $script:BaselinePath -Platform 'Android' -FilterMode 'Folder' -WarningAction SilentlyContinue)
+            $androidResult | Should -HaveCount 0
+
+            $macResult = @(Get-FilteredTemplates -Path $script:BaselinePath -Platform 'macOS' -FilterMode 'Folder')
+            $macResult.Name | Should -Be @('MacPolicy.json')
+        }
     }
 
     Context 'When filtering by multiple platforms' {
