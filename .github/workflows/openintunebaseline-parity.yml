@@ -21,6 +21,8 @@ jobs:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       UPSTREAM_REPOSITORY: https://github.com/SkipToTheEndpoint/OpenIntuneBaseline.git
       UPSTREAM_BRANCH: main
+      UPSTREAM_MACOS_BRANCH: macos-v2.0-beta
+      UPSTREAM_MACOS_COMMIT: 2825a66e6936db8689596bd90596654d381ebe8c
       BASELINE_PATH: Templates/OpenIntuneBaseline
 
     steps:
@@ -55,6 +57,18 @@ jobs:
             mkdir -p "$(dirname "$destination")"
             cp "$file" "$destination"
           done < <(find "$upstream_path" -type f -name '*.json' -print0)
+
+          # The bundled macOS templates track the v2.0 beta branch, not main.
+          macos_upstream_path="build/openintunebaseline-upstream-macos"
+          rm -rf "$macos_upstream_path" "$BASELINE_PATH/MACOS/IntuneManagement"
+          git clone --depth 1 --branch "$UPSTREAM_MACOS_BRANCH" "$UPSTREAM_REPOSITORY" "$macos_upstream_path"
+          mkdir -p "$BASELINE_PATH/MACOS"
+          cp -R "$macos_upstream_path/MACOS/IntuneManagement" "$BASELINE_PATH/MACOS/IntuneManagement"
+
+          # releases.json records the bundled macOS commit; upstream main does not carry that field.
+          if ! grep -q "\"commit\": \"$UPSTREAM_MACOS_COMMIT\"" "$BASELINE_PATH/releases.json"; then
+            sed -i "/\"branch\": \"$UPSTREAM_MACOS_BRANCH\",/a\\          \"commit\": \"$UPSTREAM_MACOS_COMMIT\"," "$BASELINE_PATH/releases.json"
+          fi
 
           # Include new files; compare against HEAD below to include staged deletions too.
           git add -N -- "$BASELINE_PATH"

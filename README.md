@@ -54,7 +54,7 @@ These counts reflect the bundled template set at the time of the latest validate
 | Dynamic Groups | 62 | Device and user targeting groups (OS, manufacturer, Autopilot, ownership, VMs, join type, license-based) |
 | Static Groups | 5 | Update ring groups (Pilot, UAT) and Autopilot device preparation group |
 | Device Filters | 44 | Platform, OS-version, architecture, manufacturer, VM, and join-type filters (Windows, macOS, iOS, Android) |
-| OpenIntuneBaseline | 111 | [OpenIntuneBaseline](https://github.com/jorgeasaurus/OpenIntuneBaseline) policies (Windows, macOS, iOS, Android) - bundled, no download required |
+| OpenIntuneBaseline | 110 | [OpenIntuneBaseline](https://github.com/jorgeasaurus/OpenIntuneBaseline) policies (Windows, macOS, iOS, Android) - bundled, no download required |
 | Apple Software Updates | 4 | Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS: enforce the latest version, or a targeted version by a deadline. Targeted-version templates are skipped until you fill in their `REPLACE_*` placeholders |
 | CIS Baselines | 724 | Bundled [IntuneBaselines](https://github.com/jorgeasaurus/IntuneBaselines) CIS benchmark-derived policies across Windows, macOS, iOS, Android, Edge, Chrome, and related administrative template workloads |
 | Compliance Policies | 10 | Multi-platform compliance (Windows, macOS, iOS, Android, Linux) |
@@ -98,6 +98,10 @@ To attach them to a compliance policy's scheduled actions in the Microsoft Intun
 ### Updating Bundled Templates
 
 Existing kit-tagged filters with matching names are skipped; importing updated templates does not update their rules. Retired OpenIntuneBaseline policies remain in the tenant because deletion is scoped to names in the current templates; review existing policies and assignments when upgrading.
+
+The bundled macOS baseline is OpenIntuneBaseline v2.0-beta (16 settings catalog policies and 3 compliance policies), pinned to upstream commit `2825a66` on the `macos-v2.0-beta` branch. Every macOS settings catalog name changed from `MacOS - OIB - <Area> - v1.0` to `MacOS - OIB - SC - <Area> - v2.0`, so this version neither updates nor deletes the 17 v1.0 settings catalog policies. To remove them, run `-Delete -OpenIntuneBaseline -Platform macOS` with module version 1.6.2 or earlier before you upgrade, or delete them in the Intune admin center. The 3 compliance policies keep their v1.0 names. See the CHANGELOG for the full name map.
+
+The v2.0 `MacOS - OIB - SC - Updates - D - Update Configuration - v2.0` policy uses the same DDM setting (`ddm-latestsoftwareupdate`) as the macOS Apple Software Updates policies. Assign only one of them to a device, because Intune reports a conflict when two policies configure the same setting on a device.
 
 ### Deletion Safety
 

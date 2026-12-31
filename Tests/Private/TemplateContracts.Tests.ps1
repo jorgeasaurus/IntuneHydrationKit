@@ -341,6 +341,36 @@ Describe 'Bundled template contracts' {
         } $iosPolicyFiles
     }
 
+    It 'Should bundle the pinned OpenIntuneBaseline macOS v2.0-beta release' {
+        $releasesPath = Join-Path $modulePath 'Templates/OpenIntuneBaseline/releases.json'
+        $releases = Get-Content -Path $releasesPath -Raw | ConvertFrom-Json -Depth 20
+        $macBeta = @(($releases.platforms | Where-Object { $_.id -eq 'macos' }).releases | Where-Object { $_.version -eq '2.0' })
+
+        $macBeta | Should -HaveCount 1
+        $macBeta[0].branch | Should -Be 'macos-v2.0-beta'
+        $macBeta[0].commit | Should -Be '2825a66e6936db8689596bd90596654d381ebe8c'
+
+        $macRoot = Join-Path $modulePath 'Templates/OpenIntuneBaseline/MACOS/IntuneManagement'
+        $settingsCatalog = @(Get-ChildItem -Path (Join-Path $macRoot 'SettingsCatalog') -Filter '*.json' -File)
+        $compliance = @(Get-ChildItem -Path (Join-Path $macRoot 'CompliancePolicies') -Filter '*.json' -File)
+
+        $settingsCatalog | Should -HaveCount 16
+        $compliance | Should -HaveCount 3
+        @($settingsCatalog | Where-Object { $_.BaseName -notlike 'MacOS - OIB - SC - * - v2.0' }) | Should -BeNullOrEmpty
+
+        foreach ($templateFile in $settingsCatalog) {
+            $template = Get-Content -Path $templateFile.FullName -Raw | ConvertFrom-Json -Depth 100
+            $template.name | Should -Be $templateFile.BaseName
+            $template.platforms | Should -Be 'macOS'
+        }
+
+        foreach ($templateFile in $compliance) {
+            $template = Get-Content -Path $templateFile.FullName -Raw | ConvertFrom-Json -Depth 100
+            $template.displayName | Should -Be $templateFile.BaseName
+            $template.'@odata.type' | Should -Be '#microsoft.graph.macOSCompliancePolicy'
+        }
+    }
+
     It 'Should keep CIS templates routable by shared metadata or importer fallback rules' {
         $cisTemplates = $script:CisTemplates
 

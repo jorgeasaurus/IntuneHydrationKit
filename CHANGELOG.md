@@ -17,6 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Compliance notification templates for second and final warnings**: Added `Templates/Notifications/Second-Warning.json` (`Second Alert`) and `Templates/Notifications/Final-Warning.json` (`Final Alert`) alongside `First-Warning.json` (`First Alert`), and documented how to attach them to compliance policy scheduled actions (#177).
 - **OpenIntuneBaseline iOS v1.0 beta templates**: Bundled the 9 OpenIntuneBaseline iOS v1.0 beta policies (compliance, Enterprise SSO, device security restrictions, and DDM software updates) under `Templates/OpenIntuneBaseline/IOS/`, pinned to upstream commit `1cca2509f5d50ae9fcaa651c0aaf27dd82b827cb` on `ios-v1.0-beta` with `IOS/PolicyManifest.json` and upstream GPL-3.0 license (`IOS/LICENSE.txt`) (#170).
 
+### Changed
+
+- **OpenIntuneBaseline macOS moves to v2.0-beta**: The bundled macOS templates now match upstream commit `2825a66e6936db8689596bd90596654d381ebe8c` on the `macos-v2.0-beta` branch: 16 settings catalog policies and 3 compliance policies. `releases.json` records that commit, and the weekly parity check compares the macOS folder against that branch instead of `main` (#171).
+  - The 3 compliance policies keep their v1.0 names and content. The files are now UTF-8, as upstream ships them.
+  - The v2.0 update policy uses DDM software update settings (`ddm-latestsoftwareupdate`, `softwareupdate`) in place of the retired `com.apple.softwareupdate` MDM payload. It sets the same `ddm-latestsoftwareupdate` setting as the macOS Apple Software Updates policies (#166), so assign only one of them to a device.
+  - Settings catalog names changed, so this version neither updates nor deletes the v1.0 policies. To remove them, run `-Delete -OpenIntuneBaseline -Platform macOS` with module version 1.6.2 or earlier before you upgrade, or delete them by hand.
+  - Name map, from `MacOS - OIB - <v1.0 name> - v1.0` to `MacOS - OIB - SC - <v2.0 name> - v2.0`:
+    - `Authentication - D - Platform SSO`, `Defender Antivirus - D - MDE Configuration`, `Device Security - D - Restrictions`, `Disk Encryption - D - FileVault`, `Microsoft Edge - D - Security`, `Microsoft Edge - U - Extensions`, `Microsoft Edge - U - Profiles, Sign-In and Sync`, `Microsoft Edge - U - Updates`, `Microsoft Office - D - Office Configuration`, `Microsoft OneDrive - U - Known Folder Move`, and `Updates - D - Update Configuration` keep the same name after the `SC - ` prefix.
+    - `Firewall - D - Gatekeeper` is split into `Device Security - D - Firewall` and `Device Security - D - Gatekeeper`.
+    - New in v2.0: `Device Security - D - Screensaver`, `Device Security - Passcode`, and `Microsoft Edge - U - User Experience`.
+    - No v2.0 policy: `Defender Antivirus - D - Antivirus Configuration`, `Device Security - D - Accounts and Login`, `Microsoft AutoUpdate - D - MAU Configuration`, `Microsoft Edge - D - Password Management`, and `Microsoft OneDrive - D - Service and Access`.
+
 ## [1.6.2] - 2026-12-29
 
 ### Security
