@@ -101,7 +101,7 @@ Describe 'Invoke-IntuneHydration import keys' {
     }
 
     It 'Should keep one result per step result and drop nulls' {
-        $script:Run.Results | Should -HaveCount 15
+        $script:Run.Results | Should -HaveCount 16
     }
 
     It 'Should use only import keys that the settings schema knows' {
