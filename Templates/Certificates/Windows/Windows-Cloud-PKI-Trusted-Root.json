@@ -1,0 +1,10 @@
+{
+    "@odata.type": "#microsoft.graph.windows81TrustedRootCertificate",
+    "displayName": "Windows - Cloud PKI Trusted Root Certificate",
+    "description": "Trusted certificate profile for the Cloud PKI root CA. The certificate is read from the root CA when the profile is created",
+    "certFileName": "Cloud-PKI-Root-CA.cer",
+    "destinationStore": "computerCertStoreRoot",
+    "roleScopeTagIds": [
+        "0"
+    ]
+}

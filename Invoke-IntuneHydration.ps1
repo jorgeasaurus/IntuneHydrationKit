@@ -63,6 +63,8 @@
     Process bundled CIS baseline policies
 .PARAMETER AppleUpdates
     Process Apple declarative device management (DDM) software update policies
+.PARAMETER CloudPki
+    Process the Microsoft Cloud PKI root and issuing CA with trusted certificate and SCEP certificate profiles
 .PARAMETER MaintenanceWindows
     Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later)
 .PARAMETER Remediations
@@ -218,6 +220,11 @@ param(
     [Parameter(ParameterSetName = 'ServicePrincipal')]
     [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$AppleUpdates,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$CloudPki,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]

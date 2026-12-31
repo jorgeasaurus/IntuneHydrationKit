@@ -41,6 +41,7 @@
         'Import-HydrationSettings',
         'Import-IntuneAppProtectionPolicy',
         'Import-IntuneBaseline',
+        'Import-IntuneCloudPki',
         'Import-IntuneCompliancePolicy',
         'Import-IntuneConditionalAccessPolicy',
         'Import-IntuneDeviceFilter',

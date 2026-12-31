@@ -32,7 +32,8 @@
         "cisBaselines": false,
         "appleUpdates": false,
         "remediations": false,
-        "maintenanceWindows": false
+        "maintenanceWindows": false,
+        "cloudPki": false
     },
     "mobileApps": {
         "presetId": null,

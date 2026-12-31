@@ -68,6 +68,7 @@ Describe 'Invoke-IntuneHydration import keys' {
         Mock Import-IntuneNotificationTemplate { New-StepResult -Name 'notification' } -ModuleName IntuneHydrationKit
         Mock Import-IntuneAppProtectionPolicy { New-StepResult -Name 'appProtection' } -ModuleName IntuneHydrationKit
         Mock Import-IntuneEnrollmentProfile { New-StepResult -Name 'enrollment' } -ModuleName IntuneHydrationKit
+        Mock Import-IntuneCloudPki { New-StepResult -Name 'cloudPki' } -ModuleName IntuneHydrationKit
         Mock Import-IntuneConditionalAccessPolicy {
             $null
             New-StepResult -Name 'conditionalAccess'
@@ -93,6 +94,7 @@ Describe 'Invoke-IntuneHydration import keys' {
         @{ Name = 'notification'; ImportKey = 'notificationTemplates' }
         @{ Name = 'appProtection'; ImportKey = 'appProtection' }
         @{ Name = 'enrollment'; ImportKey = 'enrollmentProfiles' }
+        @{ Name = 'cloudPki'; ImportKey = 'cloudPki' }
         @{ Name = 'conditionalAccess'; ImportKey = 'conditionalAccess' }
         @{ Name = 'preset'; ImportKey = 'presetKey' }
         @{ Name = 'winGet'; ImportKey = 'mobileApps' }
@@ -108,7 +110,7 @@ Describe 'Invoke-IntuneHydration import keys' {
     }
 
     It 'Should keep one result per step result and drop nulls' {
-        $script:Run.Results | Should -HaveCount 18
+        $script:Run.Results | Should -HaveCount 19
     }
 
     It 'Should use only import keys that the settings schema knows' {

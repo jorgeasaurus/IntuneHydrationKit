@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "moduleVersion": "1.6.2",
   "hashAlgorithm": "sha256 of the text as UTF-8 without BOM and with LF line endings; .png files as raw bytes",
-  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "enrollmentProfiles", "maintenanceWindows", "mobileApps", "notificationTemplates", "openIntuneBaseline", "remediations", "staticGroups", "windowsUpdates"],
+  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "cloudPki", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "enrollmentProfiles", "maintenanceWindows", "mobileApps", "notificationTemplates", "openIntuneBaseline", "remediations", "staticGroups", "windowsUpdates"],
   "graphScopes": ["Application.Read.All", "DeviceManagementApps.ReadWrite.All", "DeviceManagementConfiguration.ReadWrite.All", "DeviceManagementManagedDevices.ReadWrite.All", "DeviceManagementScripts.ReadWrite.All", "DeviceManagementServiceConfig.ReadWrite.All", "Directory.ReadWrite.All", "Group.ReadWrite.All", "LicenseAssignment.Read.All", "Organization.Read.All", "Policy.Read.All", "Policy.ReadWrite.ConditionalAccess"],
   "win32Upload": {"terminalStateSuffixes":["Failed","TimedOut"],"sameUrlAuthRetryDelaysMs":[2000,4000,8000,16000,16000],"appAttempts":3,"appRemovalWaitDelaysMs":[2000,4000,8000,16000,30000],"renewalRefusedMessage":"SAS renewal can not be started","contentNotCommittedMessage":"cannot be updated before the first content version is committed"},
   "categories": {
@@ -765,6 +765,25 @@
         "9.0 - Windows Cloud PC and AVD/Windows 365 Cloud PC/Baseline - Win365 - Do not allow video capture redirection.json": "a5437b708510fb887a9b96d46441a92178c514a5c84de2dcfad5a3ca2f3fc7c8",
         "9.0 - Windows Cloud PC and AVD/Windows 365 Cloud PC/Baseline - Win365 - Enable screen capture protection.json": "7d8313a43f3f19031cd1cf38ee34eaa7652c80374972dd8c1655c720f07a8cc1",
         "9.0 - Windows Cloud PC and AVD/Windows 365 Cloud PC/Baseline - Win365 - Enable watermarking.json": "ee7f84d61ba6647df087ad9dbbbeed7a8a7d9ef3078db3948acb2bd2fe7bf12b"
+      }
+    },
+    "Certificates": {
+      "count": 14,
+      "files": {
+        "Android/Android-Enterprise-Fully-Managed-Cloud-PKI-SCEP-User-Certificate.json": "c24d19adce0690473bc122770ad444a57b872054487db8b95b5fb65d34a1af1c",
+        "Android/Android-Enterprise-Fully-Managed-Cloud-PKI-Trusted-Issuing-CA.json": "b4650bcb23dad26b7f018e70f36396740d8f71a69e10f933579a9e86e278ea91",
+        "Android/Android-Enterprise-Fully-Managed-Cloud-PKI-Trusted-Root.json": "f68d62635399040b1877bd7ffa7371d3822aff0a3b95bbb7c132d8f51f2e089f",
+        "CloudPKI/Cloud-PKI-Issuing-CA.json": "3b888d87f7b707ec6323934a64fa00b3298c23f0a9680fa8793df0fe3025fa00",
+        "CloudPKI/Cloud-PKI-Root-CA.json": "7ec04929934b923381d838e9f995cbdb29563c835b47a2bbc98c13bac1675103",
+        "Windows/Windows-Cloud-PKI-SCEP-User-Certificate.json": "33d6cf550f553638a0f3977257fc8faae6a4e4d4fb0da19841b06ac4f4387c0a",
+        "Windows/Windows-Cloud-PKI-Trusted-Issuing-CA.json": "a157821b7003368fb1a91095594e0118866155ea3c6aa01bd656fd66b50038b5",
+        "Windows/Windows-Cloud-PKI-Trusted-Root.json": "5368af06fd813a64f0d25b6748afe8328e08ddfb314b97ff7205385c1a3d354a",
+        "iOS/iOS-Cloud-PKI-SCEP-User-Certificate.json": "1e546bfe550db806c6de948df0475c5766433f22678815209b36b5d0bb9467b2",
+        "iOS/iOS-Cloud-PKI-Trusted-Issuing-CA.json": "9d2e65a78977b867bb2250313ad0a75ea0a37756b1a536cb0992fd6e8fe4f0f7",
+        "iOS/iOS-Cloud-PKI-Trusted-Root.json": "39212db465356dbb78a88bf8c14f21648efdba21c57bc54596ed36a2ccc9472f",
+        "macOS/macOS-Cloud-PKI-SCEP-User-Certificate.json": "31afad06707d4ed89e8a4b22acf00cf3645ece91f70de25816e4af4760307a99",
+        "macOS/macOS-Cloud-PKI-Trusted-Issuing-CA.json": "4826a4472e7457c2e589b73c77fc6af365d77b4a970aee696fea29d06761a9da",
+        "macOS/macOS-Cloud-PKI-Trusted-Root.json": "b9fe1e03d39353d80c0efb05f1948941435b4299e04bb0b3c2cbb97249d746a4"
       }
     },
     "Compliance": {

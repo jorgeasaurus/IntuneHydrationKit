@@ -82,6 +82,12 @@ function Get-HydrationWorkloadCatalog {
             PlatformNeutral = $false
         }
         [pscustomobject]@{
+            ImportKey       = 'cloudPki'
+            FilterKey       = 'CloudPki'
+            Platforms       = @('Windows', 'macOS', 'iOS', 'Android')
+            PlatformNeutral = $false
+        }
+        [pscustomobject]@{
             ImportKey       = 'notificationTemplates'
             FilterKey       = $null
             Platforms       = @()

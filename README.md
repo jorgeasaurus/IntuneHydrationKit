@@ -65,8 +65,18 @@ These counts reflect the bundled template set at the time of the latest validate
 | Windows Remediations | 2 | Unassigned Windows remediation script packages (Disk Cleanup, Time Synchronization) with bundled detection and remediation scripts; skipped when Windows Enterprise E3/E5, Education A3/A5, or VDA licensing is missing |
 | Notification Templates | 3 | Compliance notification message templates (First Alert, Second Alert, Final Alert) |
 | Enrollment Profiles | 6 | Autopilot deployment profiles, Enrollment Status Page, Autopilot device preparation, and Apple ADE profiles for iOS/iPadOS and macOS (skipped when no Apple Business Manager enrollment token is configured) |
+| Cloud PKI Certificates | 14 | [Microsoft Cloud PKI](https://learn.microsoft.com/en-us/intune/cloud-pki/) root and issuing CA, plus unassigned trusted root certificate, trusted issuing CA certificate, and SCEP user certificate profiles for Windows, macOS, iOS/iPadOS, and Android Enterprise fully managed. Requires the Cloud PKI license; skipped when it is missing |
 | Conditional Access | 23 | [Starter pack policy templates](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policy-common) (created disabled) |
 | Windows Updates | 4 | Unassigned Windows feature update policies pinning Windows 11 25H2 and 26H2, plus Windows quality update policies (standard and hotpatch). Need a Windows license with the Windows Autopatch entitlement (Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 F3, or Microsoft 365 Business Premium) and are skipped without one. Hotpatch also needs Windows 11 Enterprise 24H2 or later with virtualization-based security (VBS) running |
+
+#### Cloud PKI and SCEP Certificate Profiles
+
+`-CloudPki` creates, in order: the `[IHD] Cloud PKI Root CA`, the `[IHD] Cloud PKI Issuing CA` anchored to it, two trusted certificate profiles per platform with the public root CA and issuing CA certificates, and one SCEP profile per platform that uses the issuing CA SCEP server URL (with the `{{CloudPKIFQDN}}` variable) and links the root CA trusted certificate profile. The CA and profile references are resolved at runtime, so the templates hold no certificates, keys, or secrets. Profiles are created unassigned.
+
+- The kit checks for the `CLOUD_PKI` service plan (Microsoft Cloud PKI add-on or Microsoft 365 E5) before it creates anything. When it is missing, or the license cannot be read, every Cloud PKI template is reported as `Skipped`.
+- A new CA can take time to become active. If it is not active yet, the objects that depend on it are skipped with a message to run the hydration again. A kit CA that is paused or revoked is not used.
+- An existing CA is reused only when it carries the hydration marker, so the kit never anchors its objects to a CA of yours with the same name.
+- A Cloud PKI CA cannot be deleted while it is active. `-Delete` removes the kit's SCEP profiles, then trusted certificate profiles, and deletes an issuing CA only after you paused and revoked it in the Intune admin center (**Tenant administration > Cloud PKI**); the root CA is deleted after its issuing CAs. The kit never pauses or revokes a CA. A platform-scoped delete leaves the shared CAs in place.
 
 #### Attaching Compliance Notification Templates
 
@@ -170,6 +180,8 @@ The authenticated user/app also needs these Microsoft Graph permissions:
 - `Directory.ReadWrite.All`
 - `LicenseAssignment.Read.All`
 - `Organization.Read.All`
+
+The Cloud PKI import (`-CloudPki`) also requests `DeviceManagementCloudCA.ReadWrite.All` to list and read Cloud PKI CAs. It is not part of the default scope set, so before you call `Import-IntuneCloudPki` directly, connect with `Connect-IntuneHydration -Scopes` and pass the scopes above plus `DeviceManagementCloudCA.ReadWrite.All`.
 
 ---
 
@@ -293,6 +305,7 @@ Get-Help Invoke-IntuneHydration -Detailed
 | `-OpenIntuneBaseline` | Process OpenIntuneBaseline policies |
 | `-CISBaselines` | Process bundled CIS baseline policies |
 | `-AppleUpdates` | Process Apple DDM software update policies (macOS, iOS/iPadOS) |
+| `-CloudPki` | Process the Cloud PKI root and issuing CA with trusted certificate and SCEP profiles (requires the Cloud PKI license) |
 | `-MaintenanceWindows` | Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later) |
 | `-ComplianceTemplates` | Process compliance templates |
 | `-AppProtection` | Process app protection policies |
@@ -519,6 +532,7 @@ Repair-IntuneBaselineScopeTag
 ├── Private/                       # Internal helpers
 ├── Templates/                     # Bundled import templates
 │   ├── AppleUpdates/
+│   ├── Certificates/
 │   ├── CISBaselines/
 │   ├── MaintenanceWindows/
 │   ├── OpenIntuneBaseline/

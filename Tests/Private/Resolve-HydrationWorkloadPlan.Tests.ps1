@@ -22,6 +22,7 @@ Describe 'Get-HydrationWorkloadCatalog' {
             'mobileApps'
             'remediations'
             'windowsUpdates'
+            'cloudPki'
             'notificationTemplates'
             'conditionalAccess'
         )
