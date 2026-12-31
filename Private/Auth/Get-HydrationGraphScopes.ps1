@@ -57,7 +57,7 @@ function Get-HydrationGraphScopes {
         maintenanceWindows    = @('DeviceManagementConfiguration.ReadWrite.All')
         remediations          = @('DeviceManagementScripts.ReadWrite.All')
         windowsUpdates        = @('DeviceManagementConfiguration.ReadWrite.All')
-        cloudPki              = @('DeviceManagementConfiguration.ReadWrite.All')
+        cloudPki              = @('DeviceManagementConfiguration.ReadWrite.All', 'DeviceManagementCloudCA.ReadWrite.All')
     }
 
     foreach ($importKey in $Imports.Keys) {

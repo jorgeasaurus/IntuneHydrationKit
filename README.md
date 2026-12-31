@@ -181,6 +181,8 @@ The authenticated user/app also needs these Microsoft Graph permissions:
 - `LicenseAssignment.Read.All`
 - `Organization.Read.All`
 
+The Cloud PKI import (`-CloudPki`) also requests `DeviceManagementCloudCA.ReadWrite.All` to list, read, create, and delete Cloud PKI CAs. It is not part of the default scope set.
+
 ---
 
 ## Installation

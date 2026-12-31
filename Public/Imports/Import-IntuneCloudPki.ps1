@@ -211,6 +211,20 @@ function Import-IntuneCloudPki {
         return , $names
     }
 
+    function Test-DeleteStepIncomplete {
+        # A dependent delete may run only when every candidate is gone. A declined -Confirm returns no
+        # result and a tenant refusal returns Skipped, so count the results that prove removal.
+        param(
+            [Parameter(Mandatory)][AllowEmptyCollection()][array]$Candidates,
+            [Parameter(Mandatory)][AllowEmptyCollection()][array]$StepResults
+        )
+
+        $removed = @($StepResults | Where-Object {
+                $_.Action -in @('Deleted', 'WouldDelete') -or ($_.Action -eq 'Skipped' -and $_.Status -eq 'Already deleted')
+            })
+        return $removed.Count -lt $Candidates.Count
+    }
+
     if ($RemoveExisting) {
         $listFailures = [System.Collections.Generic.List[object]]::new()
 
@@ -237,7 +251,7 @@ function Import-IntuneCloudPki {
                 $results += New-HydrationLookupFailedResult -Name 'SCEP certificate profiles' -Type $scepType -Delete -ErrorRecord $failure.ErrorRecord
             }
             $scepResults = @(Invoke-HydrationDeleteCandidates -Candidates $scepCandidates -ResultType $scepType -Label 'SCEP certificate profile(s)')
-            if (@($scepResults | Where-Object { $_.Action -eq 'Failed' }).Count -gt 0) {
+            if (Test-DeleteStepIncomplete -Candidates $scepCandidates -StepResults $scepResults) {
                 $scepFailed = $true
             }
             $results += $scepResults
@@ -256,7 +270,7 @@ function Import-IntuneCloudPki {
                     $results += New-HydrationLookupFailedResult -Name 'Trusted certificate profiles' -Type $trustedType -Delete -ErrorRecord $failure.ErrorRecord
                 }
                 $trustedResults = @(Invoke-HydrationDeleteCandidates -Candidates $trustedCandidates -ResultType $trustedType -Label 'trusted certificate profile(s)')
-                if (@($trustedResults | Where-Object { $_.Action -eq 'Failed' }).Count -gt 0) {
+                if (Test-DeleteStepIncomplete -Candidates $trustedCandidates -StepResults $trustedResults) {
                     $profilesFailed = $true
                 }
                 $results += $trustedResults
@@ -285,7 +299,9 @@ function Import-IntuneCloudPki {
         } catch {
             $caListError = $_
             # Without the license the tenant has no Cloud PKI CAs to read; that is not a failed delete.
-            if (-not (Test-HydrationCloudPkiLicense).IsLicensed) {
+            # A license check that could not read the service plans proves nothing, so keep the list error.
+            $caLicense = Test-HydrationCloudPkiLicense
+            if (-not $caLicense.IsLicensed -and -not $caLicense.Error) {
                 Write-HydrationLog -Message '  Skipped: Cloud PKI CAs - Microsoft Cloud PKI license is missing' -Level Info
                 $results += New-HydrationResult -Name 'Cloud PKI CAs' -Type $caType -Action 'Skipped' -Status 'Skipped: Microsoft Cloud PKI license is missing, so there are no Cloud PKI CAs to delete'
                 return $results
@@ -295,69 +311,7 @@ function Import-IntuneCloudPki {
         }
 
         $caNames = New-EntryNameSet -Kind 'RootCA', 'IssuingCA'
-        $deletedCaIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-        $manualSteps = 'Cloud PKI deletes an issuing CA only after it is paused, its leaf certificates are revoked, and the CA is revoked. The kit does not revoke CAs; do it in the Intune admin center (Tenant administration > Cloud PKI), then run the delete again'
-
-        foreach ($caKind in @('issuingCertificationAuthority', 'rootCertificationAuthority')) {
-            foreach ($ca in @($tenantCas | Where-Object { $_.cloudCertificationAuthorityType -eq $caKind })) {
-                $caName = [string]$ca.displayName
-                if ([string]::IsNullOrWhiteSpace($caName)) {
-                    continue
-                }
-
-                $deleteDecision = Resolve-HydrationMarkedDeleteCandidate -Name $caName -Description $ca.description -KnownTemplateNames $caNames -FullObjectUri "$caUri/$($ca.id)"
-                if (-not $deleteDecision.IsMatch) {
-                    Write-Verbose "Skipping '$caName' - $($deleteDecision.Message)"
-                    continue
-                }
-
-                if ($caKind -eq 'issuingCertificationAuthority' -and $ca.certificationAuthorityStatus -ne 'revoked') {
-                    Write-HydrationLog -Message "  Skipped: $caName - CA is $($ca.certificationAuthorityStatus), not revoked" -Level Warning
-                    $results += New-HydrationResult -Name $caName -Id $ca.id -Type $caType -Action 'Skipped' -Status "Not deleted: CA status is '$($ca.certificationAuthorityStatus)'. $manualSteps"
-                    continue
-                }
-
-                if ($caKind -eq 'rootCertificationAuthority') {
-                    $anchored = @($tenantCas | Where-Object {
-                            $_.cloudCertificationAuthorityType -ne 'rootCertificationAuthority' -and
-                            [string]$_.certificationAuthorityIssuerId -eq [string]$ca.id -and
-                            -not $deletedCaIds.Contains([string]$_.id)
-                        })
-                    if ($anchored.Count -gt 0) {
-                        Write-HydrationLog -Message "  Skipped: $caName - $($anchored.Count) issuing CA(s) are still anchored to it" -Level Warning
-                        $results += New-HydrationResult -Name $caName -Id $ca.id -Type $caType -Action 'Skipped' -Status "Not deleted: $($anchored.Count) issuing CA(s) are still anchored to this root CA. A root CA can be deleted only after its issuing CAs. $manualSteps"
-                        continue
-                    }
-                }
-
-                if ($PSCmdlet.ShouldProcess($caName, 'Delete Cloud PKI certification authority')) {
-                    try {
-                        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                            $null = Update-HydrationGraphTokenIfNeeded
-                        }
-                        $null = Invoke-MgGraphRequest -Method DELETE -Uri "$caUri/$($ca.id)" -ErrorAction Stop
-                        [void]$deletedCaIds.Add([string]$ca.id)
-                        Write-HydrationLog -Message "  Deleted: $caName" -Level Info
-                        $results += New-HydrationResult -Name $caName -Id $ca.id -Type $caType -Action 'Deleted' -Status 'Success'
-                    } catch {
-                        $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
-                        if (Test-GraphResourceNotFound -ErrorRecord $_) {
-                            [void]$deletedCaIds.Add([string]$ca.id)
-                            Write-HydrationLog -Message "  Skipped: $caName (already deleted)" -Level Info
-                            $results += New-HydrationResult -Name $caName -Id $ca.id -Type $caType -Action 'Skipped' -Status 'Already deleted' -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
-                            continue
-                        }
-                        Write-HydrationLog -Message "  Failed: $caName - $($errorDetail.Message)" -Level Warning
-                        $results += New-HydrationResult -Name $caName -Id $ca.id -Type $caType -Action 'Failed' -Status "Delete failed: $($errorDetail.Message)" -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
-                    }
-                } else {
-                    [void]$deletedCaIds.Add([string]$ca.id)
-                    Write-HydrationLog -Message "  WouldDelete: $caName" -Level Info
-                    $results += New-HydrationResult -Name $caName -Id $ca.id -Type $caType -Action 'WouldDelete' -Status 'DryRun'
-                }
-            }
-        }
-
+        $results += @(Remove-HydrationCloudPkiCertificationAuthority -TenantCas $tenantCas -KnownTemplateNames $caNames -CaUri $caUri -ResultType $caType -CommandRuntime $PSCmdlet -WhatIfEnabled $WhatIfPreference)
         return $results
     }
 

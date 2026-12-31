@@ -98,7 +98,7 @@ Invoke-IntuneHydration -Interactive -Create -TenantId "guid" -All
 
 - `IntuneHydrationKit.psd1` / `IntuneHydrationKit.psm1` - Module manifest and loader (dot-sources Public/Private)
 - `Public/` - 23 public functions (one file per function)
-- `Private/` - 206 internal helper functions
+- `Private/` - 207 internal helper functions
 
 ### Module-Level State
 
@@ -214,6 +214,8 @@ Graph API calls use batch operations for performance (~61% faster than sequentia
 "LicenseAssignment.Read.All",
 "Organization.Read.All"
 ```
+
+The `cloudPki` import also requests `DeviceManagementCloudCA.ReadWrite.All` (Cloud PKI CA list, read, create, and delete); it is not in the default scope set.
 
 ## Exported Functions
 

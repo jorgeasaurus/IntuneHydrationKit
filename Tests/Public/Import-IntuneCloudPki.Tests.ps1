@@ -548,6 +548,85 @@ Describe 'Import-IntuneCloudPki' {
             ($results | Where-Object { $_.Type -eq 'CloudPkiCertificationAuthority' }).Action | Should -BeExactly 'Failed'
         }
 
+        It 'Should fail, not skip, the CA delete when the CA list fails and the license cannot be verified' {
+            $state = Set-CloudPkiTestState -Licensed $false -FailCaList $true
+            Mock Get-HydrationEnabledServicePlan { throw 'subscribedSkus read failed' } -ModuleName IntuneHydrationKit
+
+            $results = @(Import-IntuneCloudPki -RemoveExisting)
+
+            $ca = $results | Where-Object { $_.Type -eq 'CloudPkiCertificationAuthority' }
+            $ca.Action | Should -BeExactly 'Failed'
+            $ca.Status | Should -Not -BeLike '*license is missing*'
+            $state.Deletes | Should -HaveCount 0
+        }
+
+        It 'Should not delete trusted root profiles or CAs when the SCEP profile delete is declined' {
+            $state = Set-CloudPkiTestState -Profiles $script:KitProfiles -Cas @(
+                (New-TestCa -Id 'issuing-1' -Name '[IHD] Cloud PKI Issuing CA' -Type 'issuingCertificationAuthority' -Status 'revoked')
+            )
+            # A declined -Confirm returns no results, the same as Invoke-HydrationDeleteCandidates does.
+            Mock Invoke-HydrationDeleteCandidates { @() } -ModuleName IntuneHydrationKit
+
+            $results = @(Import-IntuneCloudPki -RemoveExisting)
+
+            $state.Deletes | Should -HaveCount 0
+            Should -Invoke Invoke-HydrationDeleteCandidates -ModuleName IntuneHydrationKit -Times 1 -Exactly
+            ($results | Where-Object { $_.Type -eq 'TrustedCertificateProfile' }).Action | Should -BeExactly 'Skipped'
+            ($results | Where-Object { $_.Type -eq 'CloudPkiCertificationAuthority' }).Action | Should -BeExactly 'Skipped'
+        }
+
+        It 'Should not delete CAs when the trusted root profile delete is declined' {
+            $state = Set-CloudPkiTestState -Profiles $script:KitProfiles -Cas @(
+                (New-TestCa -Id 'issuing-1' -Name '[IHD] Cloud PKI Issuing CA' -Type 'issuingCertificationAuthority' -Status 'revoked')
+            )
+            Mock Invoke-HydrationDeleteCandidates {
+                if ($Label -like 'trusted*') { return @() }
+                foreach ($candidate in $Candidates) {
+                    $script:CloudPkiTest.Deletes.Add($candidate.Url)
+                    New-HydrationResult -Name $candidate.Name -Type $ResultType -Action 'Deleted' -Status 'Success'
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $results = @(Import-IntuneCloudPki -RemoveExisting)
+
+            @($state.Deletes) | Should -Be @('/deviceManagement/deviceConfigurations/scep-win')
+            $ca = $results | Where-Object { $_.Type -eq 'CloudPkiCertificationAuthority' }
+            $ca.Action | Should -BeExactly 'Skipped'
+            $ca.Status | Should -BeLike '*not all certificate profiles were deleted*'
+        }
+
+        It 'Should keep the root CA when the issuing CA delete is declined' {
+            $state = Set-CloudPkiTestState -Cas @(
+                (New-TestCa -Id 'root-1' -Name '[IHD] Cloud PKI Root CA' -Type 'rootCertificationAuthority')
+                (New-TestCa -Id 'issuing-1' -Name '[IHD] Cloud PKI Issuing CA' -Type 'issuingCertificationAuthority' -Status 'revoked' -IssuerId 'root-1')
+            )
+            function Invoke-DecliningCaller {
+                # Run with -WhatIf, its ShouldProcess returns $false; the helper is told this is no dry run,
+                # as a -Confirm answered No does.
+                [CmdletBinding(SupportsShouldProcess)]
+                [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'The helper calls ShouldProcess on this cmdlet')]
+                param([object[]]$Cas)
+
+                InModuleScope IntuneHydrationKit -Parameters @{ Caller = $PSCmdlet; Cas = $Cas } {
+                    $names = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+                    [void]$names.Add('Cloud PKI Root CA')
+                    [void]$names.Add('Cloud PKI Issuing CA')
+                    Remove-HydrationCloudPkiCertificationAuthority -TenantCas $Cas -KnownTemplateNames $names -CaUri 'beta/deviceManagement/cloudCertificationAuthority' -ResultType 'CloudPkiCertificationAuthority' -CommandRuntime $Caller -WhatIfEnabled $false
+                }
+            }
+
+            $results = @(Invoke-DecliningCaller -Cas $state.Cas -WhatIf)
+
+            $state.Deletes | Should -HaveCount 0
+            $issuing = $results | Where-Object { $_.Name -eq '[IHD] Cloud PKI Issuing CA' }
+            $issuing.Action | Should -BeExactly 'Skipped'
+            $issuing.Status | Should -BeExactly 'Not deleted: delete was not confirmed'
+            $root = $results | Where-Object { $_.Name -eq '[IHD] Cloud PKI Root CA' }
+            $root.Action | Should -BeExactly 'Skipped'
+            $root.Status | Should -BeLike 'Not deleted: 1 issuing CA(s) are still anchored to this root CA*'
+            @($results | Where-Object { $_.Action -eq 'WouldDelete' }) | Should -HaveCount 0
+        }
+
         It 'Should report planned deletes under -WhatIf without writes or a license check' {
             $state = Set-CloudPkiTestState -Licensed $false -Profiles $script:KitProfiles -Cas @(
                 (New-TestCa -Id 'root-1' -Name '[IHD] Cloud PKI Root CA' -Type 'rootCertificationAuthority')
