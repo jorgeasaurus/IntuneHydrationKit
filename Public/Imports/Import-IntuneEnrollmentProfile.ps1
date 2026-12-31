@@ -186,7 +186,7 @@ function Import-IntuneEnrollmentProfile {
                 $depProfileObjects = @()
                 foreach ($depToken in $depTokens) {
                     try {
-                        $depProfiles = Get-GraphPagedResults -Uri "beta/deviceManagement/depOnboardingSettings/$($depToken.id)/enrollmentProfiles?`$select=id,displayName,description"
+                        $depProfiles = Get-GraphPagedResults -Uri "beta/deviceManagement/depOnboardingSettings/$($depToken.id)/enrollmentProfiles"
                     } catch {
                         Write-HydrationLog -Message "Failed to list $depScopePrefix DEP enrollment profiles for DEP token '$($depToken.displayName)': $_" -Level Warning
                         $results += New-HydrationLookupFailedResult -Name "$depScopePrefix DEP enrollment profiles ($($depToken.displayName))" -Type $depLookupType -Delete -ErrorRecord $_
@@ -208,7 +208,7 @@ function Import-IntuneEnrollmentProfile {
                             -KnownTemplateNames $scope.KnownTemplateNames `
                             -CandidateFilter ({
                                 param($candidate)
-                                -not $candidate.'@odata.type' -or [string]$candidate.'@odata.type' -eq $expectedODataType
+                                [string]$candidate.'@odata.type' -eq $expectedODataType
                             }).GetNewClosure() `
                             -ListFailures $depListFailures)
                     foreach ($failure in $depListFailures) {

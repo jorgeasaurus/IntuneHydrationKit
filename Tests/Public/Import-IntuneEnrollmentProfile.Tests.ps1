@@ -1488,8 +1488,8 @@ Describe 'Import-IntuneEnrollmentProfile' {
                 if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings/token-1/enrollmentProfiles*') {
                     return @{
                         value = @(
-                            @{ id = 'mac-profile-1'; displayName = 'macOS DEP Profile'; description = 'Imported by Intune Hydration Kit' }
-                            @{ id = 'mac-profile-2'; displayName = 'Manual macOS DEP Profile'; description = 'Imported by Intune Hydration Kit' }
+                            @{ id = 'mac-profile-1'; '@odata.type' = '#microsoft.graph.depMacOSEnrollmentProfile'; displayName = 'macOS DEP Profile'; description = 'Imported by Intune Hydration Kit' }
+                            @{ id = 'mac-profile-2'; '@odata.type' = '#microsoft.graph.depMacOSEnrollmentProfile'; displayName = 'Manual macOS DEP Profile'; description = 'Imported by Intune Hydration Kit' }
                         )
                     }
                 }
@@ -1542,13 +1542,13 @@ Describe 'Import-IntuneEnrollmentProfile' {
                     return @{ responses = @($Body.requests | ForEach-Object { @{ id = $_.id; status = 204 } }) }
                 }
                 if ($Uri -like '*/enrollmentProfiles/*') {
-                    return @{ id = 'mac-profile-2'; displayName = 'macOS DEP Profile'; description = 'Imported by Intune Hydration Kit' }
+                    return @{ id = 'mac-profile-2'; '@odata.type' = '#microsoft.graph.depMacOSEnrollmentProfile'; displayName = 'macOS DEP Profile'; description = 'Imported by Intune Hydration Kit' }
                 }
                 if ($Uri -notlike '*page=2*') {
                     return @{ value = @(); '@odata.nextLink' = "https://graph.microsoft.com/$($Uri -replace '\?.*')?page=2" }
                 }
                 if ($Uri -like '*/depOnboardingSettings[?]*') { return @{ value = @(@{ id = 'token-2'; displayName = 'Token 2' }) } }
-                return @{ value = @(@{ id = 'mac-profile-2'; displayName = 'macOS DEP Profile'; description = 'Imported by Intune Hydration Kit' }) }
+                return @{ value = @(@{ id = 'mac-profile-2'; '@odata.type' = '#microsoft.graph.depMacOSEnrollmentProfile'; displayName = 'macOS DEP Profile'; description = 'Imported by Intune Hydration Kit' }) }
             } -ModuleName IntuneHydrationKit
             $script:deletedUrls = @()
 
@@ -1591,10 +1591,12 @@ Describe 'Import-IntuneEnrollmentProfile' {
                     throw 'Windows enrollment endpoint should not be queried'
                 }
                 if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings/token-1/enrollmentProfiles*') {
+                    $Uri | Should -Not -BeLike '*$select=*'
                     return @{
                         value = @(
                             @{ id = 'ios-profile-1'; '@odata.type' = '#microsoft.graph.depIOSEnrollmentProfile'; displayName = '[IHD] iOS ADE Profile'; description = 'Imported by Intune Hydration Kit' }
                             @{ id = 'mac-profile-1'; '@odata.type' = '#microsoft.graph.depMacOSEnrollmentProfile'; displayName = '[IHD] iOS ADE Profile'; description = 'Imported by Intune Hydration Kit' }
+                            @{ id = 'untyped-profile-1'; displayName = '[IHD] iOS ADE Profile'; description = 'Imported by Intune Hydration Kit' }
                         )
                     }
                 }
