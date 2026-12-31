@@ -610,6 +610,60 @@ Describe 'Bundled template contracts' {
         }
     }
 
+    It 'Should keep macOS Custom Compliance hardware-agnostic with valid Bash discovery script and rules' {
+        $customPath = Join-Path $modulePath 'Templates/Compliance/macOS-Custom-Compliance.json'
+        Test-Path -LiteralPath $customPath -PathType Leaf | Should -BeTrue
+        $template = Get-Content -LiteralPath $customPath -Raw | ConvertFrom-Json -Depth 100
+
+        [string]$template.'@odata.type' | Should -BeExactly '#microsoft.graph.macOSCompliancePolicy'
+        [string]$template.displayName | Should -BeExactly 'macOS Custom Compliance'
+        @($template.roleScopeTagIds) | Should -Be @('0')
+        [string]$template.deviceCompliancePolicyScript.deviceComplianceScriptId | Should -BeExactly 'REPLACE_SCRIPT_ID'
+        [string]$template.deviceCompliancePolicyScript.rulesContent | Should -BeExactly 'REPLACE_RULES_BASE64'
+
+        $definition = $template.deviceCompliancePolicyScriptDefinition
+        [string]$definition.displayName | Should -BeExactly 'macOS Custom Compliance Script'
+        [string]$definition.platform | Should -BeExactly 'macOS'
+        [string]$definition.runAsAccount | Should -BeExactly 'system'
+        $definition.runAs32Bit | Should -BeFalse
+        $definition.enforceSignatureCheck | Should -BeFalse
+
+        $rules = @($definition.rules.Rules)
+        $rules.Count | Should -BeGreaterThan 0
+        @($rules | Where-Object { $_.MoreInfoUrl -match '(?i)(google\.com|bing\.com|example\.com)' }) | Should -BeNullOrEmpty
+
+        $validOperators = @('IsEquals', 'NotEquals', 'GreaterThan', 'GreaterEquals', 'LessThan', 'LessEquals')
+        $validDataTypes = @('Boolean', 'Int64', 'Double', 'String', 'DateTime', 'Version')
+        foreach ($rule in $rules) {
+            [string]$rule.Operator | Should -BeIn $validOperators -Because $rule.SettingName
+            [string]$rule.DataType | Should -BeIn $validDataTypes -Because $rule.SettingName
+            [string]$rule.MoreInfoUrl | Should -BeLike 'https://*' -Because $rule.SettingName
+            $enUs = @($rule.RemediationStrings | Where-Object { $_.Language -eq 'en_US' })
+            $enUs | Should -HaveCount 1 -Because $rule.SettingName
+            [string]::IsNullOrWhiteSpace([string]$enUs[0].Title) | Should -BeFalse -Because $rule.SettingName
+            [string]::IsNullOrWhiteSpace([string]$enUs[0].Description) | Should -BeFalse -Because $rule.SettingName
+        }
+
+        # Decode and validate the embedded Bash discovery script (UTF-8 without BOM, LF endings, valid shebang)
+        $scriptBytes = [System.Convert]::FromBase64String([string]$definition.detectionScriptContentBase64)
+        $hasUtf8Bom = $scriptBytes.Length -ge 3 -and $scriptBytes[0] -eq 0xEF -and $scriptBytes[1] -eq 0xBB -and $scriptBytes[2] -eq 0xBF
+        $hasUtf8Bom | Should -BeFalse
+        $scriptText = [System.Text.Encoding]::UTF8.GetString($scriptBytes)
+        $scriptText | Should -Not -Match "`r`n"
+        $scriptText | Should -Match '^#!/bin/bash\n'
+
+        foreach ($rule in $rules) {
+            $scriptText | Should -Match ([regex]::Escape([string]$rule.SettingName))
+        }
+
+        if (($IsMacOS -or $IsLinux) -and (Get-Command bash -ErrorAction SilentlyContinue)) {
+            $tempScriptPath = Join-Path $TestDrive 'macos-custom-compliance.sh'
+            [System.IO.File]::WriteAllBytes($tempScriptPath, $scriptBytes)
+            $null = & bash -n $tempScriptPath 2>&1
+            $LASTEXITCODE | Should -Be 0
+        }
+    }
+
     It 'Should include compliance warning notification templates matching the notification schema' {
         $notifRoot = Join-Path $modulePath 'Templates/Notifications'
         $notifFiles = @(Get-ChildItem -LiteralPath $notifRoot -Filter '*.json' -File | Sort-Object Name)

@@ -122,16 +122,19 @@ Describe 'Import when existing objects cannot be listed' {
         $result.Action | Should -Not -Contain 'Created'
     }
 
-    It 'Import-IntuneCompliancePolicy should not create a second compliance script when scripts cannot be listed' {
+    It 'Import-IntuneCompliancePolicy should not create a second compliance script when scripts cannot be listed (<Platform>)' -ForEach @(
+        @{ Platform = 'Windows'; ExpectedName = '[IHD] Windows Custom Compliance' }
+        @{ Platform = 'macOS'; ExpectedName = '[IHD] macOS Custom Compliance' }
+    ) {
         Mock Invoke-MgGraphRequest {
             if ($Method -eq 'GET' -and $Uri -like '*deviceComplianceScripts*') { throw 'Service unavailable' }
             if ($Method -eq 'GET') { return @{ value = @() } }
             return @{ id = 'new-id' }
         } -ModuleName IntuneHydrationKit
 
-        $result = @(Import-IntuneCompliancePolicy -Platform Windows -Confirm:$false -WarningAction SilentlyContinue)
+        $result = @(Import-IntuneCompliancePolicy -Platform $Platform -Confirm:$false -WarningAction SilentlyContinue)
 
-        @($result | Where-Object { $_.Action -eq 'Failed' }).Name | Should -Be '[IHD] Windows Custom Compliance'
+        @($result | Where-Object { $_.Action -eq 'Failed' }).Name | Should -Be $ExpectedName
         Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0 -Exactly -ParameterFilter { $Method -eq 'POST' }
     }
 }
