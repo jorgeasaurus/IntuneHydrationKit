@@ -17,8 +17,9 @@ function Get-HydrationTuiImportOption {
         [pscustomobject]@{ Number = 11; Key = 'mobileApps'; Label = 'Mobile Apps' }
         [pscustomobject]@{ Number = 12; Key = 'appleUpdates'; Label = 'Apple Software Updates' }
         [pscustomobject]@{ Number = 13; Key = 'remediations'; Label = 'Windows Remediations' }
-        [pscustomobject]@{ Number = 14; Key = 'maintenanceWindows'; Label = 'Windows Update Maintenance Windows' }
-        [pscustomobject]@{ Number = 15; Key = 'windowsUpdates'; Label = 'Windows Updates' }
-        [pscustomobject]@{ Number = 16; Key = 'cloudPki'; Label = 'Cloud PKI and SCEP Certificates' }
+        [pscustomobject]@{ Number = 14; Key = 'endpointPrivilegeManagement'; Label = 'Endpoint Privilege Management' }
+        [pscustomobject]@{ Number = 15; Key = 'maintenanceWindows'; Label = 'Windows Update Maintenance Windows' }
+        [pscustomobject]@{ Number = 16; Key = 'windowsUpdates'; Label = 'Windows Updates' }
+        [pscustomobject]@{ Number = 17; Key = 'cloudPki'; Label = 'Cloud PKI and SCEP Certificates' }
     )
 }

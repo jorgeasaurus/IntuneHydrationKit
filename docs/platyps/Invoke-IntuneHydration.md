@@ -29,7 +29,7 @@ Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] -ClientId <Stri
  -ClientSecret <SecureString> [-Environment <String>] [-Create] [-Delete] [-Force] [-OpenIntuneBaseline]
  [-ComplianceTemplates] [-AppProtection] [-NotificationTemplates] [-EnrollmentProfiles] [-DynamicGroups]
  [-StaticGroups] [-DeviceFilters] [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates]
- [-Remediations] [-MaintenanceWindows] [-WindowsUpdates] [-CloudPki] [-All]
+ [-Remediations] [-MaintenanceWindows] [-EndpointPrivilegeManagement] [-WindowsUpdates] [-CloudPki] [-All]
  [-Platform <String[]>] [-ReportOutputPath <String>] [-ReportFormats <String[]>]
  [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
@@ -39,7 +39,8 @@ Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] -ClientId <Stri
 Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] [-Interactive] [-Environment <String>]
  [-Create] [-Delete] [-Force] [-OpenIntuneBaseline] [-ComplianceTemplates] [-AppProtection]
  [-NotificationTemplates] [-EnrollmentProfiles] [-DynamicGroups] [-StaticGroups] [-DeviceFilters]
- [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-Remediations] [-MaintenanceWindows] [-WindowsUpdates] [-CloudPki] [-All]
+ [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-Remediations] [-MaintenanceWindows]
+ [-EndpointPrivilegeManagement] [-WindowsUpdates] [-CloudPki] [-All]
  [-Platform <String[]>] [-ReportOutputPath <String>]
  [-ReportFormats <String[]>] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
@@ -479,6 +480,22 @@ Accept wildcard characters: False
 
 ### -Remediations
 Process Windows remediation script packages (device health scripts).
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: ServicePrincipal, Interactive
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -EndpointPrivilegeManagement
+Process Windows Endpoint Privilege Management (EPM) elevation settings and elevation rules policies.
+Skipped when the tenant has no Endpoint Privilege Management add-on, Microsoft Intune Suite, or Microsoft 365 E5 license.
 
 ```yaml
 Type: SwitchParameter

@@ -32,6 +32,7 @@
         "cisBaselines": false,
         "appleUpdates": false,
         "remediations": false,
+        "endpointPrivilegeManagement": false,
         "maintenanceWindows": false,
         "cloudPki": false
     },

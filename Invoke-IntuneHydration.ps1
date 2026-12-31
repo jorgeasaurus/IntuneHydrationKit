@@ -69,6 +69,8 @@
     Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later)
 .PARAMETER Remediations
     Process Windows remediation script packages (device health scripts)
+.PARAMETER EndpointPrivilegeManagement
+    Process Windows Endpoint Privilege Management (EPM) elevation settings and elevation rules policies
 .PARAMETER WindowsUpdates
     Process Windows update policies (feature updates and quality updates, including hotpatch)
 .PARAMETER All
@@ -235,6 +237,11 @@ param(
     [Parameter(ParameterSetName = 'ServicePrincipal')]
     [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$Remediations,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$EndpointPrivilegeManagement,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]

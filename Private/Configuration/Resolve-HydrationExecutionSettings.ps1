@@ -92,6 +92,9 @@ function Resolve-HydrationExecutionSettings {
         [switch]$Remediations,
 
         [Parameter()]
+        [switch]$EndpointPrivilegeManagement,
+
+        [Parameter()]
         [switch]$WindowsUpdates,
 
         [Parameter()]
@@ -228,6 +231,7 @@ function Resolve-HydrationExecutionSettings {
         cloudPki              = $All.IsPresent -or $CloudPki.IsPresent
         maintenanceWindows    = $All.IsPresent -or $MaintenanceWindows.IsPresent
         remediations          = $All.IsPresent -or $Remediations.IsPresent
+        endpointPrivilegeManagement = $All.IsPresent -or $EndpointPrivilegeManagement.IsPresent
         windowsUpdates        = $All.IsPresent -or $WindowsUpdates.IsPresent
     }
 

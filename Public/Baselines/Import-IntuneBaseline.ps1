@@ -1,19 +1,23 @@
 function Import-IntuneBaseline {
     <#
     .SYNOPSIS
-        Imports OpenIntuneBaseline, Apple software update, or Windows maintenance window policies from bundled templates
+        Imports OpenIntuneBaseline, Apple software update, Endpoint Privilege Management, or Windows maintenance window policies from bundled templates
     .DESCRIPTION
-        Imports OpenIntuneBaseline policies from the Templates/OpenIntuneBaseline directory, or
-        Apple declarative device management (DDM) software update policies from Templates/AppleUpdates, or
+        Imports OpenIntuneBaseline policies from the Templates/OpenIntuneBaseline directory,
+        Apple declarative device management (DDM) software update policies from Templates/AppleUpdates,
+        Windows Endpoint Privilege Management (EPM) policies from Templates/EndpointPrivilegeManagement, or
         Windows update maintenance window policies from Templates/MaintenanceWindows.
         Templates with unfilled placeholders (such as REPLACE_TARGET_OS_VERSION) are skipped.
+        EPM templates are skipped when the tenant has no Endpoint Privilege Management add-on,
+        Microsoft Intune Suite, or Microsoft 365 E5 license.
         Supports Settings Catalog, Device Configuration, Compliance, and Update policies.
     .PARAMETER BaselinePath
         Path to the template directory (defaults to Templates/<TemplateSetName>)
     .PARAMETER TemplateSetName
-        Bundled template set to import: OpenIntuneBaseline (default), AppleUpdates, or MaintenanceWindows.
-        Sets the default BaselinePath and the names used in logs and results. Sets other than
-        OpenIntuneBaseline use the result type '<TemplateSetName>/<OS>/<folder>' and '<TemplateSetName>Policy'.
+        Bundled template set to import: OpenIntuneBaseline (default), AppleUpdates,
+        EndpointPrivilegeManagement, or MaintenanceWindows. Sets the default BaselinePath and the
+        names used in logs and results. Sets other than OpenIntuneBaseline use the result type
+        '<TemplateSetName>/<OS>/<folder>' and '<TemplateSetName>Policy', such as 'AppleUpdatesPolicy'.
     .PARAMETER TenantId
         Target tenant ID (uses connected tenant if not specified)
     .PARAMETER ImportMode
@@ -33,6 +37,8 @@ function Import-IntuneBaseline {
         Import-IntuneBaseline -Platform Windows,macOS
     .EXAMPLE
         Import-IntuneBaseline -TemplateSetName AppleUpdates -Platform iOS -WhatIf
+    .EXAMPLE
+        Import-IntuneBaseline -TemplateSetName EndpointPrivilegeManagement -WhatIf
     .EXAMPLE
         Import-IntuneBaseline -TemplateSetName MaintenanceWindows -Platform Windows -WhatIf
     #>
@@ -56,7 +62,7 @@ function Import-IntuneBaseline {
         [switch]$RemoveExisting,
 
         [Parameter()]
-        [ValidateSet('OpenIntuneBaseline', 'AppleUpdates', 'MaintenanceWindows')]
+        [ValidateSet('OpenIntuneBaseline', 'AppleUpdates', 'EndpointPrivilegeManagement', 'MaintenanceWindows')]
         [string]$TemplateSetName = 'OpenIntuneBaseline'
     )
 
@@ -97,6 +103,7 @@ function Import-IntuneBaseline {
 
     # Check Windows Driver Update license upfront (cached for all driver update profiles)
     $hasDriverUpdateLicense = $null  # Lazy-loaded when needed
+    $hasEpmLicense = $null  # Lazy-loaded when an Endpoint Privilege Management template is prepared
 
     # Remove existing baseline policies if requested
     # SAFETY: Only delete policies that have "Imported by Intune Hydration Kit" in description
@@ -362,6 +369,23 @@ function Import-IntuneBaseline {
                         if (-not $hasDriverUpdateLicense) {
                             Write-HydrationLog -Message "  Skipped: $policyName - Missing Windows Driver Update license" -Level Warning
                             $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName" -Action 'Skipped' -Status 'Missing Windows Driver Update license (requires Windows E3/E5, M365 Business Premium, or equivalent)'
+                            continue
+                        }
+                    }
+
+                    # Endpoint Privilege Management policies need an EPM, Intune Suite, or Microsoft 365 E5 license
+                    if ($policyContent.templateReference -and $policyContent.templateReference.templateFamily -eq 'endpointSecurityEndpointPrivilegeManagement') {
+                        if ($null -eq $hasEpmLicense) {
+                            Write-Verbose "Checking Endpoint Privilege Management license..."
+                            $hasEpmLicense = Test-EndpointPrivilegeManagementLicense
+                            if (-not $hasEpmLicense) {
+                                Write-HydrationLog -Message "Endpoint Privilege Management policies require the Endpoint Privilege Management add-on, Microsoft Intune Suite, or Microsoft 365 E5" -Level Warning
+                            }
+                        }
+
+                        if (-not $hasEpmLicense) {
+                            Write-HydrationLog -Message "  Skipped: $policyName - Missing Endpoint Privilege Management license" -Level Warning
+                            $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName" -Action 'Skipped' -Status 'Missing Endpoint Privilege Management license (requires the Endpoint Privilege Management add-on, Microsoft Intune Suite, or Microsoft 365 E5)'
                             continue
                         }
                     }

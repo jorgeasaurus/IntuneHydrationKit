@@ -1,0 +1,161 @@
+{
+    "@odata.type": "#microsoft.graph.deviceManagementConfigurationPolicy",
+    "name": "Win - EPM - Elevation Rules - User Confirmed Elevation",
+    "description": "Endpoint Privilege Management elevation rule for one approved file. The user must confirm the elevation with a business justification and Windows authentication, and child processes need their own rule to elevate. The rule matches the file name and SHA256 file hash. Fill in REPLACE_FILE_NAME and REPLACE_FILE_SHA256_HASH before import. Never change the rule type to automatic for broad files. Requires the Endpoint Privilege Management add-on, Microsoft Intune Suite, or a license that includes it.",
+    "platforms": "windows10",
+    "technologies": "endpointPrivilegeManagement",
+    "roleScopeTagIds": [
+        "0"
+    ],
+    "templateReference": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationPolicyTemplateReference",
+        "templateId": "cff02aad-51b1-498d-83ad-81161a393f56_1",
+        "templateFamily": "endpointSecurityEndpointPrivilegeManagement",
+        "templateDisplayName": "Elevation rules policy",
+        "templateDisplayVersion": "Version 1"
+    },
+    "settings": [
+        {
+            "@odata.type": "#microsoft.graph.deviceManagementConfigurationSetting",
+            "id": "0",
+            "settingInstance": {
+                "@odata.type": "#microsoft.graph.deviceManagementConfigurationGroupSettingCollectionInstance",
+                "settingDefinitionId": "device_vendor_msft_policy_privilegemanagement_elevationrules_{elevationrulename}",
+                "settingInstanceTemplateReference": {
+                    "settingInstanceTemplateId": "ee3d2e5f-6b3d-4cb1-af9b-37b02d3dbae2"
+                },
+                "groupSettingCollectionValue": [
+                    {
+                        "@odata.type": "#microsoft.graph.deviceManagementConfigurationGroupSettingValue",
+                        "settingValueTemplateReference": null,
+                        "children": [
+                            {
+                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance",
+                                "settingDefinitionId": "device_vendor_msft_policy_privilegemanagement_elevationrules_{elevationrulename}_name",
+                                "settingInstanceTemplateReference": {
+                                    "settingInstanceTemplateId": "fdabfcf9-afa4-4dbf-a4ef-d5c1549065e1"
+                                },
+                                "simpleSettingValue": {
+                                    "@odata.type": "#microsoft.graph.deviceManagementConfigurationStringSettingValue",
+                                    "settingValueTemplateReference": {
+                                        "settingValueTemplateId": "03f003e5-43ef-4e7e-bf30-57f00781fdcc",
+                                        "useTemplateDefault": false
+                                    },
+                                    "value": "User confirmed elevation"
+                                }
+                            },
+                            {
+                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance",
+                                "settingDefinitionId": "device_vendor_msft_policy_privilegemanagement_elevationrules_{elevationrulename}_description",
+                                "settingInstanceTemplateReference": {
+                                    "settingInstanceTemplateId": "b3714f3a-ead8-4682-a16f-ffa264c9d58f"
+                                },
+                                "simpleSettingValue": {
+                                    "@odata.type": "#microsoft.graph.deviceManagementConfigurationStringSettingValue",
+                                    "settingValueTemplateReference": {
+                                        "settingValueTemplateId": "5e82a1e9-ef4f-43ea-8031-93aace2ad14d",
+                                        "useTemplateDefault": false
+                                    },
+                                    "value": "Elevates one approved file after the user confirms with a business justification and Windows authentication."
+                                }
+                            },
+                            {
+                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance",
+                                "settingDefinitionId": "device_vendor_msft_policy_privilegemanagement_elevationrules_{elevationrulename}_filename",
+                                "settingInstanceTemplateReference": {
+                                    "settingInstanceTemplateId": "0c1ceb2b-bbd4-46d4-9ba5-9ee7abe1f094"
+                                },
+                                "simpleSettingValue": {
+                                    "@odata.type": "#microsoft.graph.deviceManagementConfigurationStringSettingValue",
+                                    "settingValueTemplateReference": {
+                                        "settingValueTemplateId": "a165327c-f0e5-4c7d-9af1-d856b02191f7",
+                                        "useTemplateDefault": false
+                                    },
+                                    "value": "REPLACE_FILE_NAME"
+                                }
+                            },
+                            {
+                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance",
+                                "settingDefinitionId": "device_vendor_msft_policy_privilegemanagement_elevationrules_{elevationrulename}_filehash",
+                                "settingInstanceTemplateReference": {
+                                    "settingInstanceTemplateId": "e4436e2c-1584-4fba-8e38-78737cbbbfdf"
+                                },
+                                "simpleSettingValue": {
+                                    "@odata.type": "#microsoft.graph.deviceManagementConfigurationStringSettingValue",
+                                    "settingValueTemplateReference": {
+                                        "settingValueTemplateId": "1adcc6f7-9fa4-4ce3-8941-2ce22cf5e404",
+                                        "useTemplateDefault": false
+                                    },
+                                    "value": "REPLACE_FILE_SHA256_HASH"
+                                }
+                            },
+                            {
+                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+                                "settingDefinitionId": "device_vendor_msft_policy_privilegemanagement_elevationrules_{elevationrulename}_ruletype",
+                                "settingInstanceTemplateReference": {
+                                    "settingInstanceTemplateId": "bc5a31ac-95b5-4ec6-be1f-50a384bb165f"
+                                },
+                                "choiceSettingValue": {
+                                    "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue",
+                                    "settingValueTemplateReference": {
+                                        "settingValueTemplateId": "cb2ea689-ebc3-42ea-a7a4-c704bb13e3ad",
+                                        "useTemplateDefault": false
+                                    },
+                                    "value": "device_vendor_msft_policy_privilegemanagement_elevationrules_{elevationrulename}_self",
+                                    "children": [
+                                        {
+                                            "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingCollectionInstance",
+                                            "settingDefinitionId": "device_vendor_msft_policy_privilegemanagement_elevationrules_{elevationrulename}_ruletype_validation",
+                                            "settingInstanceTemplateReference": null,
+                                            "choiceSettingCollectionValue": [
+                                                {
+                                                    "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue",
+                                                    "settingValueTemplateReference": null,
+                                                    "value": "device_vendor_msft_policy_privilegemanagement_elevationrules_{elevationrulename}_ruletype_validation_0",
+                                                    "children": []
+                                                },
+                                                {
+                                                    "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue",
+                                                    "settingValueTemplateReference": null,
+                                                    "value": "device_vendor_msft_policy_privilegemanagement_elevationrules_{elevationrulename}_ruletype_validation_1",
+                                                    "children": []
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            },
+                            {
+                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+                                "settingDefinitionId": "device_vendor_msft_policy_privilegemanagement_elevationrules_{elevationrulename}_appliesto",
+                                "settingInstanceTemplateReference": {
+                                    "settingInstanceTemplateId": "0cde1c42-c701-44b1-94b7-438dd4536128"
+                                },
+                                "choiceSettingValue": {
+                                    "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue",
+                                    "settingValueTemplateReference": {
+                                        "settingValueTemplateId": "2ec26569-c08f-434c-af3d-a50ac4a1ce26",
+                                        "useTemplateDefault": false
+                                    },
+                                    "value": "device_vendor_msft_policy_privilegemanagement_elevationrules_{elevationrulename}_allusers",
+                                    "children": []
+                                }
+                            },
+                            {
+                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+                                "settingDefinitionId": "device_vendor_msft_policy_privilegemanagement_elevationrules_{elevationrulename}_childprocessbehavior",
+                                "settingInstanceTemplateReference": null,
+                                "choiceSettingValue": {
+                                    "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue",
+                                    "settingValueTemplateReference": null,
+                                    "value": "device_vendor_msft_policy_privilegemanagement_elevationrules_{elevationrulename}_allowrunelevatedrulerequired",
+                                    "children": []
+                                }
+                            }
+                        ]
+                    }
+                ]
+            }
+        }
+    ]
+}

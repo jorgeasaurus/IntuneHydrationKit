@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "moduleVersion": "1.6.2",
   "hashAlgorithm": "sha256 of the text as UTF-8 without BOM and with LF line endings; .png files as raw bytes",
-  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "cloudPki", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "enrollmentProfiles", "maintenanceWindows", "mobileApps", "notificationTemplates", "openIntuneBaseline", "remediations", "staticGroups", "windowsUpdates"],
+  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "cloudPki", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "endpointPrivilegeManagement", "enrollmentProfiles", "maintenanceWindows", "mobileApps", "notificationTemplates", "openIntuneBaseline", "remediations", "staticGroups", "windowsUpdates"],
   "graphScopes": ["Application.Read.All", "DeviceManagementApps.ReadWrite.All", "DeviceManagementConfiguration.ReadWrite.All", "DeviceManagementManagedDevices.ReadWrite.All", "DeviceManagementScripts.ReadWrite.All", "DeviceManagementServiceConfig.ReadWrite.All", "Directory.ReadWrite.All", "Group.ReadWrite.All", "LicenseAssignment.Read.All", "Organization.Read.All", "Policy.Read.All", "Policy.ReadWrite.ConditionalAccess"],
   "win32Upload": {"terminalStateSuffixes":["Failed","TimedOut"],"sameUrlAuthRetryDelaysMs":[2000,4000,8000,16000,16000],"appAttempts":3,"appRemovalWaitDelaysMs":[2000,4000,8000,16000,30000],"renewalRefusedMessage":"SAS renewal can not be started","contentNotCommittedMessage":"cannot be updated before the first content version is committed"},
   "categories": {
@@ -840,6 +840,13 @@
         "Ownership-Groups.json": "8d4a5a6dceaaffefc828047d6c9a9e862acb71a5b3517cf6d8c8a64a12cd7100",
         "User-Groups.json": "6c0eee46601856f738da6da18e9c04415fc7fad27f0c11e77be40c71edb60cfd",
         "VM-Groups.json": "07e1734574c1d1e1b3e978d9eac348ede15aecd5f17be61e66bb6edf4bfc6ede"
+      }
+    },
+    "EndpointPrivilegeManagement": {
+      "count": 2,
+      "files": {
+        "WINDOWS/IntuneManagement/SettingsCatalog/Win - EPM - Elevation Rules - User Confirmed Elevation.json": "561be9c1797c5c77036549946581b51f4b4bd259b6120b3964c90afdb7b0a982",
+        "WINDOWS/IntuneManagement/SettingsCatalog/Win - EPM - Elevation Settings - Deny Unmanaged Elevations.json": "f2125977d1e941d094192f3e189eb29119d06b0cd6c35a7c31abf08af82f9f00"
       }
     },
     "Enrollment": {

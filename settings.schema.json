@@ -196,6 +196,11 @@
                     "default": false,
                     "description": "Import Windows remediation script packages (device health scripts) unassigned. Skipped when the required Windows Enterprise E3/E5, Education A3/A5, or VDA license is missing."
                 },
+                "endpointPrivilegeManagement": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Import Windows Endpoint Privilege Management (EPM) elevation settings and elevation rules policies. Requires the Endpoint Privilege Management add-on, Microsoft Intune Suite, or Microsoft 365 E5; skipped when no such license is found. The elevation rules template is skipped until its placeholders are filled in."
+                },
                 "maintenanceWindows": {
                     "type": "boolean",
                     "default": false,

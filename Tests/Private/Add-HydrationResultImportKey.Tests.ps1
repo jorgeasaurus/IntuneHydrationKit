@@ -58,6 +58,7 @@ Describe 'Invoke-IntuneHydration import keys' {
         Mock Import-IntuneBaseline {
             $stepName = switch ($TemplateSetName) {
                 'AppleUpdates' { 'appleUpdates' }
+                'EndpointPrivilegeManagement' { 'endpointPrivilegeManagement' }
                 'MaintenanceWindows' { 'maintenanceWindows' }
                 default { 'baseline' }
             }
@@ -89,6 +90,7 @@ Describe 'Invoke-IntuneHydration import keys' {
         @{ Name = 'baseline'; ImportKey = 'openIntuneBaseline' }
         @{ Name = 'cis'; ImportKey = 'cisBaselines' }
         @{ Name = 'appleUpdates'; ImportKey = 'appleUpdates' }
+        @{ Name = 'endpointPrivilegeManagement'; ImportKey = 'endpointPrivilegeManagement' }
         @{ Name = 'maintenanceWindows'; ImportKey = 'maintenanceWindows' }
         @{ Name = 'compliance'; ImportKey = 'complianceTemplates' }
         @{ Name = 'notification'; ImportKey = 'notificationTemplates' }
@@ -110,7 +112,7 @@ Describe 'Invoke-IntuneHydration import keys' {
     }
 
     It 'Should keep one result per step result and drop nulls' {
-        $script:Run.Results | Should -HaveCount 19
+        $script:Run.Results | Should -HaveCount 20
     }
 
     It 'Should use only import keys that the settings schema knows' {

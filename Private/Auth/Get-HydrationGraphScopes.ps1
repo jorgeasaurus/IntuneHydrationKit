@@ -56,6 +56,7 @@ function Get-HydrationGraphScopes {
         appleUpdates          = @('DeviceManagementConfiguration.ReadWrite.All')
         maintenanceWindows    = @('DeviceManagementConfiguration.ReadWrite.All')
         remediations          = @('DeviceManagementScripts.ReadWrite.All')
+        endpointPrivilegeManagement = @('DeviceManagementConfiguration.ReadWrite.All')
         windowsUpdates        = @('DeviceManagementConfiguration.ReadWrite.All')
         cloudPki              = @('DeviceManagementConfiguration.ReadWrite.All', 'DeviceManagementCloudCA.ReadWrite.All')
     }

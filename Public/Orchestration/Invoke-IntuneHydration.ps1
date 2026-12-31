@@ -77,6 +77,9 @@ function Invoke-IntuneHydration {
         Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later)
     .PARAMETER Remediations
         Process Windows remediation script packages (device health scripts)
+    .PARAMETER EndpointPrivilegeManagement
+        Process Windows Endpoint Privilege Management (EPM) elevation settings and elevation rules policies.
+        Skipped when the tenant has no Endpoint Privilege Management add-on, Microsoft Intune Suite, or Microsoft 365 E5 license.
     .PARAMETER WindowsUpdates
         Process Windows update policies (feature updates and quality updates, including hotpatch)
     .PARAMETER All
@@ -278,6 +281,11 @@ function Invoke-IntuneHydration {
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
         [Parameter(ParameterSetName = 'AccessToken')]
+        [switch]$EndpointPrivilegeManagement,
+
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$WindowsUpdates,
 
         [Parameter(ParameterSetName = 'Interactive')]
@@ -378,6 +386,7 @@ function Invoke-IntuneHydration {
             CloudPki              = $CloudPki
             MaintenanceWindows    = $MaintenanceWindows
             Remediations          = $Remediations
+            EndpointPrivilegeManagement = $EndpointPrivilegeManagement
             WindowsUpdates        = $WindowsUpdates
             All                   = $All
             ReportOutputPath      = $ReportOutputPath
@@ -642,11 +651,31 @@ function Invoke-IntuneHydration {
             $allResults += $appleUpdateResults
         }
 
-        # Step 5d: Windows update maintenance windows
+        # Step 5d: Endpoint Privilege Management
+        if ($settings.imports.endpointPrivilegeManagement) {
+            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
+            $logParams = @{
+                Message = "Step 5d: $stepAction Endpoint Privilege Management policies"
+                Level   = 'Info'
+            }
+            Write-HydrationLog @logParams
+
+            $epmParams = @{
+                TemplateSetName = 'EndpointPrivilegeManagement'
+                RemoveExisting  = $RemoveExisting
+                WhatIf          = $effectiveWhatIfEnabled
+                Platform        = $platformFilters.EndpointPrivilegeManagement
+                Verbose         = $effectiveVerboseEnabled
+            }
+            $epmResults = @((Import-IntuneBaseline @epmParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'endpointPrivilegeManagement')
+            $allResults += $epmResults
+        }
+
+        # Step 5e: Windows update maintenance windows
         if ($settings.imports.maintenanceWindows) {
             $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
             $logParams = @{
-                Message = "Step 5d: $stepAction Windows update maintenance window policies"
+                Message = "Step 5e: $stepAction Windows update maintenance window policies"
                 Level   = 'Info'
             }
             Write-HydrationLog @logParams
