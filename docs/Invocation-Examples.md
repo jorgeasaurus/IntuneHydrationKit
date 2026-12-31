@@ -19,6 +19,7 @@ Use `Get-Help Invoke-IntuneHydration -Detailed` for the live source of truth. Th
 | `-Force` | Skip delete confirmation prompts |
 | `-OpenIntuneBaseline` | Process OpenIntuneBaseline policies |
 | `-CISBaselines` | Process bundled CIS baseline policies |
+| `-AppleUpdates` | Process Apple DDM software update policies (macOS, iOS/iPadOS) |
 | `-ComplianceTemplates` | Process compliance templates |
 | `-AppProtection` | Process app protection policies |
 | `-NotificationTemplates` | Process notification templates |
@@ -217,6 +218,7 @@ Enable only the categories you need:
 "imports": {
     "openIntuneBaseline": true,
     "cisBaselines": true,
+    "appleUpdates": true,
     "complianceTemplates": true,
     "appProtection": true,
     "notificationTemplates": true,

@@ -88,11 +88,12 @@ function Get-FilteredTemplates {
                     ($plat -eq 'macOS' -and $relativePathParts -contains 'Mac')
                 }
                 'Folder' {
-                    # OpenIntuneBaseline uses uppercase folder names: WINDOWS, WINDOWS365, MACOS, BYOD
+                    # OpenIntuneBaseline uses uppercase folder names: WINDOWS, WINDOWS365, MACOS, BYOD.
+                    # AppleUpdates adds an IOS folder.
                     $matched = switch ($plat) {
                         'Windows' { (@($relativePathParts) -match '^WINDOWS(365)?$').Count -gt 0 }
                         'macOS' { (@($relativePathParts) -match '^MACOS$').Count -gt 0 }
-                        'iOS' { ($relativePathParts -contains 'BYOD') -and $template.Name -match 'iOS' }
+                        'iOS' { ($relativePathParts -contains 'IOS') -or (($relativePathParts -contains 'BYOD') -and $template.Name -match 'iOS') }
                         'Android' { ($relativePathParts -contains 'BYOD') -and $template.Name -match 'Android' }
                         default { $false }
                     }

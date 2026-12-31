@@ -185,6 +185,11 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Import CIS Benchmark baseline policies (728+ policies)"
+                },
+                "appleUpdates": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Import Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS. Targeted-version templates are skipped until their placeholders are filled in."
                 }
             }
         },

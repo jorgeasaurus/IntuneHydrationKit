@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "moduleVersion": "1.6.2",
   "hashAlgorithm": "sha256 of the text as UTF-8 without BOM and with LF line endings; .png files as raw bytes",
-  "importKeys": ["appProtection", "cisBaselines", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "enrollmentProfiles", "mobileApps", "notificationTemplates", "openIntuneBaseline", "staticGroups"],
+  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "enrollmentProfiles", "mobileApps", "notificationTemplates", "openIntuneBaseline", "staticGroups"],
   "graphScopes": ["Application.Read.All", "DeviceManagementApps.ReadWrite.All", "DeviceManagementConfiguration.ReadWrite.All", "DeviceManagementManagedDevices.ReadWrite.All", "DeviceManagementScripts.ReadWrite.All", "DeviceManagementServiceConfig.ReadWrite.All", "Directory.ReadWrite.All", "Group.ReadWrite.All", "LicenseAssignment.Read.All", "Organization.Read.All", "Policy.Read.All", "Policy.ReadWrite.ConditionalAccess"],
   "win32Upload": {"terminalStateSuffixes":["Failed","TimedOut"],"sameUrlAuthRetryDelaysMs":[2000,4000,8000,16000,16000],"appAttempts":3,"appRemovalWaitDelaysMs":[2000,4000,8000,16000,30000],"renewalRefusedMessage":"SAS renewal can not be started","contentNotCommittedMessage":"cannot be updated before the first content version is committed"},
   "categories": {
@@ -17,6 +17,15 @@
         "level-2-enterprise-enhanced-data-protection-iOS.json": "0773b708c898fbdf908b79137287f7aafa9e965dd68ce1bb4324bd517dbb91d0",
         "level-3-enterprise-high-data-protection-Android.json": "c075cb3ba87626898957e9b78f3b8e21b05061a647d7e68ff85c7a3e070ff83c",
         "level-3-enterprise-high-data-protection-iOS.json": "977606ba27b50b72fdd04fb17a740f877fec115fe80065d1dae1ad743eeedc64"
+      }
+    },
+    "AppleUpdates": {
+      "count": 4,
+      "files": {
+        "IOS/IntuneManagement/SettingsCatalog/iOS - Software Update - DDM Enforce Latest Version.json": "e3ec3f16ef05310b4a05e2f1cf174b2ca701e8fc6467646821e311f2cfb7b1ff",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - Software Update - DDM Enforce Targeted Version.json": "7466b919f44d167c781fc65c56c4c35fddef4036712e27405e1aa9974cb007b9",
+        "MACOS/IntuneManagement/SettingsCatalog/macOS - Software Update - DDM Enforce Latest Version.json": "983790da8f285a7d005e79b77f8c99aa25d90aad09f02d74ea1ea4249c9f8444",
+        "MACOS/IntuneManagement/SettingsCatalog/macOS - Software Update - DDM Enforce Targeted Version.json": "81d8f78c99ea2482ecf33636ee5f3b7782ad5c5cc26ef27ad1b1391fe1505202"
       }
     },
     "CISBaselines": {

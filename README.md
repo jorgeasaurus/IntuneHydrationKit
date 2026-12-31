@@ -55,6 +55,7 @@ These counts reflect the bundled template set at the time of the latest validate
 | Static Groups | 5 | Update ring groups (Pilot, UAT) and Autopilot device preparation group |
 | Device Filters | 44 | Platform, OS-version, architecture, manufacturer, VM, and join-type filters (Windows, macOS, iOS, Android) |
 | OpenIntuneBaseline | 102 | [OpenIntuneBaseline](https://github.com/jorgeasaurus/OpenIntuneBaseline) policies (Windows, macOS, iOS, Android) - bundled, no download required |
+| Apple Software Updates | 4 | Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS: enforce the latest version, or a targeted version by a deadline. Targeted-version templates are skipped until you fill in their `REPLACE_*` placeholders |
 | CIS Baselines | 724 | Bundled [IntuneBaselines](https://github.com/jorgeasaurus/IntuneBaselines) CIS benchmark-derived policies across Windows, macOS, iOS, Android, Edge, Chrome, and related administrative template workloads |
 | Compliance Policies | 10 | Multi-platform compliance (Windows, macOS, iOS, Android, Linux) |
 | App Protection | 8 | MAM policies following [Microsoft's App Protection Framework](https://learn.microsoft.com/en-us/intune/intune-service/apps/app-protection-framework) (Level 1-3 for iOS and Android) |
@@ -273,6 +274,7 @@ Get-Help Invoke-IntuneHydration -Detailed
 | `-Force` | Skip delete confirmation prompts |
 | `-OpenIntuneBaseline` | Process OpenIntuneBaseline policies |
 | `-CISBaselines` | Process bundled CIS baseline policies |
+| `-AppleUpdates` | Process Apple DDM software update policies (macOS, iOS/iPadOS) |
 | `-ComplianceTemplates` | Process compliance templates |
 | `-AppProtection` | Process app protection policies |
 | `-NotificationTemplates` | Process notification templates |
@@ -493,6 +495,7 @@ Repair-IntuneBaselineScopeTag
 ├── Public/                        # 19 exported functions
 ├── Private/                       # Internal helpers
 ├── Templates/                     # Bundled import templates
+│   ├── AppleUpdates/
 │   ├── CISBaselines/
 │   ├── OpenIntuneBaseline/
 │   ├── ConditionalAccess/
