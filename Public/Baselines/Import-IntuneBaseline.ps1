@@ -1,18 +1,19 @@
 function Import-IntuneBaseline {
     <#
     .SYNOPSIS
-        Imports OpenIntuneBaseline or Apple software update policies from bundled templates
+        Imports OpenIntuneBaseline, Apple software update, or Windows maintenance window policies from bundled templates
     .DESCRIPTION
         Imports OpenIntuneBaseline policies from the Templates/OpenIntuneBaseline directory, or
-        Apple declarative device management (DDM) software update policies from Templates/AppleUpdates.
+        Apple declarative device management (DDM) software update policies from Templates/AppleUpdates, or
+        Windows update maintenance window policies from Templates/MaintenanceWindows.
         Templates with unfilled placeholders (such as REPLACE_TARGET_OS_VERSION) are skipped.
         Supports Settings Catalog, Device Configuration, Compliance, and Update policies.
     .PARAMETER BaselinePath
         Path to the template directory (defaults to Templates/<TemplateSetName>)
     .PARAMETER TemplateSetName
-        Bundled template set to import: OpenIntuneBaseline (default) or AppleUpdates.
-        Sets the default BaselinePath and the names used in logs and results. AppleUpdates
-        results use the type 'AppleUpdates/<OS>/<folder>' and 'AppleUpdatesPolicy'.
+        Bundled template set to import: OpenIntuneBaseline (default), AppleUpdates, or MaintenanceWindows.
+        Sets the default BaselinePath and the names used in logs and results. Sets other than
+        OpenIntuneBaseline use the result type '<TemplateSetName>/<OS>/<folder>' and '<TemplateSetName>Policy'.
     .PARAMETER TenantId
         Target tenant ID (uses connected tenant if not specified)
     .PARAMETER ImportMode
@@ -32,6 +33,8 @@ function Import-IntuneBaseline {
         Import-IntuneBaseline -Platform Windows,macOS
     .EXAMPLE
         Import-IntuneBaseline -TemplateSetName AppleUpdates -Platform iOS -WhatIf
+    .EXAMPLE
+        Import-IntuneBaseline -TemplateSetName MaintenanceWindows -Platform Windows -WhatIf
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -53,7 +56,7 @@ function Import-IntuneBaseline {
         [switch]$RemoveExisting,
 
         [Parameter()]
-        [ValidateSet('OpenIntuneBaseline', 'AppleUpdates')]
+        [ValidateSet('OpenIntuneBaseline', 'AppleUpdates', 'MaintenanceWindows')]
         [string]$TemplateSetName = 'OpenIntuneBaseline'
     )
 

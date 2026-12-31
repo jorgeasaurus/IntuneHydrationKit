@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "moduleVersion": "1.6.2",
   "hashAlgorithm": "sha256 of the text as UTF-8 without BOM and with LF line endings; .png files as raw bytes",
-  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "enrollmentProfiles", "mobileApps", "notificationTemplates", "openIntuneBaseline", "remediations", "staticGroups"],
+  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "enrollmentProfiles", "maintenanceWindows", "mobileApps", "notificationTemplates", "openIntuneBaseline", "remediations", "staticGroups"],
   "graphScopes": ["Application.Read.All", "DeviceManagementApps.ReadWrite.All", "DeviceManagementConfiguration.ReadWrite.All", "DeviceManagementManagedDevices.ReadWrite.All", "DeviceManagementScripts.ReadWrite.All", "DeviceManagementServiceConfig.ReadWrite.All", "Directory.ReadWrite.All", "Group.ReadWrite.All", "LicenseAssignment.Read.All", "Organization.Read.All", "Policy.Read.All", "Policy.ReadWrite.ConditionalAccess"],
   "win32Upload": {"terminalStateSuffixes":["Failed","TimedOut"],"sameUrlAuthRetryDelaysMs":[2000,4000,8000,16000,16000],"appAttempts":3,"appRemovalWaitDelaysMs":[2000,4000,8000,16000,30000],"renewalRefusedMessage":"SAS renewal can not be started","contentNotCommittedMessage":"cannot be updated before the first content version is committed"},
   "categories": {
@@ -848,6 +848,13 @@
         "macOS-Architecture-Filters.json": "4725a119e6b3e8d96490f2addc6d8ea39718b31f70d18681f920b4cb41bd6a29",
         "macOS-Filters.json": "4039df7e2987894066534e4ac21646d8d0ce8a332fec83d32f141df7cae5c475",
         "macOS-OSVersion-Filters.json": "4bc5961f79028dfedd9d0d0b3d4ba70b086a7ab1cb684175ee1d37bb5f25b243"
+      }
+    },
+    "MaintenanceWindows": {
+      "count": 2,
+      "files": {
+        "WINDOWS/IntuneManagement/SettingsCatalog/Win - Maintenance Window - Monthly Fourth Saturday.json": "deefc32972cca5f7e2b9eb7bb1f51943c140ed509cf15a574f0b4226585070b5",
+        "WINDOWS/IntuneManagement/SettingsCatalog/Win - Maintenance Window - Weekly Sunday Overnight.json": "7c3c1564a7ee00f347644bb27e12bd711e765a49cf00e209ef18b30e3f9d31b8"
       }
     },
     "MobileApps": {

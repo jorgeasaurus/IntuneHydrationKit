@@ -88,7 +88,7 @@ function Get-FilteredTemplates {
                     ($plat -eq 'macOS' -and $relativePathParts -contains 'Mac')
                 }
                 'Folder' {
-                    # OpenIntuneBaseline and AppleUpdates use uppercase folder names: WINDOWS, WINDOWS365, MACOS, IOS, BYOD
+                    # OpenIntuneBaseline, AppleUpdates, and MaintenanceWindows use uppercase folder names: WINDOWS, WINDOWS365, MACOS, IOS, BYOD
                     $matched = switch ($plat) {
                         'Windows' { (@($relativePathParts) -match '^WINDOWS(365)?$').Count -gt 0 }
                         'macOS' { (@($relativePathParts) -match '^MACOS$').Count -gt 0 }

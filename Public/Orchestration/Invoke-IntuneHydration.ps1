@@ -71,6 +71,8 @@ function Invoke-IntuneHydration {
         Process CIS benchmark baseline policies
     .PARAMETER AppleUpdates
         Process Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS
+    .PARAMETER MaintenanceWindows
+        Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later)
     .PARAMETER Remediations
         Process Windows remediation script packages (device health scripts)
     .PARAMETER All
@@ -257,6 +259,11 @@ function Invoke-IntuneHydration {
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
         [Parameter(ParameterSetName = 'AccessToken')]
+        [switch]$MaintenanceWindows,
+
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$Remediations,
 
         [Parameter(ParameterSetName = 'Interactive')]
@@ -354,6 +361,7 @@ function Invoke-IntuneHydration {
             MobileApps            = $MobileApps
             CISBaselines          = $CISBaselines
             AppleUpdates          = $AppleUpdates
+            MaintenanceWindows    = $MaintenanceWindows
             Remediations          = $Remediations
             All                   = $All
             ReportOutputPath      = $ReportOutputPath
@@ -616,6 +624,26 @@ function Invoke-IntuneHydration {
             }
             $appleUpdateResults = @((Import-IntuneBaseline @appleUpdateParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'appleUpdates')
             $allResults += $appleUpdateResults
+        }
+
+        # Step 5d: Windows update maintenance windows
+        if ($settings.imports.maintenanceWindows) {
+            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
+            $logParams = @{
+                Message = "Step 5d: $stepAction Windows update maintenance window policies"
+                Level   = 'Info'
+            }
+            Write-HydrationLog @logParams
+
+            $maintenanceWindowParams = @{
+                TemplateSetName = 'MaintenanceWindows'
+                RemoveExisting  = $RemoveExisting
+                WhatIf          = $effectiveWhatIfEnabled
+                Platform        = $platformFilters.MaintenanceWindows
+                Verbose         = $effectiveVerboseEnabled
+            }
+            $maintenanceWindowResults = @((Import-IntuneBaseline @maintenanceWindowParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'maintenanceWindows')
+            $allResults += $maintenanceWindowResults
         }
 
         # Step 6: Compliance Templates
