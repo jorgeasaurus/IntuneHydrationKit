@@ -114,12 +114,20 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
         BeforeAll {
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             $source = New-Item -Path (Join-Path $TestDrive 'source') -ItemType Directory -Force
-            $payload = New-Item -Path (Join-Path $source 'payload') -ItemType Directory -Force
             $bundle = New-Item -Path (Join-Path $source 'bundle') -ItemType Directory -Force
-            Set-Content -Path (Join-Path $payload 'winget.exe') -Value 'stub'
-            [System.IO.Compression.ZipFile]::CreateFromDirectory($payload, (Join-Path $bundle 'AppInstaller_x64.msix'))
+            # The real bundle holds one package per architecture. Each stub winget.exe names its package.
+            foreach ($architecture in @('x64', 'arm64')) {
+                $payload = New-Item -Path (Join-Path $source "payload-$architecture") -ItemType Directory -Force
+                Set-Content -Path (Join-Path $payload 'winget.exe') -Value "stub $architecture"
+                [System.IO.Compression.ZipFile]::CreateFromDirectory($payload, (Join-Path $bundle "AppInstaller_$architecture.msix"))
+            }
             $script:BundleZip = Join-Path $source 'bundle.zip'
             [System.IO.Compression.ZipFile]::CreateFromDirectory($bundle, $script:BundleZip)
+
+            # An older bundle without an ARM64 package.
+            Remove-Item -Path (Join-Path $bundle 'AppInstaller_arm64.msix')
+            $script:X64OnlyBundleZip = Join-Path $source 'bundle-x64.zip'
+            [System.IO.Compression.ZipFile]::CreateFromDirectory($bundle, $script:X64OnlyBundleZip)
 
             $fragment = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
             $fragment = $fragment.Replace('[System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem', '$true')
@@ -134,12 +142,15 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             $script:Events = [System.Collections.Generic.List[string]]::new()
             $script:Signatures = @{}
             $script:DownloadProgress = [System.Collections.Generic.List[string]]::new()
+            $script:DownloadUris = [System.Collections.Generic.List[string]]::new()
+            $script:BundleSource = $script:BundleZip
             function Write-TestLog { param([string]$Message, [string]$Level) $script:Events.Add("log $Message") }
             function Invoke-WebRequest {
                 param($Uri, $OutFile, $TimeoutSec, [switch]$UseBasicParsing)
                 $script:Events.Add("download $(Split-Path $OutFile -Leaf)")
                 $script:DownloadProgress.Add("$ProgressPreference")
-                Copy-Item -Path $script:BundleZip -Destination $OutFile
+                $script:DownloadUris.Add("$Uri")
+                Copy-Item -Path $script:BundleSource -Destination $OutFile
             }
             function Get-AuthenticodeSignature {
                 param($FilePath)
@@ -158,6 +169,10 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             . ([scriptblock]::Create($script:SystemFragment))
 
             $script:SavedProgramW6432 = $env:ProgramW6432
+            $script:SavedArchitecture = @{ Native = $env:PROCESSOR_ARCHITECTURE; Wow = $env:PROCESSOR_ARCHITEW6432 }
+            # The tests must not depend on the architecture of the machine that runs them.
+            $env:PROCESSOR_ARCHITECTURE = 'AMD64'
+            $env:PROCESSOR_ARCHITEW6432 = $null
             $env:ProgramW6432 = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
             $script:Root = Join-Path $env:ProgramW6432 'IntuneHydrationKit'
             $script:WinGetExe = Join-Path $script:Root 'WinGet' 'winget.exe'
@@ -165,6 +180,41 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
 
         AfterEach {
             $env:ProgramW6432 = $script:SavedProgramW6432
+            $env:PROCESSOR_ARCHITECTURE = $script:SavedArchitecture.Native
+            $env:PROCESSOR_ARCHITEW6432 = $script:SavedArchitecture.Wow
+        }
+
+        It 'Should install the <Expected> packages when PROCESSOR_ARCHITECTURE is <Native> and PROCESSOR_ARCHITEW6432 is <Wow>' -ForEach @(
+            @{ Native = 'AMD64'; Wow = $null; Expected = 'x64' }
+            @{ Native = 'x86'; Wow = 'AMD64'; Expected = 'x64' }
+            @{ Native = $null; Wow = $null; Expected = 'x64' }
+            @{ Native = 'ARM64'; Wow = $null; Expected = 'arm64' }
+            @{ Native = 'x86'; Wow = 'ARM64'; Expected = 'arm64' }
+            @{ Native = 'AMD64'; Wow = 'ARM64'; Expected = 'arm64' }
+        ) {
+            $env:PROCESSOR_ARCHITECTURE = $Native
+            $env:PROCESSOR_ARCHITEW6432 = $Wow
+
+            Get-WinGetExecutablePath | Should -Be $WinGetExe
+
+            Get-Content -Path $WinGetExe | Should -Be "stub $Expected"
+            $DownloadUris | Should -Be @("https://aka.ms/vs/17/release/vc_redist.$Expected.exe", 'https://aka.ms/getwinget')
+            @($Events | Where-Object { $_ -like 'run *' }) | Should -Be @("run vc_redist.$Expected.exe")
+        }
+
+        It 'Should fall back to the x64 package and its VC++ runtime on ARM64 when the bundle has no ARM64 package' {
+            $env:PROCESSOR_ARCHITECTURE = 'ARM64'
+            $script:BundleSource = $script:X64OnlyBundleZip
+
+            Get-WinGetExecutablePath | Should -Be $WinGetExe
+
+            Get-Content -Path $WinGetExe | Should -Be 'stub x64'
+            $DownloadUris | Should -Be @(
+                'https://aka.ms/vs/17/release/vc_redist.arm64.exe'
+                'https://aka.ms/getwinget'
+                'https://aka.ms/vs/17/release/vc_redist.x64.exe'
+            )
+            @($Events | Where-Object { $_ -like 'run *' }) | Should -Be @('run vc_redist.arm64.exe', 'run vc_redist.x64.exe')
         }
 
         It 'Should check both signatures before use and remove the staging folder' {
@@ -262,6 +312,7 @@ Protect-WinGetBootstrapLock -Path '$lock'
         foreach ($scriptType in @('Detection', 'Remediation')) {
             $content = New-WinGetRemediationScriptContent -PackageIdentifiers @('Contoso.App') -Scope 'system' -ScriptType $scriptType
             $content | Should -Match '\$null = Install-WinGetSystemBootstrap'
+            $content.Contains('@($env:PROCESSOR_ARCHITEW6432, $env:PROCESSOR_ARCHITECTURE)') | Should -BeTrue
             $content | Should -Match "\`$ErrorActionPreference = 'Continue'"
             $content | Should -Match '\$scanExitCode = \$LASTEXITCODE'
             $content | Should -Match 'Upgrade scan failed for \$scopeLabel scope with exit code \$scanExitCode'
