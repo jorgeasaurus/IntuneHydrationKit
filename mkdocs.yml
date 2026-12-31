@@ -67,9 +67,11 @@ nav:
           - Import-IntuneAppProtectionPolicy: platyps/Import-IntuneAppProtectionPolicy.md
           - Import-IntuneNotificationTemplate: platyps/Import-IntuneNotificationTemplate.md
           - Import-IntuneEnrollmentProfile: platyps/Import-IntuneEnrollmentProfile.md
+          - Import-IntuneCloudPki: platyps/Import-IntuneCloudPki.md
           - Import-IntuneConditionalAccessPolicy: platyps/Import-IntuneConditionalAccessPolicy.md
           - Import-IntuneMobileApp: platyps/Import-IntuneMobileApp.md
           - Import-IntuneWinGetApp: platyps/Import-IntuneWinGetApp.md
+          - Import-IntuneRemediation: platyps/Import-IntuneRemediation.md
       - Helpers:
           - Initialize-HydrationLogging: platyps/Initialize-HydrationLogging.md
           - Write-HydrationLog: platyps/Write-HydrationLog.md

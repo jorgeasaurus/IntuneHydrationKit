@@ -1,0 +1,9 @@
+{
+    "@odata.type": "#microsoft.graph.androidDeviceOwnerTrustedRootCertificate",
+    "displayName": "Android Enterprise Fully Managed - Cloud PKI Trusted Issuing CA Certificate",
+    "description": "Trusted certificate profile for the Cloud PKI issuing CA. The certificate is read from the issuing CA when the profile is created",
+    "certFileName": "Cloud-PKI-Issuing-CA.cer",
+    "roleScopeTagIds": [
+        "0"
+    ]
+}

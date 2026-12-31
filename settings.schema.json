@@ -195,6 +195,31 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Import the Microsoft security baselines for Microsoft 365 Apps for Enterprise (Version 2512) and Microsoft Defender for Endpoint (Version 24H1) with Microsoft default values (Windows). The Defender for Endpoint baseline is skipped when the tenant has no Defender for Endpoint license."
+                },
+                "remediations": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Import Windows remediation script packages (device health scripts) unassigned. Skipped when the required Windows Enterprise E3/E5, Education A3/A5, or VDA license is missing."
+                },
+                "endpointPrivilegeManagement": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Import Windows Endpoint Privilege Management (EPM) elevation settings and elevation rules policies. Requires the Endpoint Privilege Management add-on, Microsoft Intune Suite, or Microsoft 365 E5; skipped when no such license is found. The elevation rules template is skipped until its placeholders are filled in."
+                },
+                "maintenanceWindows": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Import Windows update maintenance window policies (weekly and monthly). Requires Windows 11, version 24H2 with KB5077181 (build 26100.7840) or later."
+                },
+                "windowsUpdates": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Import unassigned Windows update policies (feature updates and quality updates, standard and hotpatch). Requires a Windows license with the Windows Autopatch entitlement; skipped when the tenant has none."
+                },
+                "cloudPki": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Import a Microsoft Cloud PKI root and issuing CA with unassigned trusted root, trusted issuing CA, and SCEP certificate profiles for Windows, macOS, iOS/iPadOS, and Android Enterprise fully managed devices. Requires the Microsoft Cloud PKI license; skipped when it is missing. Cloud PKI CAs can be deleted only after they are revoked, which the kit does not do."
                 }
             }
         },

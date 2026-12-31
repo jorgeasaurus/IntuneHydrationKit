@@ -1,0 +1,17 @@
+{
+    "@odata.type": "#microsoft.graph.deviceHealthScript",
+    "displayName": "Windows - Disk Cleanup",
+    "description": "Detects low free space on the Windows system drive and removes stale temporary files and Windows Update download cache.",
+    "publisher": "Intune Hydration Kit",
+    "runAs32Bit": false,
+    "runAsAccount": "system",
+    "enforceSignatureCheck": false,
+    "roleScopeTagIds": [
+        "0"
+    ],
+    "isGlobalScript": false,
+    "detectionScriptParameters": [],
+    "remediationScriptParameters": [],
+    "detectionScriptFile": "detect.ps1",
+    "remediationScriptFile": "remediate.ps1"
+}

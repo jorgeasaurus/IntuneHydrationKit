@@ -28,7 +28,8 @@ Invoke-IntuneHydration [-SettingsPath] <String> [-Delete] [-Force] [-Platform <S
 Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] -ClientId <String>
  -ClientSecret <SecureString> [-Environment <String>] [-Create] [-Delete] [-Force] [-OpenIntuneBaseline]
  [-ComplianceTemplates] [-AppProtection] [-NotificationTemplates] [-EnrollmentProfiles] [-DynamicGroups]
- [-StaticGroups] [-DeviceFilters] [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-SecurityBaselines] [-All]
+ [-StaticGroups] [-DeviceFilters] [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-SecurityBaselines]
+ [-Remediations] [-MaintenanceWindows] [-EndpointPrivilegeManagement] [-WindowsUpdates] [-CloudPki] [-All]
  [-Platform <String[]>] [-ReportOutputPath <String>] [-ReportFormats <String[]>]
  [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
@@ -38,7 +39,9 @@ Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] -ClientId <Stri
 Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] [-Interactive] [-Environment <String>]
  [-Create] [-Delete] [-Force] [-OpenIntuneBaseline] [-ComplianceTemplates] [-AppProtection]
  [-NotificationTemplates] [-EnrollmentProfiles] [-DynamicGroups] [-StaticGroups] [-DeviceFilters]
- [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-SecurityBaselines] [-All] [-Platform <String[]>] [-ReportOutputPath <String>]
+ [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-SecurityBaselines] [-Remediations] [-MaintenanceWindows]
+ [-EndpointPrivilegeManagement] [-WindowsUpdates] [-CloudPki] [-All]
+ [-Platform <String[]>] [-ReportOutputPath <String>]
  [-ReportFormats <String[]>] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
@@ -341,7 +344,7 @@ Accept wildcard characters: False
 ```
 
 ### -EnrollmentProfiles
-Process enrollment profiles (Autopilot, ESP)
+Process enrollment profiles (Windows Autopilot, ESP, Device Preparation, and Apple ADE for iOS/iPadOS and macOS)
 
 ```yaml
 Type: SwitchParameter
@@ -476,6 +479,83 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
+### -CloudPki
+Process the Microsoft Cloud PKI root and issuing CA with trusted certificate and SCEP certificate profiles (requires the Cloud PKI license).
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: ServicePrincipal, Interactive
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Remediations
+Process Windows remediation script packages (device health scripts).
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: ServicePrincipal, Interactive
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -EndpointPrivilegeManagement
+Process Windows Endpoint Privilege Management (EPM) elevation settings and elevation rules policies.
+Skipped when the tenant has no Endpoint Privilege Management add-on, Microsoft Intune Suite, or Microsoft 365 E5 license.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: ServicePrincipal, Interactive
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -MaintenanceWindows
+Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later).
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: ServicePrincipal, Interactive
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -WindowsUpdates
+Process Windows update policies (feature updates and quality updates, including hotpatch).
+Policies are created unassigned and need a Windows license with the Windows Autopatch entitlement.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: ServicePrincipal, Interactive
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
 ### -All
 Enable all targets
 
@@ -495,7 +575,7 @@ Accept wildcard characters: False
 Filter imports by platform.
 Valid values: Windows, macOS, iOS, Android, Linux, All.
 Defaults to 'All' which imports resources for all platforms.
-This affects: ComplianceTemplates, DeviceFilters, AppProtection, MobileApps, EnrollmentProfiles, OpenIntuneBaseline.
+This affects: ComplianceTemplates, DeviceFilters, AppProtection, MobileApps, EnrollmentProfiles, OpenIntuneBaseline, Remediations, WindowsUpdates.
 Cross-platform resources (DynamicGroups, StaticGroups, ConditionalAccess, NotificationTemplates) are not filtered.
 
 ```yaml

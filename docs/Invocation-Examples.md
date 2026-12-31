@@ -21,6 +21,9 @@ Use `Get-Help Invoke-IntuneHydration -Detailed` for the live source of truth. Th
 | `-CISBaselines` | Process bundled CIS baseline policies |
 | `-AppleUpdates` | Process Apple DDM software update policies (macOS, iOS/iPadOS) |
 | `-SecurityBaselines` | Process Microsoft 365 Apps and Defender for Endpoint security baselines (Windows) |
+| `-EndpointPrivilegeManagement` | Process Windows Endpoint Privilege Management elevation settings and elevation rules policies |
+| `-CloudPki` | Process the Cloud PKI root and issuing CA with trusted certificate and SCEP profiles (requires the Cloud PKI license) |
+| `-MaintenanceWindows` | Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later) |
 | `-ComplianceTemplates` | Process compliance templates |
 | `-AppProtection` | Process app protection policies |
 | `-NotificationTemplates` | Process notification templates |
@@ -30,6 +33,8 @@ Use `Get-Help Invoke-IntuneHydration -Detailed` for the live source of truth. Th
 | `-DeviceFilters` | Process device filters |
 | `-ConditionalAccess` | Process Conditional Access starter pack |
 | `-MobileApps` | Process mobile apps |
+| `-Remediations` | Process Windows remediation script packages (device health scripts) |
+| `-WindowsUpdates` | Process Windows update policies (feature updates and quality updates, including hotpatch) |
 | `-All` | Enable all targets |
 | `-Platform` | Filter supported resource types by platform |
 | `-ReportOutputPath` | Write reports to a custom folder |
@@ -221,6 +226,9 @@ Enable only the categories you need:
     "cisBaselines": true,
     "appleUpdates": true,
     "securityBaselines": true,
+    "endpointPrivilegeManagement": true,
+    "cloudPki": false,
+    "maintenanceWindows": true,
     "complianceTemplates": true,
     "appProtection": true,
     "notificationTemplates": true,
@@ -229,7 +237,9 @@ Enable only the categories you need:
     "staticGroups": true,
     "deviceFilters": true,
     "conditionalAccess": true,
-    "mobileApps": true
+    "mobileApps": true,
+    "remediations": true,
+    "windowsUpdates": true
 }
 ```
 
@@ -267,6 +277,8 @@ Only bundled WinGet templates are supported. To add another app, open a request 
 - Device Filters
 - Mobile Apps
 - Enrollment Profiles
+- Windows Remediations
+- Windows Updates
 
 **Cross-platform resources (not filtered):**
 

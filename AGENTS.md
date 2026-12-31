@@ -5,18 +5,23 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 ## Project Overview
 
 Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune tenants with best-practice defaults. It hydrates tenants with:
-- OpenIntuneBaseline policies (111 bundled JSON templates - no external download required)
+- OpenIntuneBaseline policies (110 bundled JSON templates - no external download required)
 - CIS Baselines (724 bundled benchmark-derived policies)
 - Apple Software Updates (4 DDM policies: latest-version and targeted-version enforcement for macOS and iOS/iPadOS)
 - Security Baselines (2 Microsoft security baselines: Microsoft 365 Apps for Enterprise v2512 and Defender for Endpoint 24H1)
-- Compliance Baseline Pack (10 multi-platform policies)
-- Enrollment Profiles (Autopilot, Self-Deploy, ESP, macOS DEP, Device Preparation)
+- Endpoint Privilege Management (2 Windows EPM policies: elevation settings and a user-confirmed elevation rule; license-gated)
+- Windows Update Maintenance Windows (2 policies: weekly and monthly windows; Windows 11 24H2 with KB5077181 or later)
+- Compliance Baseline Pack (11 multi-platform policies)
+- Enrollment Profiles (6 templates: Autopilot, Self-Deploy, ESP, Device Preparation, iOS/iPadOS ADE, macOS ADE)
+- Cloud PKI Certificates (root and issuing CA, plus trusted root, trusted issuing CA, and SCEP user certificate profiles for Windows, macOS, iOS/iPadOS, Android Enterprise fully managed; requires the Cloud PKI license)
 - Dynamic Group Suite (50 groups) and Static Groups (5 groups)
 - Device Filters (24 platform, manufacturer, and VM filters)
 - App Protection Policies (8 MAM policies + 2 BYOD baseline policies)
 - Notification Templates (3 compliance warning templates)
 - Mobile Apps (8 legacy templates plus 28 WinGet Win32 app templates)
+- Windows Remediations (2 unassigned device health script packages: Disk Cleanup and Time Synchronization, with bundled detection and remediation scripts)
 - Conditional Access Starter Pack (23 policies, all disabled by default)
+- Windows Updates (4 unassigned policies: feature updates pinning Windows 11 25H2 and 26H2, plus standard and hotpatch quality updates)
 
 Uses Microsoft Graph API via `Invoke-MgGraphRequest` (only `Microsoft.Graph.Authentication` module required). Most resources are prefixed with `[IHD] ` for instant identification; mobile apps and WinGet apps append ` - [IHD]`. Created objects are tagged with a hydration kit marker for safe deletion.
 
@@ -94,8 +99,8 @@ Invoke-IntuneHydration -Interactive -Create -TenantId "guid" -All
 ### Module Structure
 
 - `IntuneHydrationKit.psd1` / `IntuneHydrationKit.psm1` - Module manifest and loader (dot-sources Public/Private)
-- `Public/` - 19 exported public functions (one file per function)
-- `Private/` - 95 internal helper functions
+- `Public/` - 23 public functions (one file per function)
+- `Private/` - 207 internal helper functions
 
 ### Module-Level State
 
@@ -114,8 +119,11 @@ All JSON templates for import operations:
 - `Templates/OpenIntuneBaseline/` - Bundled baseline security policies (OS/PolicyType/policy.json structure)
 - `Templates/AppleUpdates/` - Apple DDM software update policies (MACOS/ and IOS/ folders, imported with `Import-IntuneBaseline -TemplateSetName AppleUpdates`; targeted-version templates keep `REPLACE_*` placeholders and are skipped until filled in)
 - `Templates/SecurityBaselines/` - Microsoft security baselines (WINDOWS/ folder, imported with `Import-IntuneBaseline -TemplateSetName SecurityBaselines`; each keeps its baseline `templateReference`, and the Defender for Endpoint baseline is skipped without a Defender for Endpoint license). Regenerate with `scripts/ConvertFrom-SecurityBaselineTemplate.ps1` from a `configurationPolicyTemplates` export
+- `Templates/EndpointPrivilegeManagement/` - Windows EPM elevation settings and elevation rules policies (WINDOWS/ folder, imported with `Import-IntuneBaseline -TemplateSetName EndpointPrivilegeManagement`; skipped without an EPM add-on, Intune Suite, or Microsoft 365 E5 license; the rule template keeps `REPLACE_*` placeholders and is skipped until filled in)
+- `Templates/MaintenanceWindows/` - Windows update maintenance window policies (WINDOWS/ folder, settings catalog policies on the Intune `Maintenance windows` template `376dba80-ed56-46a7-9975-a655e95ff24c_1`, imported with `Import-IntuneBaseline -TemplateSetName MaintenanceWindows`; devices need Windows 11, version 24H2 with KB5077181, build 26100.7840 or later)
 - `Templates/Compliance/` - Platform compliance policies (Windows, iOS, macOS, Android, Linux)
-- `Templates/Enrollment/` - Autopilot, ESP, macOS DEP, and Device Preparation profiles
+- `Templates/Enrollment/` - Autopilot, ESP, Device Preparation, and Apple ADE (iOS/iPadOS, macOS) profiles
+- `Templates/Certificates/` - Cloud PKI CA templates (`CloudPKI/`) and per platform folder (`Windows/`, `macOS/`, `iOS/`, `Android/`) a trusted root certificate, a trusted issuing CA certificate, and a SCEP profile, imported with `Import-IntuneCloudPki`; a trusted certificate template names its CA through `certFileName` (`Cloud-PKI-Root-CA.cer` maps to `CloudPKI/Cloud-PKI-Root-CA.json`); CA IDs, CA certificates, and the SCEP URL are resolved at runtime
 - `Templates/DynamicGroups/` - OS, Manufacturer, and Autopilot group definitions
 - `Templates/StaticGroups/` - Assigned groups (Update Ring Pilot, UAT)
 - `Templates/Filters/` - Device filter definitions
@@ -124,6 +132,8 @@ All JSON templates for import operations:
 - `Templates/MobileApps/` - macOS, Microsoft Store/M365 fallback, and Windows WinGet app templates
 - WinGet app imports are limited to bundled templates. New apps should be requested by issue or added by PR with template metadata.
 - `Templates/Notifications/` - Notification message templates
+- `Templates/Remediations/` - Windows remediation script packages (`Windows-Disk-Cleanup/` and `Windows-Time-Sync/`, each bundling its policy JSON with `detect.ps1` and `remediate.ps1`, created unassigned via `Import-IntuneRemediation`)
+- `Templates/WindowsUpdates/` - Windows update policies, routed by `@odata.type` (feature updates for Windows 11 25H2/26H2, and quality updates including hotpatch)
 
 ### Build System
 
@@ -138,9 +148,9 @@ All JSON templates for import operations:
 
 ### Test Structure
 
-Tests mirror the module structure (64 test files, 860+ tests):
-- `Tests/Public/` - 19 test files for public functions
-- `Tests/Private/` - 45 test files for private helper functions
+Tests mirror the module structure (144 test files, 2,700+ tests):
+- `Tests/Public/` - 33 test files for public functions
+- `Tests/Private/` - 95 test files for private helper functions
 
 ### Output
 
@@ -162,8 +172,11 @@ The orchestrator (`Invoke-IntuneHydration`) runs 12 steps:
 7. Import/delete notification templates
 8. Import/delete app protection policies (MAM)
 9. Import/delete enrollment profiles (Autopilot, ESP, DEP, Device Prep)
+9b. Import/delete Cloud PKI CAs and SCEP certificate profiles
 10. Import/delete conditional access starter pack (CA policies always disabled on import)
 11. Import/delete mobile apps
+11b. Import/delete Windows remediations
+11c. Import/delete Windows update policies (feature and quality updates)
 12. Generate summary report
 
 ## Batch API Architecture
@@ -206,6 +219,8 @@ Graph API calls use batch operations for performance (~61% faster than sequentia
 "Organization.Read.All"
 ```
 
+The `cloudPki` import also requests `DeviceManagementCloudCA.ReadWrite.All` (Cloud PKI CA list and read); it is not in the default scope set.
+
 ## Exported Functions
 
 Key module functions for hydration operations:
@@ -220,11 +235,14 @@ Key module functions for hydration operations:
 - `Import-IntuneCompliancePolicy` - Import compliance templates
 - `Import-IntuneAppProtectionPolicy` - Import MAM policies
 - `Import-IntuneNotificationTemplate` - Import notification templates
-- `Import-IntuneEnrollmentProfile` - Import Autopilot/ESP/DEP/Device Prep profiles
+- `Import-IntuneEnrollmentProfile` - Import Autopilot/ESP/Device Prep/Apple ADE (iOS/iPadOS, macOS) profiles
+- `Import-IntuneCloudPki` - Import the Cloud PKI root and issuing CA with trusted certificate and SCEP profiles (license-gated; never revokes CAs)
 - `Import-IntuneDeviceFilter` - Import device filters
 - `Import-IntuneConditionalAccessPolicy` - Import CA policies (always disabled)
 - `Import-IntuneMobileApp` - Import mobile applications
 - `Import-IntuneWinGetApp` - Import WinGet-backed Windows Win32 applications
+- `Import-IntuneRemediation` - Import Windows remediation script packages (device health scripts, unassigned)
+- `Import-IntuneWindowsUpdatePolicy` - Import Windows feature and quality update policies (skipped without the Windows Autopatch entitlement)
 
 Helper functions (Public):
 
@@ -251,6 +269,8 @@ Private helper functions:
 - `Get-ObfuscatedTenantId` - Obfuscate tenant ID for logging
 - `Test-WindowsDriverUpdateLicense` - Pre-check for Windows E3/E5 license for driver updates
 - `Test-DefenderForEndpointLicense` - Pre-check for a Defender for Endpoint license (WINDEFATP, MDE_LITE, MDE_SMB) for the Defender for Endpoint security baseline
+- `Test-WindowsRemediationLicense` - Pre-check for Windows Enterprise E3/E5, Education A3/A5, or VDA license for Intune Remediations
+- `Test-EndpointPrivilegeManagementLicense` - Pre-check for an EPM add-on, Intune Suite, or Microsoft 365 E5 license for EPM policies
 - `Get-PremiumP2ServicePlans` - Check for Azure AD Premium P2 license
 - `Test-ConditionalAccessPolicyRequiresP2` - Detect CA policies needing P2 license
 - `Test-ConditionalAccessPolicyRequiresPreview` - Detect CA policies needing preview features
@@ -281,7 +301,7 @@ Private helper functions:
 ## Important Notes
 
 - **WebApp parity requirement**: The companion web application (`IntuneHydrationKit-WebApp`) must maintain behavioral, template, and security parity with this PowerShell module. Any fix or change here affecting templates, licensing checks, WinGet scripts, CIS placeholder/duplicate handling, or create/delete/lookup safety must be tracked and mirrored in `IntuneHydrationKit-WebApp`.
-- Custom Windows compliance templates contain placeholders (`REPLACE_SCRIPT_ID`, `REPLACE_RULES_BASE64`) that must be replaced before use
+- Custom Windows and macOS compliance templates contain placeholders (`REPLACE_SCRIPT_ID`, `REPLACE_RULES_BASE64`) that are resolved during import
 - OpenIntuneBaseline templates are bundled in `Templates/OpenIntuneBaseline/` (can also download dynamically via `Get-OpenIntuneBaseline`)
 - Always review Conditional Access policies before enabling in production
 - Uses beta Graph API endpoints for certain Intune resources

@@ -63,6 +63,7 @@
           "channel": "beta",
           "releaseDate": "2026-01-28",
           "branch": "macos-v2.0-beta",
+          "commit": "2825a66e6936db8689596bd90596654d381ebe8c",
           "tag": null,
           "url": "https://github.com/SkipToTheEndpoint/OpenIntuneBaseline/tree/macos-v2.0-beta",
           "prerelease": true

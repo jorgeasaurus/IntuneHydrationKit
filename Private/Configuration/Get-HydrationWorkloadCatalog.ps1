@@ -46,6 +46,18 @@ function Get-HydrationWorkloadCatalog {
             PlatformNeutral = $false
         }
         [pscustomobject]@{
+            ImportKey       = 'endpointPrivilegeManagement'
+            FilterKey       = 'EndpointPrivilegeManagement'
+            Platforms       = @('Windows')
+            PlatformNeutral = $false
+        }
+        [pscustomobject]@{
+            ImportKey       = 'maintenanceWindows'
+            FilterKey       = 'MaintenanceWindows'
+            Platforms       = @('Windows')
+            PlatformNeutral = $false
+        }
+        [pscustomobject]@{
             ImportKey       = 'complianceTemplates'
             FilterKey       = 'Compliance'
             Platforms       = @('Windows', 'macOS', 'iOS', 'Android', 'Linux')
@@ -60,13 +72,31 @@ function Get-HydrationWorkloadCatalog {
         [pscustomobject]@{
             ImportKey       = 'enrollmentProfiles'
             FilterKey       = 'EnrollmentProfiles'
-            Platforms       = @('Windows', 'macOS')
+            Platforms       = @('Windows', 'macOS', 'iOS')
             PlatformNeutral = $false
         }
         [pscustomobject]@{
             ImportKey       = 'mobileApps'
             FilterKey       = 'MobileApps'
             Platforms       = @('Windows', 'macOS')
+            PlatformNeutral = $false
+        }
+        [pscustomobject]@{
+            ImportKey       = 'remediations'
+            FilterKey       = 'Remediations'
+            Platforms       = @('Windows')
+            PlatformNeutral = $false
+        }
+        [pscustomobject]@{
+            ImportKey       = 'windowsUpdates'
+            FilterKey       = 'WindowsUpdates'
+            Platforms       = @('Windows')
+            PlatformNeutral = $false
+        }
+        [pscustomobject]@{
+            ImportKey       = 'cloudPki'
+            FilterKey       = 'CloudPki'
+            Platforms       = @('Windows', 'macOS', 'iOS', 'Android')
             PlatformNeutral = $false
         }
         [pscustomobject]@{

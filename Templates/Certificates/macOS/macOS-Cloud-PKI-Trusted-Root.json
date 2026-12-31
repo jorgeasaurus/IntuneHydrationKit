@@ -1,0 +1,10 @@
+{
+    "@odata.type": "#microsoft.graph.macOSTrustedRootCertificate",
+    "displayName": "macOS - Cloud PKI Trusted Root Certificate",
+    "description": "Trusted certificate profile for the Cloud PKI root CA. The certificate is read from the root CA when the profile is created",
+    "certFileName": "Cloud-PKI-Root-CA.cer",
+    "deploymentChannel": "userChannel",
+    "roleScopeTagIds": [
+        "0"
+    ]
+}

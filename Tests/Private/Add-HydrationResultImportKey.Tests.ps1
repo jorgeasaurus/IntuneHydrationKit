@@ -59,6 +59,8 @@ Describe 'Invoke-IntuneHydration import keys' {
             $stepName = switch ($TemplateSetName) {
                 'AppleUpdates' { 'appleUpdates' }
                 'SecurityBaselines' { 'securityBaselines' }
+                'EndpointPrivilegeManagement' { 'endpointPrivilegeManagement' }
+                'MaintenanceWindows' { 'maintenanceWindows' }
                 default { 'baseline' }
             }
             New-StepResult -Name $stepName
@@ -68,6 +70,7 @@ Describe 'Invoke-IntuneHydration import keys' {
         Mock Import-IntuneNotificationTemplate { New-StepResult -Name 'notification' } -ModuleName IntuneHydrationKit
         Mock Import-IntuneAppProtectionPolicy { New-StepResult -Name 'appProtection' } -ModuleName IntuneHydrationKit
         Mock Import-IntuneEnrollmentProfile { New-StepResult -Name 'enrollment' } -ModuleName IntuneHydrationKit
+        Mock Import-IntuneCloudPki { New-StepResult -Name 'cloudPki' } -ModuleName IntuneHydrationKit
         Mock Import-IntuneConditionalAccessPolicy {
             $null
             New-StepResult -Name 'conditionalAccess'
@@ -75,6 +78,8 @@ Describe 'Invoke-IntuneHydration import keys' {
         } -ModuleName IntuneHydrationKit
         Mock Import-IntuneWinGetApp { New-StepResult -Name 'winGet' } -ModuleName IntuneHydrationKit
         Mock Import-IntuneMobileApp { New-StepResult -Name "mobileApp $($Platform -join ',')" } -ModuleName IntuneHydrationKit
+        Mock Import-IntuneRemediation { New-StepResult -Name 'remediation' } -ModuleName IntuneHydrationKit
+        Mock Import-IntuneWindowsUpdatePolicy { New-StepResult -Name 'windowsUpdate' } -ModuleName IntuneHydrationKit
 
         $script:Run = Invoke-IntuneHydration -TenantId '12345678-1234-1234-1234-123456789abc' -Interactive -Create -All -WhatIf
     }
@@ -87,15 +92,20 @@ Describe 'Invoke-IntuneHydration import keys' {
         @{ Name = 'cis'; ImportKey = 'cisBaselines' }
         @{ Name = 'appleUpdates'; ImportKey = 'appleUpdates' }
         @{ Name = 'securityBaselines'; ImportKey = 'securityBaselines' }
+        @{ Name = 'endpointPrivilegeManagement'; ImportKey = 'endpointPrivilegeManagement' }
+        @{ Name = 'maintenanceWindows'; ImportKey = 'maintenanceWindows' }
         @{ Name = 'compliance'; ImportKey = 'complianceTemplates' }
         @{ Name = 'notification'; ImportKey = 'notificationTemplates' }
         @{ Name = 'appProtection'; ImportKey = 'appProtection' }
         @{ Name = 'enrollment'; ImportKey = 'enrollmentProfiles' }
+        @{ Name = 'cloudPki'; ImportKey = 'cloudPki' }
         @{ Name = 'conditionalAccess'; ImportKey = 'conditionalAccess' }
         @{ Name = 'preset'; ImportKey = 'presetKey' }
         @{ Name = 'winGet'; ImportKey = 'mobileApps' }
         @{ Name = 'mobileApp macOS'; ImportKey = 'mobileApps' }
         @{ Name = 'mobileApp Windows'; ImportKey = 'mobileApps' }
+        @{ Name = 'remediation'; ImportKey = 'remediations' }
+        @{ Name = 'windowsUpdate'; ImportKey = 'windowsUpdates' }
     ) {
         $results = @($script:Run.Results | Where-Object { $_.Name -eq $Name })
 
@@ -104,7 +114,7 @@ Describe 'Invoke-IntuneHydration import keys' {
     }
 
     It 'Should keep one result per step result and drop nulls' {
-        $script:Run.Results | Should -HaveCount 16
+        $script:Run.Results | Should -HaveCount 21
     }
 
     It 'Should use only import keys that the settings schema knows' {

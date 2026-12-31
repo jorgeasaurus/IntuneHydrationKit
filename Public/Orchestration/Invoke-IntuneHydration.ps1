@@ -56,7 +56,7 @@ function Invoke-IntuneHydration {
     .PARAMETER NotificationTemplates
         Process notification templates
     .PARAMETER EnrollmentProfiles
-        Process enrollment profiles (Autopilot, ESP)
+        Process enrollment profiles (Windows Autopilot, ESP, Device Preparation, and Apple ADE for iOS/iPadOS and macOS)
     .PARAMETER DynamicGroups
         Process dynamic groups
     .PARAMETER StaticGroups
@@ -74,6 +74,17 @@ function Invoke-IntuneHydration {
     .PARAMETER SecurityBaselines
         Process the Microsoft 365 Apps for Enterprise and Microsoft Defender for Endpoint security baselines (Windows).
         The Defender for Endpoint baseline is skipped when the tenant has no Defender for Endpoint license.
+    .PARAMETER CloudPki
+        Process the Microsoft Cloud PKI root and issuing CA with trusted certificate and SCEP certificate profiles (requires the Cloud PKI license)
+    .PARAMETER MaintenanceWindows
+        Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later)
+    .PARAMETER Remediations
+        Process Windows remediation script packages (device health scripts)
+    .PARAMETER EndpointPrivilegeManagement
+        Process Windows Endpoint Privilege Management (EPM) elevation settings and elevation rules policies.
+        Skipped when the tenant has no Endpoint Privilege Management add-on, Microsoft Intune Suite, or Microsoft 365 E5 license.
+    .PARAMETER WindowsUpdates
+        Process Windows update policies (feature updates and quality updates, including hotpatch)
     .PARAMETER All
         Enable all targets
     .PARAMETER Platform
@@ -263,6 +274,31 @@ function Invoke-IntuneHydration {
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
         [Parameter(ParameterSetName = 'AccessToken')]
+        [switch]$CloudPki,
+
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
+        [switch]$MaintenanceWindows,
+
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
+        [switch]$Remediations,
+
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
+        [switch]$EndpointPrivilegeManagement,
+
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
+        [switch]$WindowsUpdates,
+
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$All,
 
         # Platform filter - available for all parameter sets
@@ -356,6 +392,11 @@ function Invoke-IntuneHydration {
             CISBaselines          = $CISBaselines
             AppleUpdates          = $AppleUpdates
             SecurityBaselines     = $SecurityBaselines
+            CloudPki              = $CloudPki
+            MaintenanceWindows    = $MaintenanceWindows
+            Remediations          = $Remediations
+            EndpointPrivilegeManagement = $EndpointPrivilegeManagement
+            WindowsUpdates        = $WindowsUpdates
             All                   = $All
             ReportOutputPath      = $ReportOutputPath
             ReportFormats         = $ReportFormats
@@ -619,11 +660,51 @@ function Invoke-IntuneHydration {
             $allResults += $appleUpdateResults
         }
 
-        # Step 5d: Microsoft security baselines (Microsoft 365 Apps, Defender for Endpoint)
+        # Step 5d: Endpoint Privilege Management
+        if ($settings.imports.endpointPrivilegeManagement) {
+            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
+            $logParams = @{
+                Message = "Step 5d: $stepAction Endpoint Privilege Management policies"
+                Level   = 'Info'
+            }
+            Write-HydrationLog @logParams
+
+            $epmParams = @{
+                TemplateSetName = 'EndpointPrivilegeManagement'
+                RemoveExisting  = $RemoveExisting
+                WhatIf          = $effectiveWhatIfEnabled
+                Platform        = $platformFilters.EndpointPrivilegeManagement
+                Verbose         = $effectiveVerboseEnabled
+            }
+            $epmResults = @((Import-IntuneBaseline @epmParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'endpointPrivilegeManagement')
+            $allResults += $epmResults
+        }
+
+        # Step 5e: Windows update maintenance windows
+        if ($settings.imports.maintenanceWindows) {
+            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
+            $logParams = @{
+                Message = "Step 5e: $stepAction Windows update maintenance window policies"
+                Level   = 'Info'
+            }
+            Write-HydrationLog @logParams
+
+            $maintenanceWindowParams = @{
+                TemplateSetName = 'MaintenanceWindows'
+                RemoveExisting  = $RemoveExisting
+                WhatIf          = $effectiveWhatIfEnabled
+                Platform        = $platformFilters.MaintenanceWindows
+                Verbose         = $effectiveVerboseEnabled
+            }
+            $maintenanceWindowResults = @((Import-IntuneBaseline @maintenanceWindowParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'maintenanceWindows')
+            $allResults += $maintenanceWindowResults
+        }
+
+        # Step 5f: Microsoft security baselines (Microsoft 365 Apps, Defender for Endpoint)
         if ($settings.imports.securityBaselines) {
             $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
             $logParams = @{
-                Message = "Step 5d: $stepAction Microsoft security baseline policies"
+                Message = "Step 5f: $stepAction Microsoft security baseline policies"
                 Level   = 'Info'
             }
             Write-HydrationLog @logParams
@@ -718,6 +799,26 @@ function Invoke-IntuneHydration {
             $allResults += $enrollmentResults
         }
 
+        # Step 9b: Cloud PKI CAs and SCEP certificate profiles
+        if ($settings.imports.cloudPki) {
+            $null = Update-HydrationGraphTokenIfNeeded
+            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
+            $logParams = @{
+                Message = "Step 9b: $stepAction Cloud PKI CAs and SCEP certificate profiles"
+                Level   = 'Info'
+            }
+            Write-HydrationLog @logParams
+
+            $cloudPkiParams = @{
+                Platform       = $platformFilters.CloudPki
+                RemoveExisting = $RemoveExisting
+                WhatIf         = $effectiveWhatIfEnabled
+                Verbose        = $effectiveVerboseEnabled
+            }
+            $cloudPkiResults = @((Import-IntuneCloudPki @cloudPkiParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'cloudPki')
+            $allResults += $cloudPkiResults
+        }
+
         # Step 10: Conditional Access Starter Pack
         if ($settings.imports.conditionalAccess) {
             $null = Update-HydrationGraphTokenIfNeeded
@@ -794,6 +895,46 @@ function Invoke-IntuneHydration {
                 $windowsFallbackMobileAppResults = @((Import-IntuneMobileApp @windowsFallbackMobileAppParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'mobileApps')
                 $allResults += $windowsFallbackMobileAppResults
             }
+        }
+
+        # Step 11b: Windows Remediations
+        if ($settings.imports.remediations) {
+            $null = Update-HydrationGraphTokenIfNeeded
+            $stepAction = if ($RemoveExisting) { 'Deleting' } else { 'Importing' }
+            $logParams = @{
+                Message = "Step 11b: $stepAction Windows Remediations"
+                Level   = 'Info'
+            }
+            Write-HydrationLog @logParams
+
+            $remediationParams = @{
+                Platform       = $platformFilters.Remediations
+                RemoveExisting = $RemoveExisting
+                WhatIf         = $effectiveWhatIfEnabled
+                Verbose        = $effectiveVerboseEnabled
+            }
+            $remediationResults = @((Import-IntuneRemediation @remediationParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'remediations')
+            $allResults += $remediationResults
+        }
+
+        # Step 11c: Windows Updates
+        if ($settings.imports.windowsUpdates) {
+            $null = Update-HydrationGraphTokenIfNeeded
+            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
+            $logParams = @{
+                Message = "Step 11c: $stepAction Windows Update Policies"
+                Level   = 'Info'
+            }
+            Write-HydrationLog @logParams
+
+            $windowsUpdateParams = @{
+                Platform       = $platformFilters.WindowsUpdates
+                RemoveExisting = $RemoveExisting
+                WhatIf         = $effectiveWhatIfEnabled
+                Verbose        = $effectiveVerboseEnabled
+            }
+            $windowsUpdateResults = @((Import-IntuneWindowsUpdatePolicy @windowsUpdateParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'windowsUpdates')
+            $allResults += $windowsUpdateResults
         }
 
         $summaryParams = @{

@@ -1,23 +1,28 @@
 function Import-IntuneBaseline {
     <#
     .SYNOPSIS
-        Imports OpenIntuneBaseline, Apple software update, or Microsoft security baseline policies from bundled templates
+        Imports OpenIntuneBaseline, Apple software update, Microsoft security baseline, Endpoint Privilege Management, or Windows maintenance window policies from bundled templates
     .DESCRIPTION
         Imports OpenIntuneBaseline policies from the Templates/OpenIntuneBaseline directory,
-        Apple declarative device management (DDM) software update policies from Templates/AppleUpdates, or
+        Apple declarative device management (DDM) software update policies from Templates/AppleUpdates,
         the Microsoft 365 Apps for Enterprise and Microsoft Defender for Endpoint security baselines from
-        Templates/SecurityBaselines. Security baselines keep their baseline template reference.
+        Templates/SecurityBaselines, Windows Endpoint Privilege Management (EPM) policies from
+        Templates/EndpointPrivilegeManagement, or Windows update maintenance window policies from
+        Templates/MaintenanceWindows. Security baselines keep their baseline template reference.
         Templates with unfilled placeholders (such as REPLACE_TARGET_OS_VERSION) are skipped.
         The Defender for Endpoint security baseline is skipped when the tenant has no
         Defender for Endpoint license (WINDEFATP, MDE_LITE, or MDE_SMB service plan).
+        EPM templates are skipped when the tenant has no Endpoint Privilege Management add-on,
+        Microsoft Intune Suite, or Microsoft 365 E5 license.
         Supports Settings Catalog, Device Configuration, Compliance, and Update policies.
     .PARAMETER BaselinePath
         Path to the template directory (defaults to Templates/<TemplateSetName>)
     .PARAMETER TemplateSetName
-        Bundled template set to import: OpenIntuneBaseline (default), AppleUpdates, or SecurityBaselines.
-        Sets the default BaselinePath and the names used in logs and results. AppleUpdates
-        results use the type 'AppleUpdates/<OS>/<folder>' and 'AppleUpdatesPolicy';
-        SecurityBaselines results use 'SecurityBaselines/<OS>/<folder>' and 'SecurityBaselinesPolicy'.
+        Bundled template set to import: OpenIntuneBaseline (default), AppleUpdates, SecurityBaselines,
+        EndpointPrivilegeManagement, or MaintenanceWindows. Sets the default BaselinePath and the
+        names used in logs and results. Sets other than OpenIntuneBaseline use the result type
+        '<TemplateSetName>/<OS>/<folder>' and '<TemplateSetName>Policy', such as 'AppleUpdatesPolicy'
+        or 'SecurityBaselinesPolicy'.
     .PARAMETER TenantId
         Target tenant ID (uses connected tenant if not specified)
     .PARAMETER ImportMode
@@ -39,6 +44,10 @@ function Import-IntuneBaseline {
         Import-IntuneBaseline -TemplateSetName AppleUpdates -Platform iOS -WhatIf
     .EXAMPLE
         Import-IntuneBaseline -TemplateSetName SecurityBaselines -WhatIf
+    .EXAMPLE
+        Import-IntuneBaseline -TemplateSetName EndpointPrivilegeManagement -WhatIf
+    .EXAMPLE
+        Import-IntuneBaseline -TemplateSetName MaintenanceWindows -Platform Windows -WhatIf
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
@@ -60,7 +69,7 @@ function Import-IntuneBaseline {
         [switch]$RemoveExisting,
 
         [Parameter()]
-        [ValidateSet('OpenIntuneBaseline', 'AppleUpdates', 'SecurityBaselines')]
+        [ValidateSet('OpenIntuneBaseline', 'AppleUpdates', 'SecurityBaselines', 'EndpointPrivilegeManagement', 'MaintenanceWindows')]
         [string]$TemplateSetName = 'OpenIntuneBaseline'
     )
 
@@ -101,6 +110,7 @@ function Import-IntuneBaseline {
 
     # Check Windows Driver Update license upfront (cached for all driver update profiles)
     $hasDriverUpdateLicense = $null  # Lazy-loaded when needed
+    $hasEpmLicense = $null  # Lazy-loaded when an Endpoint Privilege Management template is prepared
 
     # The Microsoft Defender for Endpoint security baseline needs a Defender for Endpoint license
     $defenderBaselineTemplateBaseId = '49b8320f-e179-472e-8e2c-2fde00289ca2'
@@ -388,6 +398,23 @@ function Import-IntuneBaseline {
                         if (-not $hasDefenderLicense) {
                             Write-HydrationLog -Message "  Skipped: $policyName - Missing Microsoft Defender for Endpoint license" -Level Warning
                             $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName" -Action 'Skipped' -Status 'Missing Microsoft Defender for Endpoint license (requires Defender for Endpoint Plan 1 or Plan 2, Defender for Business, or a suite that includes one)'
+                            continue
+                        }
+                    }
+
+                    # Endpoint Privilege Management policies need an EPM, Intune Suite, or Microsoft 365 E5 license
+                    if ($policyContent.templateReference -and $policyContent.templateReference.templateFamily -eq 'endpointSecurityEndpointPrivilegeManagement') {
+                        if ($null -eq $hasEpmLicense) {
+                            Write-Verbose "Checking Endpoint Privilege Management license..."
+                            $hasEpmLicense = Test-EndpointPrivilegeManagementLicense
+                            if (-not $hasEpmLicense) {
+                                Write-HydrationLog -Message "Endpoint Privilege Management policies require the Endpoint Privilege Management add-on, Microsoft Intune Suite, or Microsoft 365 E5" -Level Warning
+                            }
+                        }
+
+                        if (-not $hasEpmLicense) {
+                            Write-HydrationLog -Message "  Skipped: $policyName - Missing Endpoint Privilege Management license" -Level Warning
+                            $results += New-HydrationResult -Name $policyName -Path $jsonFile.FullName -Type "$resultTypePrefix$osName/$folderName" -Action 'Skipped' -Status 'Missing Endpoint Privilege Management license (requires the Endpoint Privilege Management add-on, Microsoft Intune Suite, or Microsoft 365 E5)'
                             continue
                         }
                     }

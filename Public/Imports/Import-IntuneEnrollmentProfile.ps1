@@ -3,20 +3,25 @@ function Import-IntuneEnrollmentProfile {
     .SYNOPSIS
         Imports enrollment profiles
     .DESCRIPTION
-        Creates Windows Autopilot deployment profiles and Enrollment Status Page configurations.
-        Optionally creates Apple enrollment profiles if ABM is enabled.
+        Creates Windows Autopilot deployment profiles, Enrollment Status Page configurations,
+        Autopilot device preparation policies, and Apple Automated Device Enrollment (ADE/DEP)
+        profiles for iOS/iPadOS and macOS when an Apple Business Manager enrollment token is
+        configured.
     .PARAMETER TemplatePath
         Path to the enrollment template directory
     .PARAMETER DeviceNameTemplate
         Custom device naming template (default: %SERIAL%)
     .PARAMETER Platform
-        Filter templates by platform. Valid values: Windows, macOS, All.
+        Filter templates by platform. Valid values: Windows, macOS, iOS, All.
         Defaults to 'All' which imports all enrollment profile templates regardless of platform.
-        Note: Enrollment profiles are available for Windows (Autopilot, ESP) and macOS (DEP).
+        Note: Enrollment profiles are available for Windows (Autopilot, ESP, Device Preparation),
+        macOS (ADE/DEP), and iOS/iPadOS (ADE/DEP).
     .EXAMPLE
         Import-IntuneEnrollmentProfile
     .EXAMPLE
         Import-IntuneEnrollmentProfile -Platform Windows
+    .EXAMPLE
+        Import-IntuneEnrollmentProfile -Platform macOS, iOS
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Declares SupportsShouldProcess to accept -WhatIf/-Confirm and delegates ShouldProcess checks to sub-importers and Invoke-HydrationDeleteCandidates.')]
     [CmdletBinding(SupportsShouldProcess)]
@@ -28,7 +33,7 @@ function Import-IntuneEnrollmentProfile {
         [string]$DeviceNameTemplate,
 
         [Parameter()]
-        [ValidateSet('Windows', 'macOS', 'All')]
+        [ValidateSet('Windows', 'macOS', 'iOS', 'All')]
         [string[]]$Platform = @('All'),
 
         [Parameter()]
@@ -69,7 +74,8 @@ function Import-IntuneEnrollmentProfile {
         }
         $includeWindowsEnrollment = -not $Platform -or $Platform -contains 'All' -or $Platform -contains 'Windows'
         $includeMacOSEnrollment = -not $Platform -or $Platform -contains 'All' -or $Platform -contains 'macOS'
-        $macOSKnownTemplateNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $includeIOSEnrollment = -not $Platform -or $Platform -contains 'All' -or $Platform -contains 'iOS'
+        $depDeleteScopes = [System.Collections.Generic.List[hashtable]]::new()
 
         if ($includeWindowsEnrollment -and $knownTemplateNames.Count -eq 0) {
             $statusMessage = 'No Windows enrollment templates found; enrollment profile delete skipped to avoid unscoped cleanup'
@@ -80,15 +86,47 @@ function Import-IntuneEnrollmentProfile {
 
         if ($includeMacOSEnrollment) {
             $macOSTemplateFiles = @(Get-FilteredTemplates -Path $TemplatePath -Platform @('macOS') -FilterMode 'Prefix' -ResourceType "enrollment template")
-            if ($macOSTemplateFiles.Count -gt 0) {
-                $macOSKnownTemplateNames = Get-TemplateDisplayNames -TemplateFiles $macOSTemplateFiles
+            $macOSKnownTemplateNames = if ($macOSTemplateFiles.Count -gt 0) {
+                Get-TemplateDisplayNames -TemplateFiles $macOSTemplateFiles
+            } else {
+                [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
             }
 
             if ($macOSKnownTemplateNames.Count -eq 0) {
                 $statusMessage = 'No macOS enrollment templates found; DEP enrollment profile delete skipped to avoid unscoped cleanup'
                 Write-HydrationLog -Message "  Skipped: macOS DEP enrollment profiles - $statusMessage" -Level Warning
                 $results += New-HydrationResult -Name 'macOS DEP enrollment profiles' -Type 'MacOSDEPEnrollmentProfile' -Action 'Skipped' -Status $statusMessage
-                $includeMacOSEnrollment = $false
+            } else {
+                $depDeleteScopes.Add(@{
+                        Platform           = 'macOS'
+                        Type               = 'MacOSDEPEnrollmentProfile'
+                        Label              = 'macOS DEP enrollment profiles'
+                        ODataType          = '#microsoft.graph.depMacOSEnrollmentProfile'
+                        KnownTemplateNames = $macOSKnownTemplateNames
+                    })
+            }
+        }
+
+        if ($includeIOSEnrollment) {
+            $iOSTemplateFiles = @(Get-FilteredTemplates -Path $TemplatePath -Platform @('iOS') -FilterMode 'Prefix' -ResourceType "enrollment template")
+            $iOSKnownTemplateNames = if ($iOSTemplateFiles.Count -gt 0) {
+                Get-TemplateDisplayNames -TemplateFiles $iOSTemplateFiles
+            } else {
+                [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            }
+
+            if ($iOSKnownTemplateNames.Count -eq 0) {
+                $statusMessage = 'No iOS enrollment templates found; DEP enrollment profile delete skipped to avoid unscoped cleanup'
+                Write-HydrationLog -Message "  Skipped: iOS DEP enrollment profiles - $statusMessage" -Level Warning
+                $results += New-HydrationResult -Name 'iOS DEP enrollment profiles' -Type 'IOSDEPEnrollmentProfile' -Action 'Skipped' -Status $statusMessage
+            } else {
+                $depDeleteScopes.Add(@{
+                        Platform           = 'iOS'
+                        Type               = 'IOSDEPEnrollmentProfile'
+                        Label              = 'iOS DEP enrollment profiles'
+                        ODataType          = '#microsoft.graph.depIOSEnrollmentProfile'
+                        KnownTemplateNames = $iOSKnownTemplateNames
+                    })
             }
         }
 
@@ -138,18 +176,20 @@ function Import-IntuneEnrollmentProfile {
             }
         }
 
-        if ($includeMacOSEnrollment) {
-            # macOS DEP profiles are nested under depOnboardingSettings/{token}/enrollmentProfiles.
-            # Enumerate the token-scoped profiles, then use the canonical candidate/delete path.
+        if ($depDeleteScopes.Count -gt 0) {
+            # Apple ADE/DEP profiles are nested under depOnboardingSettings/{token}/enrollmentProfiles.
+            # Enumerate the token-scoped profiles once, then apply per-platform candidate/delete scopes.
+            $depScopePrefix = if ($depDeleteScopes.Count -eq 1) { $depDeleteScopes[0].Platform } else { 'Apple' }
+            $depLookupType = if ($depDeleteScopes.Count -eq 1) { $depDeleteScopes[0].Type } else { 'EnrollmentProfile' }
             try {
                 $depTokens = Get-GraphPagedResults -Uri "beta/deviceManagement/depOnboardingSettings?`$select=id,displayName"
                 $depProfileObjects = @()
                 foreach ($depToken in $depTokens) {
                     try {
-                        $depProfiles = Get-GraphPagedResults -Uri "beta/deviceManagement/depOnboardingSettings/$($depToken.id)/enrollmentProfiles?`$select=id,displayName,description"
+                        $depProfiles = Get-GraphPagedResults -Uri "beta/deviceManagement/depOnboardingSettings/$($depToken.id)/enrollmentProfiles"
                     } catch {
-                        Write-HydrationLog -Message "Failed to list macOS DEP enrollment profiles for DEP token '$($depToken.displayName)': $_" -Level Warning
-                        $results += New-HydrationLookupFailedResult -Name "macOS DEP enrollment profiles ($($depToken.displayName))" -Type 'MacOSDEPEnrollmentProfile' -Delete -ErrorRecord $_
+                        Write-HydrationLog -Message "Failed to list $depScopePrefix DEP enrollment profiles for DEP token '$($depToken.displayName)': $_" -Level Warning
+                        $results += New-HydrationLookupFailedResult -Name "$depScopePrefix DEP enrollment profiles ($($depToken.displayName))" -Type $depLookupType -Delete -ErrorRecord $_
                         continue
                     }
 
@@ -160,20 +200,30 @@ function Import-IntuneEnrollmentProfile {
                     }
                 }
 
-                $depListFailures = [System.Collections.Generic.List[object]]::new()
-                $depDeleteCandidates = @(Get-HydrationDeleteCandidates -InputObject $depProfileObjects -KnownTemplateNames $macOSKnownTemplateNames -ListFailures $depListFailures)
-                foreach ($failure in $depListFailures) {
-                    if ($failure.PSObject.Properties['IsVerificationFailure'] -and $failure.IsVerificationFailure) {
-                        $errorDetail = Get-GraphErrorDetail -ErrorRecord $failure.ErrorRecord
-                        $results += New-HydrationResult -Name $failure.Endpoint -Id $failure.Id -Type 'MacOSDEPEnrollmentProfile' -Action 'Failed' -Status $failure.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
-                    } else {
-                        $results += New-HydrationLookupFailedResult -Name $failure.Endpoint -Type 'MacOSDEPEnrollmentProfile' -Delete -ErrorRecord $failure.ErrorRecord
+                foreach ($scope in $depDeleteScopes) {
+                    $expectedODataType = $scope.ODataType
+                    $depListFailures = [System.Collections.Generic.List[object]]::new()
+                    $depDeleteCandidates = @(Get-HydrationDeleteCandidates `
+                            -InputObject $depProfileObjects `
+                            -KnownTemplateNames $scope.KnownTemplateNames `
+                            -CandidateFilter ({
+                                param($candidate)
+                                [string]$candidate.'@odata.type' -eq $expectedODataType
+                            }).GetNewClosure() `
+                            -ListFailures $depListFailures)
+                    foreach ($failure in $depListFailures) {
+                        if ($failure.PSObject.Properties['IsVerificationFailure'] -and $failure.IsVerificationFailure) {
+                            $errorDetail = Get-GraphErrorDetail -ErrorRecord $failure.ErrorRecord
+                            $results += New-HydrationResult -Name $failure.Endpoint -Id $failure.Id -Type $scope.Type -Action 'Failed' -Status $failure.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+                        } else {
+                            $results += New-HydrationLookupFailedResult -Name $failure.Endpoint -Type $scope.Type -Delete -ErrorRecord $failure.ErrorRecord
+                        }
                     }
+                    $results += Invoke-HydrationDeleteCandidates -Candidates $depDeleteCandidates -ResultType $scope.Type -Label $scope.Label
                 }
-                $results += Invoke-HydrationDeleteCandidates -Candidates $depDeleteCandidates -ResultType 'MacOSDEPEnrollmentProfile' -Label 'macOS DEP enrollment profiles'
             } catch {
                 Write-HydrationLog -Message "Failed to list DEP onboarding settings: $_" -Level Warning
-                $results += New-HydrationLookupFailedResult -Name 'macOS DEP onboarding settings' -Type 'MacOSDEPEnrollmentProfile' -Delete -ErrorRecord $_
+                $results += New-HydrationLookupFailedResult -Name "$depScopePrefix DEP onboarding settings" -Type $depLookupType -Delete -ErrorRecord $_
             }
         }
 
@@ -235,7 +285,7 @@ function Import-IntuneEnrollmentProfile {
                 $results += Import-HydrationEnrollmentStatusPage -Template $template -ProfileName $profileName -TemplateBaseName $templateBaseName -TemplateFile $templateFile.FullName
             }
 
-            '#microsoft.graph.depMacOSEnrollmentProfile' {
+            { $_ -in @('#microsoft.graph.depMacOSEnrollmentProfile', '#microsoft.graph.depIOSEnrollmentProfile') } {
                 $results += Import-HydrationDepEnrollmentProfile -Template $template -ProfileName $profileName -TemplateBaseName $templateBaseName -TemplateFile $templateFile.FullName
             }
 

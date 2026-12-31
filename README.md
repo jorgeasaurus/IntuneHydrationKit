@@ -54,17 +54,31 @@ These counts reflect the bundled template set at the time of the latest validate
 | Dynamic Groups | 62 | Device and user targeting groups (OS, manufacturer, Autopilot, ownership, VMs, join type, license-based) |
 | Static Groups | 5 | Update ring groups (Pilot, UAT) and Autopilot device preparation group |
 | Device Filters | 44 | Platform, OS-version, architecture, manufacturer, VM, and join-type filters (Windows, macOS, iOS, Android) |
-| OpenIntuneBaseline | 111 | [OpenIntuneBaseline](https://github.com/jorgeasaurus/OpenIntuneBaseline) policies (Windows, macOS, iOS, Android) - bundled, no download required |
+| OpenIntuneBaseline | 110 | [OpenIntuneBaseline](https://github.com/jorgeasaurus/OpenIntuneBaseline) policies (Windows, macOS, iOS, Android) - bundled, no download required |
 | Apple Software Updates | 4 | Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS: enforce the latest version, or a targeted version by a deadline. Targeted-version templates are skipped until you fill in their `REPLACE_*` placeholders |
 | Security Baselines | 2 | Microsoft security baselines for Microsoft 365 Apps for Enterprise (Version 2512) and Microsoft Defender for Endpoint (Version 24H1) with Microsoft default values, linked to their baseline templates (Windows). The Defender for Endpoint baseline is skipped when the tenant has no Defender for Endpoint license |
+| Endpoint Privilege Management | 2 | Windows EPM elevation settings (EPM on, deny elevation requests that match no rule) and a user-confirmed elevation rule for one file. Requires the EPM add-on, Intune Suite, or Microsoft 365 E5; skipped when no such license is found. The rule template is skipped until you fill in its `REPLACE_*` placeholders |
+| Maintenance Windows | 2 | Windows update maintenance windows (Intune **Maintenance windows** template): a weekly Sunday overnight install and restart window, and a monthly fourth-Saturday window for all update actions. Covers quality, feature, hotpatch, driver, and firmware updates. Requires Windows 11, version 24H2 with KB5077181 (build 26100.7840) or later |
 | CIS Baselines | 724 | Bundled [IntuneBaselines](https://github.com/jorgeasaurus/IntuneBaselines) CIS benchmark-derived policies across Windows, macOS, iOS, Android, Edge, Chrome, and related administrative template workloads |
-| Compliance Policies | 10 | Multi-platform compliance (Windows, macOS, iOS, Android, Linux) |
+| Compliance Policies | 11 | Multi-platform compliance (Windows, macOS, iOS, Android, Linux), including Windows and macOS custom compliance policies |
 | App Protection | 8 | MAM policies following [Microsoft's App Protection Framework](https://learn.microsoft.com/en-us/intune/intune-service/apps/app-protection-framework) (Level 1-3 for iOS and Android) |
 | Mobile Apps | 8 | Bundled legacy mobile app templates (macOS Edge, macOS M365 Apps, Windows M365 Apps, plus Windows Store templates for Adobe Acrobat Reader DC, Company Portal, PowerShell, Spotify, and WhatsApp) |
 | WinGet Win32 Apps | 28 | [Bundled Windows WinGet app catalog](#windows-winget-app-catalog) packaged as Intune Win32 apps |
+| Windows Remediations | 2 | Unassigned Windows remediation script packages (Disk Cleanup, Time Synchronization) with bundled detection and remediation scripts; skipped when Windows Enterprise E3/E5, Education A3/A5, or VDA licensing is missing |
 | Notification Templates | 3 | Compliance notification message templates (First Alert, Second Alert, Final Alert) |
-| Enrollment Profiles | 4 | Autopilot deployment profiles, Enrollment Status Page, and Autopilot device preparation |
+| Enrollment Profiles | 6 | Autopilot deployment profiles, Enrollment Status Page, Autopilot device preparation, and Apple ADE profiles for iOS/iPadOS and macOS (skipped when no Apple Business Manager enrollment token is configured) |
+| Cloud PKI Certificates | 14 | [Microsoft Cloud PKI](https://learn.microsoft.com/en-us/intune/cloud-pki/) root and issuing CA, plus unassigned trusted root certificate, trusted issuing CA certificate, and SCEP user certificate profiles for Windows, macOS, iOS/iPadOS, and Android Enterprise fully managed. Requires the Cloud PKI license; skipped when it is missing |
 | Conditional Access | 23 | [Starter pack policy templates](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policy-common) (created disabled) |
+| Windows Updates | 4 | Unassigned Windows feature update policies pinning Windows 11 25H2 and 26H2, plus Windows quality update policies (standard and hotpatch). Need a Windows license with the Windows Autopatch entitlement (Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 F3, or Microsoft 365 Business Premium) and are skipped without one. Hotpatch also needs Windows 11 Enterprise 24H2 or later with virtualization-based security (VBS) running |
+
+#### Cloud PKI and SCEP Certificate Profiles
+
+`-CloudPki` creates, in order: the `[IHD] Cloud PKI Root CA`, the `[IHD] Cloud PKI Issuing CA` anchored to it, two trusted certificate profiles per platform with the public root CA and issuing CA certificates, and one SCEP profile per platform that uses the issuing CA SCEP server URL (with the `{{CloudPKIFQDN}}` variable) and links the root CA trusted certificate profile. The CA and profile references are resolved at runtime, so the templates hold no certificates, keys, or secrets. Profiles are created unassigned.
+
+- The kit checks for the `CLOUD_PKI` service plan (Microsoft Cloud PKI add-on or Microsoft 365 E5) before it creates anything. When it is missing, or the license cannot be read, every Cloud PKI template is reported as `Skipped`.
+- A new CA can take time to become active. If it is not active yet, the objects that depend on it are skipped with a message to run the hydration again. A kit CA that is paused or revoked is not used.
+- An existing CA is reused only when it carries the hydration marker, so the kit never anchors its objects to a CA of yours with the same name.
+- A Cloud PKI CA cannot be deleted while it is active. `-Delete` removes the kit's SCEP profiles, then trusted certificate profiles, and deletes an issuing CA only after you paused and revoked it in the Intune admin center (**Tenant administration > Cloud PKI**); the root CA is deleted after its issuing CAs. The kit never pauses or revokes a CA. A platform-scoped delete leaves the shared CAs in place.
 
 #### Attaching Compliance Notification Templates
 
@@ -99,6 +113,10 @@ To attach them to a compliance policy's scheduled actions in the Microsoft Intun
 ### Updating Bundled Templates
 
 Existing kit-tagged filters with matching names are skipped; importing updated templates does not update their rules. Retired OpenIntuneBaseline policies remain in the tenant because deletion is scoped to names in the current templates; review existing policies and assignments when upgrading.
+
+The bundled macOS baseline is OpenIntuneBaseline v2.0-beta (16 settings catalog policies and 3 compliance policies), pinned to upstream commit `2825a66` on the `macos-v2.0-beta` branch. Every macOS settings catalog name changed from `MacOS - OIB - <Area> - v1.0` to `MacOS - OIB - SC - <Area> - v2.0`, so this version neither updates nor deletes the 17 v1.0 settings catalog policies. To remove them, run `-Delete -OpenIntuneBaseline -Platform macOS` with module version 1.6.2 or earlier before you upgrade, or delete them in the Intune admin center. The 3 compliance policies keep their v1.0 names. See the CHANGELOG for the full name map.
+
+The v2.0 `MacOS - OIB - SC - Updates - D - Update Configuration - v2.0` policy uses the same DDM setting (`ddm-latestsoftwareupdate`) as the macOS Apple Software Updates policies. Assign only one of them to a device, because Intune reports a conflict when two policies configure the same setting on a device.
 
 ### Deletion Safety
 
@@ -164,6 +182,8 @@ The authenticated user/app also needs these Microsoft Graph permissions:
 - `Directory.ReadWrite.All`
 - `LicenseAssignment.Read.All`
 - `Organization.Read.All`
+
+The Cloud PKI import (`-CloudPki`) also requests `DeviceManagementCloudCA.ReadWrite.All` to list and read Cloud PKI CAs. It is not part of the default scope set, so before you call `Import-IntuneCloudPki` directly, connect with `Connect-IntuneHydration -Scopes` and pass the scopes above plus `DeviceManagementCloudCA.ReadWrite.All`.
 
 ---
 
@@ -288,6 +308,9 @@ Get-Help Invoke-IntuneHydration -Detailed
 | `-CISBaselines` | Process bundled CIS baseline policies |
 | `-AppleUpdates` | Process Apple DDM software update policies (macOS, iOS/iPadOS) |
 | `-SecurityBaselines` | Process Microsoft 365 Apps and Defender for Endpoint security baselines (Windows) |
+| `-EndpointPrivilegeManagement` | Process Windows Endpoint Privilege Management elevation settings and elevation rules policies |
+| `-CloudPki` | Process the Cloud PKI root and issuing CA with trusted certificate and SCEP profiles (requires the Cloud PKI license) |
+| `-MaintenanceWindows` | Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later) |
 | `-ComplianceTemplates` | Process compliance templates |
 | `-AppProtection` | Process app protection policies |
 | `-NotificationTemplates` | Process notification templates |
@@ -297,6 +320,8 @@ Get-Help Invoke-IntuneHydration -Detailed
 | `-DeviceFilters` | Process device filters |
 | `-ConditionalAccess` | Process Conditional Access starter pack |
 | `-MobileApps` | Process mobile apps |
+| `-Remediations` | Process Windows remediation script packages (device health scripts) |
+| `-WindowsUpdates` | Process Windows update policies (feature updates and quality updates, including hotpatch) |
 | `-All` | Enable all targets |
 | `-Platform` | Filter supported resource types by platform |
 | `-ReportOutputPath` | Write reports to a custom folder |
@@ -507,11 +532,14 @@ Repair-IntuneBaselineScopeTag
 ## Project Structure
 
 ```plaintext
-├── Public/                        # 19 exported functions
+├── Public/                        # 21 exported functions
 ├── Private/                       # Internal helpers
 ├── Templates/                     # Bundled import templates
 │   ├── AppleUpdates/
+│   ├── Certificates/
 │   ├── CISBaselines/
+│   ├── EndpointPrivilegeManagement/
+│   ├── MaintenanceWindows/
 │   ├── OpenIntuneBaseline/
 │   ├── SecurityBaselines/
 │   ├── ConditionalAccess/
@@ -519,8 +547,10 @@ Repair-IntuneBaselineScopeTag
 │   ├── Filters/
 │   ├── StaticGroups/
 │   ├── MobileApps/
-│   └── Notifications/
-├── Tests/                         # 67 Pester test files
+│   ├── Notifications/
+│   ├── Remediations/
+│   └── WindowsUpdates/
+├── Tests/                         # 144 Pester test files
 ├── docs/                          # MkDocs and PlatyPS reference docs
 └── scripts/                       # Maintenance and assignment helpers
 ```
