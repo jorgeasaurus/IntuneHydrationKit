@@ -987,7 +987,7 @@ Describe 'Test-IntunePrerequisites' {
             Test-IntunePrerequisites -Imports @{ windowsUpdates = $true } -InformationVariable messages -InformationAction Continue | Out-Null
 
             $messageData = $messages | ForEach-Object { $_.MessageData }
-            @($messageData | Where-Object { $_ -like '*Windows Autopatch license not detected*Windows feature update templates will be skipped*' }).Count | Should -Be 1
+            @($messageData | Where-Object { $_ -like '*Windows Autopatch license not detected*Windows feature and quality update templates will be skipped*' }).Count | Should -Be 1
         }
 
         It 'Should not emit a Windows Autopatch note when a qualifying license is active' {

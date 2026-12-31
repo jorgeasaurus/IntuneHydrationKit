@@ -1086,10 +1086,12 @@
       }
     },
     "WindowsUpdates": {
-      "count": 2,
+      "count": 4,
       "files": {
         "Windows-Feature-Update-25H2.json": "bb71c09655ea84be380479e9b5f7ccb8833646614ad4b309c6f2de48ff55079c",
-        "Windows-Feature-Update-26H2.json": "e7cf0cf46ddad34dd8ecf4ef2de5510b93a169c19b646cedd067a7f87783effd"
+        "Windows-Feature-Update-26H2.json": "e7cf0cf46ddad34dd8ecf4ef2de5510b93a169c19b646cedd067a7f87783effd",
+        "Windows-Quality-Update-Hotpatch.json": "b422a0512744c7504a8e5c431954543f1e53e5757f264860e599f7e592e9deea",
+        "Windows-Quality-Update-Standard.json": "cf2e413660b1fefe3d248de2d65d105ad698b38fe9d58be84188e0bfc5d6236e"
       }
     }
   }

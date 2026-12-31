@@ -4,7 +4,9 @@ function Import-IntuneWindowsUpdatePolicy {
         Imports Windows update policies from templates
     .DESCRIPTION
         Reads JSON templates from Templates/WindowsUpdates and creates unassigned Windows update
-        policies (such as Windows feature update profiles) via Microsoft Graph API.
+        policies via Microsoft Graph API. Each template is routed by @odata.type: Windows feature update
+        profiles go to windowsFeatureUpdateProfiles, and Windows quality update policies (standard and
+        hotpatch) go to windowsQualityUpdatePolicies.
         Skips policies with a clear message when the required Windows Autopatch entitlement is missing.
     .PARAMETER TemplatePath
         Path to the Windows updates template directory (defaults to Templates/WindowsUpdates)
@@ -58,6 +60,14 @@ function Import-IntuneWindowsUpdatePolicy {
                 'assignments'
                 'deployableContentDisplayName'
                 'endOfSupportDate'
+            )
+        }
+        '#microsoft.graph.windowsQualityUpdatePolicy'  = @{
+            Endpoint           = 'beta/deviceManagement/windowsQualityUpdatePolicies'
+            ResultType         = 'WindowsQualityUpdatePolicy'
+            RequiresAutopatch  = $true
+            ReadOnlyProperties = @(
+                'assignments'
             )
         }
     }
@@ -249,7 +259,7 @@ function Import-IntuneWindowsUpdatePolicy {
                 Write-Verbose 'Checking Windows Autopatch license...'
                 $hasAutopatchLicense = Test-WindowsAutopatchLicense
                 if (-not $hasAutopatchLicense) {
-                    Write-HydrationLog -Message 'Windows feature update policies require a Windows Autopatch entitlement (Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 Business Premium, or Microsoft 365 F3)' -Level Warning
+                    Write-HydrationLog -Message 'Windows feature and quality update policies require a Windows Autopatch entitlement (Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 Business Premium, or Microsoft 365 F3)' -Level Warning
                 }
             }
 

@@ -51,6 +51,32 @@ Describe 'Invoke-IntuneHydration' {
             $command.ParameterSets.Name | Should -Contain 'ServicePrincipal'
         }
 
+        It 'Should limit target switch <Switch> to the Interactive, ServicePrincipal, and AccessToken sets in <Source>' -ForEach @(
+            foreach ($source in @('module function', 'wrapper script')) {
+                foreach ($switchName in @(
+                        'OpenIntuneBaseline', 'ComplianceTemplates', 'AppProtection', 'NotificationTemplates',
+                        'EnrollmentProfiles', 'DynamicGroups', 'StaticGroups', 'DeviceFilters', 'ConditionalAccess',
+                        'MobileApps', 'CISBaselines', 'AppleUpdates', 'MaintenanceWindows', 'Remediations', 'WindowsUpdates', 'All'
+                    )) {
+                    @{ Source = $source; Switch = $switchName }
+                }
+            }
+        ) {
+            $command = if ($Source -eq 'wrapper script') {
+                Get-Command (Join-Path $script:ModuleRoot 'Invoke-IntuneHydration.ps1')
+            } else {
+                Get-Command Invoke-IntuneHydration -CommandType Function
+            }
+            $param = $command.Parameters[$Switch]
+            $param | Should -Not -BeNullOrEmpty
+
+            $setNames = @($param.Attributes |
+                    Where-Object { $_ -is [System.Management.Automation.ParameterAttribute] } |
+                    ForEach-Object ParameterSetName | Sort-Object)
+
+            $setNames | Should -Be @('AccessToken', 'Interactive', 'ServicePrincipal')
+        }
+
         It 'Should require SettingsPath in SettingsFile mode' {
             $command = Get-Command Invoke-IntuneHydration
             $param = $command.Parameters['SettingsPath']

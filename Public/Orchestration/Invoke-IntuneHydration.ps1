@@ -76,7 +76,7 @@ function Invoke-IntuneHydration {
     .PARAMETER Remediations
         Process Windows remediation script packages (device health scripts)
     .PARAMETER WindowsUpdates
-        Process Windows update policies (feature updates)
+        Process Windows update policies (feature updates and quality updates, including hotpatch)
     .PARAMETER All
         Enable all targets
     .PARAMETER Platform

@@ -26,7 +26,7 @@ Access policies that use sign-in risk or user risk conditions require this licen
 When Conditional Access is selected, a note also lists the templates that target agents,
 which Graph creates only on tenants with a Microsoft Agent 365 or Microsoft 365 E7 license.
 When Windows Updates are selected without a detected Windows Autopatch entitlement, a note
-explains that Windows feature update templates will be skipped.
+explains that Windows feature and quality update templates will be skipped.
 
 ## EXAMPLES
 

@@ -111,7 +111,7 @@ Describe 'TemplatePath on import results' {
 
         $results = @(Import-IntuneWindowsUpdatePolicy -Platform 'Windows' -WhatIf)
 
-        $results | Should -HaveCount 2
+        $results | Should -HaveCount 4
         $results.Action | Sort-Object -Unique | Should -Be 'WouldCreate'
         ($results.TemplatePath | Sort-Object) | Should -Be (Get-TemplateRelativePath -Folder 'WindowsUpdates' | Sort-Object)
     }

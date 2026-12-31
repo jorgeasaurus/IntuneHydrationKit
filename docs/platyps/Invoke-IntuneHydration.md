@@ -493,7 +493,8 @@ Accept wildcard characters: False
 ```
 
 ### -WindowsUpdates
-Process Windows update policies (feature updates).
+Process Windows update policies (feature updates and quality updates, including hotpatch).
+Policies are created unassigned and need a Windows license with the Windows Autopatch entitlement.
 
 ```yaml
 Type: SwitchParameter
