@@ -278,6 +278,7 @@ BeforeAll {
                 @{ Collection = 'deviceManagement/deviceEnrollmentConfigurations'; Shape = @{ '@odata.type' = '#microsoft.graph.windows10EnrollmentCompletionPageConfiguration' }; Full = @('Intune Default Enrollment Status Page'); BareOnly = @('Hostile ESP Bravo') }
                 @{ Collection = 'deviceManagement/configurationPolicies'; NameProperty = 'name'; Shape = @{ technologies = 'enrollment'; platforms = 'windows10' }; Full = @('Windows Autopilot device preparation - User Driven'); BareOnly = @('Hostile device preparation Bravo') }
                 @{ Collection = 'deviceManagement/depOnboardingSettings/token-1/enrollmentProfiles'; Shape = @{ '@odata.type' = '#microsoft.graph.depMacOSEnrollmentProfile' }; Full = @('Hostile DEP Alpha'); BareOnly = @('Hostile DEP Bravo') }
+                @{ Collection = 'deviceManagement/depOnboardingSettings/token-1/enrollmentProfiles'; Shape = @{ '@odata.type' = '#microsoft.graph.depIOSEnrollmentProfile' }; Full = @('Hostile iOS DEP Alpha'); BareOnly = @('Hostile iOS DEP Bravo') }
             )
             SeedExtra = {
                 param($Tenant)
@@ -302,6 +303,10 @@ BeforeAll {
                 foreach ($name in 'Hostile DEP Alpha', 'Hostile DEP Bravo') {
                     $template = @{ '@odata.type' = '#microsoft.graph.depMacOSEnrollmentProfile'; displayName = $name; description = 'Hostile macOS DEP profile'; requiresUserAuthentication = $false }
                     Write-HostileTemplate -Path (Join-Path $Root "macOS-$($name -replace ' ', '-').json") -Template $template
+                }
+                foreach ($name in 'Hostile iOS DEP Alpha', 'Hostile iOS DEP Bravo') {
+                    $template = @{ '@odata.type' = '#microsoft.graph.depIOSEnrollmentProfile'; displayName = $name; description = 'Hostile iOS DEP profile'; requiresUserAuthentication = $false }
+                    Write-HostileTemplate -Path (Join-Path $Root "iOS-$($name -replace ' ', '-').json") -Template $template
                 }
                 return $Root
             }

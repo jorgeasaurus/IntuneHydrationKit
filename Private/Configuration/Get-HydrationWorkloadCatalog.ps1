@@ -54,7 +54,7 @@ function Get-HydrationWorkloadCatalog {
         [pscustomobject]@{
             ImportKey       = 'enrollmentProfiles'
             FilterKey       = 'EnrollmentProfiles'
-            Platforms       = @('Windows', 'macOS')
+            Platforms       = @('Windows', 'macOS', 'iOS')
             PlatformNeutral = $false
         }
         [pscustomobject]@{

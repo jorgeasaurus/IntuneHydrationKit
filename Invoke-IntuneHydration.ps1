@@ -48,7 +48,7 @@
 .PARAMETER NotificationTemplates
     Process notification templates
 .PARAMETER EnrollmentProfiles
-    Process enrollment profiles (Autopilot, ESP)
+    Process enrollment profiles (Windows Autopilot, ESP, Device Preparation, and Apple ADE for iOS/iPadOS and macOS)
 .PARAMETER DynamicGroups
     Process dynamic groups
 .PARAMETER StaticGroups

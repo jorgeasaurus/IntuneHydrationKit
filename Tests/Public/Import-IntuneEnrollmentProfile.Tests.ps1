@@ -27,6 +27,7 @@ Describe 'Import-IntuneEnrollmentProfile' {
             $validateSet = $param.Attributes | Where-Object { $_ -is [System.Management.Automation.ValidateSetAttribute] }
             $validateSet.ValidValues | Should -Contain 'Windows'
             $validateSet.ValidValues | Should -Contain 'macOS'
+            $validateSet.ValidValues | Should -Contain 'iOS'
             $validateSet.ValidValues | Should -Contain 'All'
         }
 
@@ -560,6 +561,231 @@ Describe 'Import-IntuneEnrollmentProfile' {
             $result[0].Action | Should -Be 'Failed'
             $result[0].Status | Should -Be 'Detailed DEP Graph error'
             Should -Invoke Get-GraphErrorMessage -ModuleName IntuneHydrationKit -Times 1
+        }
+
+        It 'Should skip macOS DEP profile with a clear message when no ABM token is configured' {
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings*') {
+                    return @{ value = @() }
+                }
+                throw "Unexpected Graph request: $Method $Uri"
+            } -ModuleName IntuneHydrationKit
+
+            $liveResult = @(Import-IntuneEnrollmentProfile -Platform macOS)
+            $whatIfResult = @(Import-IntuneEnrollmentProfile -Platform macOS -WhatIf)
+
+            foreach ($result in $liveResult[0], $whatIfResult[0]) {
+                $result.Action | Should -Be 'Skipped'
+                $result.Type | Should -Be 'MacOSDEPEnrollmentProfile'
+                $result.Status | Should -Be 'No DEP token configured'
+            }
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0 -ParameterFilter {
+                $Method -eq 'POST'
+            }
+        }
+
+        It 'Should return WouldCreate without calling POST in WhatIf mode when an ABM token exists' {
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings/token-1/enrollmentProfiles*') {
+                    return @{ value = @() }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings*') {
+                    return @{ value = @(@{ id = 'token-1'; displayName = 'ABM Token 1' }) }
+                }
+                throw "Unexpected Graph request: $Method $Uri"
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform macOS -WhatIf)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'WouldCreate'
+            $result[0].Type | Should -Be 'MacOSDEPEnrollmentProfile'
+            $result[0].Name | Should -Be '[IHD] macOS DEP Profile'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0 -ParameterFilter {
+                $Method -eq 'POST'
+            }
+        }
+    }
+
+    Context 'Create Mode - iOS/iPadOS ADE Profile' {
+        BeforeEach {
+            Mock Get-FilteredTemplates {
+                @([PSCustomObject]@{
+                        FullName = 'TestPath\iOS-ADE-Enrollment-Profile.json'
+                        Name     = 'iOS-ADE-Enrollment-Profile.json'
+                    })
+            } -ModuleName IntuneHydrationKit
+
+            Mock Get-Content {
+                @'
+{
+    "@odata.type": "#microsoft.graph.depIOSEnrollmentProfile",
+    "displayName": "iOS and iPadOS ADE Enrollment Profile",
+    "description": "Corporate-owned iOS and iPadOS ADE profile",
+    "isDefault": false,
+    "isMandatory": true,
+    "supervisedModeEnabled": true,
+    "profileRemovalDisabled": true,
+    "requiresUserAuthentication": true,
+    "configurationWebUrl": true,
+    "iTunesPairingMode": "disallow",
+    "enabledSkipKeys": ["AppleID", "Siri"]
+}
+'@
+            } -ModuleName IntuneHydrationKit
+        }
+
+        It 'Should create iOS ADE profile under the resolved ABM token with hydration prefix and marker' {
+            $script:capturedIosBody = $null
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri, $Body)
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings/token-abm-1/enrollmentProfiles*') {
+                    return @{ value = @() }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings*') {
+                    return @{ value = @(@{ id = 'token-abm-1'; displayName = 'ABM Token' }) }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*depOnboardingSettings/token-abm-1/enrollmentProfiles') {
+                    $script:capturedIosBody = $Body | ConvertFrom-Json
+                    return @{ id = 'ios-ade-1'; displayName = '[IHD] iOS and iPadOS ADE Enrollment Profile' }
+                }
+                throw "Unexpected Graph request: $Method $Uri"
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform iOS)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Created'
+            $result[0].Type | Should -Be 'IOSDEPEnrollmentProfile'
+            $result[0].Id | Should -Be 'ios-ade-1'
+            $result[0].Name | Should -Be '[IHD] iOS and iPadOS ADE Enrollment Profile'
+            $script:capturedIosBody.'@odata.type' | Should -Be '#microsoft.graph.depIOSEnrollmentProfile'
+            $script:capturedIosBody.displayName | Should -Be '[IHD] iOS and iPadOS ADE Enrollment Profile'
+            $script:capturedIosBody.description | Should -BeLike '*Imported by Intune Hydration Kit*'
+            $script:capturedIosBody.iTunesPairingMode | Should -Be 'disallow'
+        }
+
+        It 'Should skip iOS ADE profile when no ABM token is configured without writing to Graph' {
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings*') {
+                    return @{ value = @() }
+                }
+                throw "Unexpected Graph request: $Method $Uri"
+            } -ModuleName IntuneHydrationKit
+
+            $liveResult = @(Import-IntuneEnrollmentProfile -Platform iOS)
+            $whatIfResult = @(Import-IntuneEnrollmentProfile -Platform iOS -WhatIf)
+
+            foreach ($result in $liveResult[0], $whatIfResult[0]) {
+                $result.Action | Should -Be 'Skipped'
+                $result.Type | Should -Be 'IOSDEPEnrollmentProfile'
+                $result.Status | Should -Be 'No DEP token configured'
+            }
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0 -ParameterFilter {
+                $Method -eq 'POST'
+            }
+        }
+
+        It 'Should return WouldCreate for iOS ADE profile in WhatIf mode when an ABM token exists' {
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings/token-abm-1/enrollmentProfiles*') {
+                    return @{ value = @() }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings*') {
+                    return @{ value = @(@{ id = 'token-abm-1'; displayName = 'ABM Token' }) }
+                }
+                throw "Unexpected Graph request: $Method $Uri"
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform iOS -WhatIf)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'WouldCreate'
+            $result[0].Type | Should -Be 'IOSDEPEnrollmentProfile'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0 -ParameterFilter {
+                $Method -eq 'POST'
+            }
+        }
+
+        It 'Should skip iOS ADE profile when an existing iOS profile matches, but not match a macOS profile of the same name' {
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings/token-abm-1/enrollmentProfiles*') {
+                    return @{
+                        value = @(
+                            @{
+                                id            = 'mac-same-name'
+                                '@odata.type' = '#microsoft.graph.depMacOSEnrollmentProfile'
+                                displayName   = '[IHD] iOS and iPadOS ADE Enrollment Profile'
+                                description   = 'Imported by Intune Hydration Kit'
+                            }
+                        )
+                    }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings*') {
+                    return @{ value = @(@{ id = 'token-abm-1'; displayName = 'ABM Token' }) }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*depOnboardingSettings/token-abm-1/enrollmentProfiles') {
+                    return @{ id = 'ios-ade-new' }
+                }
+                throw "Unexpected Graph request: $Method $Uri"
+            } -ModuleName IntuneHydrationKit
+
+            $created = @(Import-IntuneEnrollmentProfile -Platform iOS)
+            $created[0].Action | Should -Be 'Created'
+            $created[0].Id | Should -Be 'ios-ade-new'
+
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings/token-abm-1/enrollmentProfiles*') {
+                    return @{
+                        value = @(
+                            @{
+                                id            = 'ios-existing-1'
+                                '@odata.type' = '#microsoft.graph.depIOSEnrollmentProfile'
+                                displayName   = '[IHD] iOS and iPadOS ADE Enrollment Profile'
+                                description   = 'Imported by Intune Hydration Kit'
+                            }
+                        )
+                    }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings*') {
+                    return @{ value = @(@{ id = 'token-abm-1'; displayName = 'ABM Token' }) }
+                }
+                throw "Unexpected Graph request: $Method $Uri"
+            } -ModuleName IntuneHydrationKit
+
+            $skipped = @(Import-IntuneEnrollmentProfile -Platform iOS)
+            $skipped[0].Action | Should -Be 'Skipped'
+            $skipped[0].Id | Should -Be 'ios-existing-1'
+            $skipped[0].Type | Should -Be 'IOSDEPEnrollmentProfile'
+        }
+
+        It 'Should use Graph error message when iOS ADE profile creation fails' {
+            Mock Get-GraphErrorMessage { return 'Detailed iOS ADE Graph error' } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings/token-abm-1/enrollmentProfiles*') {
+                    return @{ value = @() }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings*') {
+                    return @{ value = @(@{ id = 'token-abm-1'; displayName = 'ABM Token' }) }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*depOnboardingSettings/token-abm-1/enrollmentProfiles') {
+                    throw 'Generic wrapper error'
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform iOS)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Failed'
+            $result[0].Type | Should -Be 'IOSDEPEnrollmentProfile'
+            $result[0].Status | Should -Be 'Detailed iOS ADE Graph error'
         }
     }
 
@@ -1344,6 +1570,116 @@ Describe 'Import-IntuneEnrollmentProfile' {
             $skippedProfiles | Should -HaveCount 1
             $skippedProfiles[0].Status | Should -BeLike '*No macOS enrollment templates found*'
             Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0
+        }
+
+        It 'Should delete token-scoped iOS DEP profiles without deleting macOS profiles when platform scope is iOS' {
+            $iosTemplateFile = Join-Path $script:deleteEnrollmentTemplateDir 'iOS-ADE-Enrollment-Profile.json'
+            '{"@odata.type":"#microsoft.graph.depIOSEnrollmentProfile","displayName":"iOS ADE Profile"}' | Set-Content -Path $iosTemplateFile -Encoding utf8
+            Mock Get-FilteredTemplates {
+                @(Get-Item -Path $iosTemplateFile)
+            }.GetNewClosure() -ModuleName IntuneHydrationKit
+            Mock Get-TemplateDisplayNames {
+                $names = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+                [void]$names.Add('iOS ADE Profile')
+                return $names
+            } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Uri -like '*windowsAutopilotDeploymentProfiles*' -or
+                    $Uri -like '*deviceEnrollmentConfigurations*' -or
+                    $Uri -like '*configurationPolicies*enrollment*') {
+                    throw 'Windows enrollment endpoint should not be queried'
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings/token-1/enrollmentProfiles*') {
+                    return @{
+                        value = @(
+                            @{ id = 'ios-profile-1'; '@odata.type' = '#microsoft.graph.depIOSEnrollmentProfile'; displayName = '[IHD] iOS ADE Profile'; description = 'Imported by Intune Hydration Kit' }
+                            @{ id = 'mac-profile-1'; '@odata.type' = '#microsoft.graph.depMacOSEnrollmentProfile'; displayName = '[IHD] iOS ADE Profile'; description = 'Imported by Intune Hydration Kit' }
+                        )
+                    }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings?*') {
+                    return @{ value = @(@{ id = 'token-1'; displayName = 'ABM Token 1' }) }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*$batch') {
+                    $Body.requests | Should -HaveCount 1
+                    $Body.requests[0].method | Should -Be 'DELETE'
+                    $Body.requests[0].url | Should -Be '/deviceManagement/depOnboardingSettings/token-1/enrollmentProfiles/ios-profile-1'
+                    return @{ responses = @(@{ id = '1'; status = 204; body = $null }) }
+                }
+                throw "Unexpected Graph request: $Method $Uri"
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform iOS -RemoveExisting)
+
+            $deletedProfiles = @($result | Where-Object { $_.Action -eq 'Deleted' -and $_.Type -eq 'IOSDEPEnrollmentProfile' })
+            $deletedProfiles | Should -HaveCount 1
+            $deletedProfiles[0].Name | Should -Be '[IHD] iOS ADE Profile'
+        }
+
+        It 'Should skip iOS DEP delete when no iOS enrollment templates exist' {
+            Mock Get-FilteredTemplates { @() } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                throw "Graph should not be queried without scoped iOS template names"
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform iOS -RemoveExisting)
+
+            $skippedProfiles = @($result | Where-Object { $_.Action -eq 'Skipped' -and $_.Type -eq 'IOSDEPEnrollmentProfile' })
+            $skippedProfiles | Should -HaveCount 1
+            $skippedProfiles[0].Status | Should -BeLike '*No iOS enrollment templates found*'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0
+        }
+
+        It 'Should delete both macOS and iOS DEP profiles with one depOnboardingSettings enumeration' {
+            $script:depSettingsGets = 0
+            $macTemplateFile = $script:deleteEnrollmentMacTemplateFile
+            $iosTemplateFile = Join-Path $script:deleteEnrollmentTemplateDir 'iOS-ADE-Enrollment-Profile.json'
+            '{"@odata.type":"#microsoft.graph.depIOSEnrollmentProfile","displayName":"iOS ADE Profile"}' | Set-Content -Path $iosTemplateFile -Encoding utf8
+            Mock Get-FilteredTemplates {
+                param($Platform)
+                if ($Platform -contains 'macOS' -and $Platform -notcontains 'iOS') {
+                    return @(Get-Item -Path $macTemplateFile)
+                }
+                if ($Platform -contains 'iOS' -and $Platform -notcontains 'macOS') {
+                    return @(Get-Item -Path $iosTemplateFile)
+                }
+                return @(Get-Item -Path $macTemplateFile, $iosTemplateFile)
+            }.GetNewClosure() -ModuleName IntuneHydrationKit
+            Mock Get-TemplateDisplayNames {
+                param($TemplateFiles)
+                $names = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+                foreach ($f in @($TemplateFiles)) {
+                    $parsed = Get-Content -Path $f.FullName -Raw | ConvertFrom-Json
+                    if ($parsed.displayName) { [void]$names.Add([string]$parsed.displayName) }
+                }
+                return $names
+            } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings/token-1/enrollmentProfiles*') {
+                    return @{
+                        value = @(
+                            @{ id = 'mac-profile-1'; '@odata.type' = '#microsoft.graph.depMacOSEnrollmentProfile'; displayName = '[IHD] macOS DEP Profile'; description = 'Imported by Intune Hydration Kit' }
+                            @{ id = 'ios-profile-1'; '@odata.type' = '#microsoft.graph.depIOSEnrollmentProfile'; displayName = '[IHD] iOS ADE Profile'; description = 'Imported by Intune Hydration Kit' }
+                        )
+                    }
+                }
+                if ($Method -eq 'GET' -and $Uri -like '*depOnboardingSettings?*') {
+                    $script:depSettingsGets++
+                    return @{ value = @(@{ id = 'token-1'; displayName = 'ABM Token 1' }) }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*$batch') {
+                    return @{ responses = @($Body.requests | ForEach-Object { @{ id = $_.id; status = 204; body = $null } }) }
+                }
+                throw "Unexpected Graph request: $Method $Uri"
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneEnrollmentProfile -Platform @('macOS', 'iOS') -RemoveExisting)
+
+            $script:depSettingsGets | Should -Be 1
+            @($result | Where-Object { $_.Action -eq 'Deleted' -and $_.Type -eq 'MacOSDEPEnrollmentProfile' }) | Should -HaveCount 1
+            @($result | Where-Object { $_.Action -eq 'Deleted' -and $_.Type -eq 'IOSDEPEnrollmentProfile' }) | Should -HaveCount 1
         }
 
         It 'Should preserve object name and ID when Windows enrollment marker verification fails during delete' {
