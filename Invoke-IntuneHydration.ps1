@@ -48,7 +48,7 @@
 .PARAMETER NotificationTemplates
     Process notification templates
 .PARAMETER EnrollmentProfiles
-    Process enrollment profiles (Autopilot, ESP)
+    Process enrollment profiles (Windows Autopilot, ESP, Device Preparation, and Apple ADE for iOS/iPadOS and macOS)
 .PARAMETER DynamicGroups
     Process dynamic groups
 .PARAMETER StaticGroups
@@ -63,6 +63,8 @@
     Process bundled CIS baseline policies
 .PARAMETER AppleUpdates
     Process Apple declarative device management (DDM) software update policies
+.PARAMETER MaintenanceWindows
+    Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later)
 .PARAMETER Remediations
     Process Windows remediation script packages (device health scripts)
 .PARAMETER WindowsUpdates
@@ -216,6 +218,11 @@ param(
     [Parameter(ParameterSetName = 'ServicePrincipal')]
     [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$AppleUpdates,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$MaintenanceWindows,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]

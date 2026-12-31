@@ -196,6 +196,11 @@
                     "default": false,
                     "description": "Import Windows remediation script packages (device health scripts) unassigned. Skipped when the required Windows Enterprise E3/E5, Education A3/A5, or VDA license is missing."
                 },
+                "maintenanceWindows": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Import Windows update maintenance window policies (weekly and monthly). Requires Windows 11, version 24H2 with KB5077181 (build 26100.7840) or later."
+                },
                 "windowsUpdates": {
                     "type": "boolean",
                     "default": false,

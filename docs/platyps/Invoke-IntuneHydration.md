@@ -29,7 +29,7 @@ Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] -ClientId <Stri
  -ClientSecret <SecureString> [-Environment <String>] [-Create] [-Delete] [-Force] [-OpenIntuneBaseline]
  [-ComplianceTemplates] [-AppProtection] [-NotificationTemplates] [-EnrollmentProfiles] [-DynamicGroups]
  [-StaticGroups] [-DeviceFilters] [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates]
- [-Remediations] [-WindowsUpdates] [-All]
+ [-Remediations] [-MaintenanceWindows] [-WindowsUpdates] [-All]
  [-Platform <String[]>] [-ReportOutputPath <String>] [-ReportFormats <String[]>]
  [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
@@ -39,7 +39,7 @@ Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] -ClientId <Stri
 Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] [-Interactive] [-Environment <String>]
  [-Create] [-Delete] [-Force] [-OpenIntuneBaseline] [-ComplianceTemplates] [-AppProtection]
  [-NotificationTemplates] [-EnrollmentProfiles] [-DynamicGroups] [-StaticGroups] [-DeviceFilters]
- [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-Remediations] [-WindowsUpdates] [-All]
+ [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-Remediations] [-MaintenanceWindows] [-WindowsUpdates] [-All]
  [-Platform <String[]>] [-ReportOutputPath <String>]
  [-ReportFormats <String[]>] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
@@ -343,7 +343,7 @@ Accept wildcard characters: False
 ```
 
 ### -EnrollmentProfiles
-Process enrollment profiles (Autopilot, ESP)
+Process enrollment profiles (Windows Autopilot, ESP, Device Preparation, and Apple ADE for iOS/iPadOS and macOS)
 
 ```yaml
 Type: SwitchParameter
@@ -464,6 +464,21 @@ Accept wildcard characters: False
 
 ### -Remediations
 Process Windows remediation script packages (device health scripts).
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: ServicePrincipal, Interactive
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -MaintenanceWindows
+Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later).
 
 ```yaml
 Type: SwitchParameter

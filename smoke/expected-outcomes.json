@@ -145,29 +145,33 @@
     },
     {
       "category": "enrollmentProfiles",
-      "name": "macOS DEP enrollment profiles",
-      "phase": "delete-plan",
+      "name": "iOS and iPadOS ADE Enrollment Profile",
+      "templatePath": "Enrollment/iOS-ADE-Enrollment-Profile.json",
+      "phase": "create",
       "expect": {
         "module": {
-          "outcome": "skipped-other",
-          "messagePattern": "^No macOS enrollment templates found"
+          "outcome": "skipped-gated",
+          "messagePattern": "No DEP token configured"
         }
       },
-      "reason": "No macOS enrollment template ships, so the module skips the DEP profile delete instead of an unscoped delete.",
-      "added": "2026-12-07"
+      "reason": "Requires an Apple Business Manager (DEP) enrollment token; the dev tenant has none configured.",
+      "issue": "jorgeasaurus/IntuneHydrationKit#175",
+      "added": "2026-12-31"
     },
     {
       "category": "enrollmentProfiles",
-      "name": "macOS DEP enrollment profiles",
-      "phase": "delete",
+      "name": "macOS ADE Enrollment Profile",
+      "templatePath": "Enrollment/macOS-ADE-Enrollment-Profile.json",
+      "phase": "create",
       "expect": {
         "module": {
-          "outcome": "skipped-other",
-          "messagePattern": "^No macOS enrollment templates found"
+          "outcome": "skipped-gated",
+          "messagePattern": "No DEP token configured"
         }
       },
-      "reason": "No macOS enrollment template ships, so the module skips the DEP profile delete instead of an unscoped delete.",
-      "added": "2026-12-07"
+      "reason": "Requires an Apple Business Manager (DEP) enrollment token; the dev tenant has none configured.",
+      "issue": "jorgeasaurus/IntuneHydrationKit#175",
+      "added": "2026-12-31"
     },
     {
       "category": "cisBaselines",

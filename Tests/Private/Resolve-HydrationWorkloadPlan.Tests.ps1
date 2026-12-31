@@ -15,6 +15,7 @@ Describe 'Get-HydrationWorkloadCatalog' {
             'openIntuneBaseline'
             'cisBaselines'
             'appleUpdates'
+            'maintenanceWindows'
             'complianceTemplates'
             'appProtection'
             'enrollmentProfiles'
@@ -109,15 +110,18 @@ Describe 'Resolve-HydrationWorkloadPlan' {
 
     It 'Should keep supported imports enabled' {
         $imports = @{
-            mobileApps    = $true
-            appProtection = $true
+            mobileApps         = $true
+            appProtection      = $true
+            enrollmentProfiles = $true
         }
 
         $result = Resolve-HydrationWorkloadPlan -Imports $imports -Platforms iOS
 
         $result.Imports.mobileApps | Should -BeFalse
         $result.Imports.appProtection | Should -BeTrue
+        $result.Imports.enrollmentProfiles | Should -BeTrue
         $result.PlatformFilters.AppProtection | Should -Be @('iOS')
+        $result.PlatformFilters.EnrollmentProfiles | Should -Be @('iOS')
     }
 
     It 'Should keep All as the platform filter for platform-scoped workloads' {

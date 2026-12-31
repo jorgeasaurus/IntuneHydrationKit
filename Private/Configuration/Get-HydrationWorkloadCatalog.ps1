@@ -40,6 +40,12 @@ function Get-HydrationWorkloadCatalog {
             PlatformNeutral = $false
         }
         [pscustomobject]@{
+            ImportKey       = 'maintenanceWindows'
+            FilterKey       = 'MaintenanceWindows'
+            Platforms       = @('Windows')
+            PlatformNeutral = $false
+        }
+        [pscustomobject]@{
             ImportKey       = 'complianceTemplates'
             FilterKey       = 'Compliance'
             Platforms       = @('Windows', 'macOS', 'iOS', 'Android', 'Linux')
@@ -54,7 +60,7 @@ function Get-HydrationWorkloadCatalog {
         [pscustomobject]@{
             ImportKey       = 'enrollmentProfiles'
             FilterKey       = 'EnrollmentProfiles'
-            Platforms       = @('Windows', 'macOS')
+            Platforms       = @('Windows', 'macOS', 'iOS')
             PlatformNeutral = $false
         }
         [pscustomobject]@{

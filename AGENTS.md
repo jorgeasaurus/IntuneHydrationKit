@@ -8,8 +8,9 @@ Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune ten
 - OpenIntuneBaseline policies (110 bundled JSON templates - no external download required)
 - CIS Baselines (724 bundled benchmark-derived policies)
 - Apple Software Updates (4 DDM policies: latest-version and targeted-version enforcement for macOS and iOS/iPadOS)
+- Windows Update Maintenance Windows (2 policies: weekly and monthly windows; Windows 11 24H2 with KB5077181 or later)
 - Compliance Baseline Pack (11 multi-platform policies)
-- Enrollment Profiles (Autopilot, Self-Deploy, ESP, macOS DEP, Device Preparation)
+- Enrollment Profiles (6 templates: Autopilot, Self-Deploy, ESP, Device Preparation, iOS/iPadOS ADE, macOS ADE)
 - Dynamic Group Suite (50 groups) and Static Groups (5 groups)
 - Device Filters (24 platform, manufacturer, and VM filters)
 - App Protection Policies (8 MAM policies + 2 BYOD baseline policies)
@@ -114,8 +115,9 @@ All JSON templates for import operations:
 
 - `Templates/OpenIntuneBaseline/` - Bundled baseline security policies (OS/PolicyType/policy.json structure)
 - `Templates/AppleUpdates/` - Apple DDM software update policies (MACOS/ and IOS/ folders, imported with `Import-IntuneBaseline -TemplateSetName AppleUpdates`; targeted-version templates keep `REPLACE_*` placeholders and are skipped until filled in)
+- `Templates/MaintenanceWindows/` - Windows update maintenance window policies (WINDOWS/ folder, settings catalog policies on the Intune `Maintenance windows` template `376dba80-ed56-46a7-9975-a655e95ff24c_1`, imported with `Import-IntuneBaseline -TemplateSetName MaintenanceWindows`; devices need Windows 11, version 24H2 with KB5077181, build 26100.7840 or later)
 - `Templates/Compliance/` - Platform compliance policies (Windows, iOS, macOS, Android, Linux)
-- `Templates/Enrollment/` - Autopilot, ESP, macOS DEP, and Device Preparation profiles
+- `Templates/Enrollment/` - Autopilot, ESP, Device Preparation, and Apple ADE (iOS/iPadOS, macOS) profiles
 - `Templates/DynamicGroups/` - OS, Manufacturer, and Autopilot group definitions
 - `Templates/StaticGroups/` - Assigned groups (Update Ring Pilot, UAT)
 - `Templates/Filters/` - Device filter definitions
@@ -224,7 +226,7 @@ Key module functions for hydration operations:
 - `Import-IntuneCompliancePolicy` - Import compliance templates
 - `Import-IntuneAppProtectionPolicy` - Import MAM policies
 - `Import-IntuneNotificationTemplate` - Import notification templates
-- `Import-IntuneEnrollmentProfile` - Import Autopilot/ESP/DEP/Device Prep profiles
+- `Import-IntuneEnrollmentProfile` - Import Autopilot/ESP/Device Prep/Apple ADE (iOS/iPadOS, macOS) profiles
 - `Import-IntuneDeviceFilter` - Import device filters
 - `Import-IntuneConditionalAccessPolicy` - Import CA policies (always disabled)
 - `Import-IntuneMobileApp` - Import mobile applications

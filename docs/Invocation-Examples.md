@@ -20,6 +20,7 @@ Use `Get-Help Invoke-IntuneHydration -Detailed` for the live source of truth. Th
 | `-OpenIntuneBaseline` | Process OpenIntuneBaseline policies |
 | `-CISBaselines` | Process bundled CIS baseline policies |
 | `-AppleUpdates` | Process Apple DDM software update policies (macOS, iOS/iPadOS) |
+| `-MaintenanceWindows` | Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later) |
 | `-ComplianceTemplates` | Process compliance templates |
 | `-AppProtection` | Process app protection policies |
 | `-NotificationTemplates` | Process notification templates |
@@ -221,6 +222,7 @@ Enable only the categories you need:
     "openIntuneBaseline": true,
     "cisBaselines": true,
     "appleUpdates": true,
+    "maintenanceWindows": true,
     "complianceTemplates": true,
     "appProtection": true,
     "notificationTemplates": true,
