@@ -10,6 +10,7 @@ Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune ten
 - Apple Software Updates (4 DDM policies: latest-version and targeted-version enforcement for macOS and iOS/iPadOS)
 - Compliance Baseline Pack (10 multi-platform policies)
 - Enrollment Profiles (Autopilot, Self-Deploy, ESP, macOS DEP, Device Preparation)
+- Cloud PKI Certificates (root and issuing CA, plus trusted root and SCEP user certificate profiles for Windows, macOS, iOS/iPadOS, Android Enterprise fully managed; requires the Cloud PKI license)
 - Dynamic Group Suite (50 groups) and Static Groups (5 groups)
 - Device Filters (24 platform, manufacturer, and VM filters)
 - App Protection Policies (8 MAM policies + 2 BYOD baseline policies)
@@ -93,7 +94,7 @@ Invoke-IntuneHydration -Interactive -Create -TenantId "guid" -All
 ### Module Structure
 
 - `IntuneHydrationKit.psd1` / `IntuneHydrationKit.psm1` - Module manifest and loader (dot-sources Public/Private)
-- `Public/` - 19 exported public functions (one file per function)
+- `Public/` - 21 exported public functions (one file per function)
 - `Private/` - 95 internal helper functions
 
 ### Module-Level State
@@ -114,6 +115,7 @@ All JSON templates for import operations:
 - `Templates/AppleUpdates/` - Apple DDM software update policies (MACOS/ and IOS/ folders, imported with `Import-IntuneBaseline -TemplateSetName AppleUpdates`; targeted-version templates keep `REPLACE_*` placeholders and are skipped until filled in)
 - `Templates/Compliance/` - Platform compliance policies (Windows, iOS, macOS, Android, Linux)
 - `Templates/Enrollment/` - Autopilot, ESP, macOS DEP, and Device Preparation profiles
+- `Templates/Certificates/` - Cloud PKI CA templates (`CloudPKI/`) and one trusted root certificate and SCEP profile per platform folder (`Windows/`, `macOS/`, `iOS/`, `Android/`), imported with `Import-IntuneCloudPki`; CA IDs, the root certificate, and the SCEP URL are resolved at runtime
 - `Templates/DynamicGroups/` - OS, Manufacturer, and Autopilot group definitions
 - `Templates/StaticGroups/` - Assigned groups (Update Ring Pilot, UAT)
 - `Templates/Filters/` - Device filter definitions
@@ -160,6 +162,7 @@ The orchestrator (`Invoke-IntuneHydration`) runs 12 steps:
 7. Import/delete notification templates
 8. Import/delete app protection policies (MAM)
 9. Import/delete enrollment profiles (Autopilot, ESP, DEP, Device Prep)
+9b. Import/delete Cloud PKI CAs and SCEP certificate profiles
 10. Import/delete conditional access starter pack (CA policies always disabled on import)
 11. Import/delete mobile apps
 12. Generate summary report
@@ -219,6 +222,7 @@ Key module functions for hydration operations:
 - `Import-IntuneAppProtectionPolicy` - Import MAM policies
 - `Import-IntuneNotificationTemplate` - Import notification templates
 - `Import-IntuneEnrollmentProfile` - Import Autopilot/ESP/DEP/Device Prep profiles
+- `Import-IntuneCloudPki` - Import the Cloud PKI root and issuing CA with trusted certificate and SCEP profiles (license-gated; never revokes CAs)
 - `Import-IntuneDeviceFilter` - Import device filters
 - `Import-IntuneConditionalAccessPolicy` - Import CA policies (always disabled)
 - `Import-IntuneMobileApp` - Import mobile applications

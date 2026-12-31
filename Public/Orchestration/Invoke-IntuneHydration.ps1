@@ -71,6 +71,8 @@ function Invoke-IntuneHydration {
         Process CIS benchmark baseline policies
     .PARAMETER AppleUpdates
         Process Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS
+    .PARAMETER CloudPki
+        Process the Microsoft Cloud PKI root and issuing CA with trusted certificate and SCEP certificate profiles (requires the Cloud PKI license)
     .PARAMETER All
         Enable all targets
     .PARAMETER Platform
@@ -255,6 +257,11 @@ function Invoke-IntuneHydration {
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
         [Parameter(ParameterSetName = 'AccessToken')]
+        [switch]$CloudPki,
+
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$All,
 
         # Platform filter - available for all parameter sets
@@ -347,6 +354,7 @@ function Invoke-IntuneHydration {
             MobileApps            = $MobileApps
             CISBaselines          = $CISBaselines
             AppleUpdates          = $AppleUpdates
+            CloudPki              = $CloudPki
             All                   = $All
             ReportOutputPath      = $ReportOutputPath
             ReportFormats         = $ReportFormats
@@ -687,6 +695,26 @@ function Invoke-IntuneHydration {
             }
             $enrollmentResults = @((Import-IntuneEnrollmentProfile @enrollmentParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'enrollmentProfiles')
             $allResults += $enrollmentResults
+        }
+
+        # Step 9b: Cloud PKI CAs and SCEP certificate profiles
+        if ($settings.imports.cloudPki) {
+            $null = Update-HydrationGraphTokenIfNeeded
+            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
+            $logParams = @{
+                Message = "Step 9b: $stepAction Cloud PKI CAs and SCEP certificate profiles"
+                Level   = 'Info'
+            }
+            Write-HydrationLog @logParams
+
+            $cloudPkiParams = @{
+                Platform       = $platformFilters.CloudPki
+                RemoveExisting = $RemoveExisting
+                WhatIf         = $effectiveWhatIfEnabled
+                Verbose        = $effectiveVerboseEnabled
+            }
+            $cloudPkiResults = @((Import-IntuneCloudPki @cloudPkiParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'cloudPki')
+            $allResults += $cloudPkiResults
         }
 
         # Step 10: Conditional Access Starter Pack

@@ -29,7 +29,8 @@
         "conditionalAccess": true,
         "mobileApps": true,
         "cisBaselines": false,
-        "appleUpdates": false
+        "appleUpdates": false,
+        "cloudPki": false
     },
     "mobileApps": {
         "presetId": null,

@@ -63,7 +63,16 @@ These counts reflect the bundled template set at the time of the latest validate
 | WinGet Win32 Apps | 28 | [Bundled Windows WinGet app catalog](#windows-winget-app-catalog) packaged as Intune Win32 apps |
 | Notification Templates | 3 | Compliance notification message templates (First Alert, Second Alert, Final Alert) |
 | Enrollment Profiles | 4 | Autopilot deployment profiles, Enrollment Status Page, and Autopilot device preparation |
+| Cloud PKI Certificates | 10 | [Microsoft Cloud PKI](https://learn.microsoft.com/en-us/intune/cloud-pki/) root and issuing CA, plus an unassigned trusted root certificate profile and SCEP user certificate profile for Windows, macOS, iOS/iPadOS, and Android Enterprise fully managed. Requires the Cloud PKI license; skipped when it is missing |
 | Conditional Access | 23 | [Starter pack policy templates](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policy-common) (created disabled) |
+
+#### Cloud PKI and SCEP Certificate Profiles
+
+`-CloudPki` creates, in order: the `[IHD] Cloud PKI Root CA`, the `[IHD] Cloud PKI Issuing CA` anchored to it, one trusted certificate profile per platform with the public root CA certificate, and one SCEP profile per platform that uses the issuing CA SCEP server URL (with the `{{CloudPKIFQDN}}` variable) and links the trusted certificate profile. The CA and profile references are resolved at runtime, so the templates hold no certificates, keys, or secrets. Profiles are created unassigned.
+
+- The kit checks for the `CLOUD_PKI` service plan (Microsoft Cloud PKI add-on or Microsoft 365 E5) before it creates anything. When it is missing, or the license cannot be read, every Cloud PKI template is reported as `Skipped`.
+- A new CA can take time to become active. If it is not active yet, the objects that depend on it are skipped with a message to run the hydration again.
+- A Cloud PKI CA cannot be deleted while it is active. `-Delete` removes the kit's SCEP profiles, then trusted certificate profiles, and deletes an issuing CA only after you paused and revoked it in the Intune admin center (**Tenant administration > Cloud PKI**); the root CA is deleted after its issuing CAs. The kit never pauses or revokes a CA. A platform-scoped delete leaves the shared CAs in place.
 
 #### Attaching Compliance Notification Templates
 
@@ -286,6 +295,7 @@ Get-Help Invoke-IntuneHydration -Detailed
 | `-OpenIntuneBaseline` | Process OpenIntuneBaseline policies |
 | `-CISBaselines` | Process bundled CIS baseline policies |
 | `-AppleUpdates` | Process Apple DDM software update policies (macOS, iOS/iPadOS) |
+| `-CloudPki` | Process the Cloud PKI root and issuing CA with trusted certificate and SCEP profiles (requires the Cloud PKI license) |
 | `-ComplianceTemplates` | Process compliance templates |
 | `-AppProtection` | Process app protection policies |
 | `-NotificationTemplates` | Process notification templates |
@@ -505,10 +515,11 @@ Repair-IntuneBaselineScopeTag
 ## Project Structure
 
 ```plaintext
-├── Public/                        # 19 exported functions
+├── Public/                        # 21 exported functions
 ├── Private/                       # Internal helpers
 ├── Templates/                     # Bundled import templates
 │   ├── AppleUpdates/
+│   ├── Certificates/
 │   ├── CISBaselines/
 │   ├── OpenIntuneBaseline/
 │   ├── ConditionalAccess/

@@ -83,6 +83,9 @@ function Resolve-HydrationExecutionSettings {
         [switch]$AppleUpdates,
 
         [Parameter()]
+        [switch]$CloudPki,
+
+        [Parameter()]
         [switch]$All,
 
         [Parameter()]
@@ -213,6 +216,7 @@ function Resolve-HydrationExecutionSettings {
         mobileApps            = $All.IsPresent -or $MobileApps.IsPresent
         cisBaselines          = $All.IsPresent -or $CISBaselines.IsPresent
         appleUpdates          = $All.IsPresent -or $AppleUpdates.IsPresent
+        cloudPki              = $All.IsPresent -or $CloudPki.IsPresent
     }
 
     if ($All.IsPresent) {

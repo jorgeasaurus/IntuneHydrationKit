@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "moduleVersion": "1.6.2",
   "hashAlgorithm": "sha256 of the text as UTF-8 without BOM and with LF line endings; .png files as raw bytes",
-  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "enrollmentProfiles", "mobileApps", "notificationTemplates", "openIntuneBaseline", "staticGroups"],
+  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "cloudPki", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "enrollmentProfiles", "mobileApps", "notificationTemplates", "openIntuneBaseline", "staticGroups"],
   "graphScopes": ["Application.Read.All", "DeviceManagementApps.ReadWrite.All", "DeviceManagementConfiguration.ReadWrite.All", "DeviceManagementManagedDevices.ReadWrite.All", "DeviceManagementScripts.ReadWrite.All", "DeviceManagementServiceConfig.ReadWrite.All", "Directory.ReadWrite.All", "Group.ReadWrite.All", "LicenseAssignment.Read.All", "Organization.Read.All", "Policy.Read.All", "Policy.ReadWrite.ConditionalAccess"],
   "win32Upload": {"terminalStateSuffixes":["Failed","TimedOut"],"sameUrlAuthRetryDelaysMs":[2000,4000,8000,16000,16000],"appAttempts":3,"appRemovalWaitDelaysMs":[2000,4000,8000,16000,30000],"renewalRefusedMessage":"SAS renewal can not be started","contentNotCommittedMessage":"cannot be updated before the first content version is committed"},
   "categories": {
@@ -765,6 +765,21 @@
         "9.0 - Windows Cloud PC and AVD/Windows 365 Cloud PC/Baseline - Win365 - Do not allow video capture redirection.json": "a5437b708510fb887a9b96d46441a92178c514a5c84de2dcfad5a3ca2f3fc7c8",
         "9.0 - Windows Cloud PC and AVD/Windows 365 Cloud PC/Baseline - Win365 - Enable screen capture protection.json": "7d8313a43f3f19031cd1cf38ee34eaa7652c80374972dd8c1655c720f07a8cc1",
         "9.0 - Windows Cloud PC and AVD/Windows 365 Cloud PC/Baseline - Win365 - Enable watermarking.json": "ee7f84d61ba6647df087ad9dbbbeed7a8a7d9ef3078db3948acb2bd2fe7bf12b"
+      }
+    },
+    "Certificates": {
+      "count": 10,
+      "files": {
+        "Android/Android-Enterprise-Fully-Managed-Cloud-PKI-SCEP-User-Certificate.json": "0c4bba9c1ec13328bc18f888cf6f445c0bc78384bc7e58dd816310e975ab5a76",
+        "Android/Android-Enterprise-Fully-Managed-Cloud-PKI-Trusted-Root.json": "f68d62635399040b1877bd7ffa7371d3822aff0a3b95bbb7c132d8f51f2e089f",
+        "CloudPKI/Cloud-PKI-Issuing-CA.json": "3b888d87f7b707ec6323934a64fa00b3298c23f0a9680fa8793df0fe3025fa00",
+        "CloudPKI/Cloud-PKI-Root-CA.json": "7ec04929934b923381d838e9f995cbdb29563c835b47a2bbc98c13bac1675103",
+        "Windows/Windows-Cloud-PKI-SCEP-User-Certificate.json": "266c53d1c3c5629fd6a1c6387c27b69b8bc0968d037d5af834aaa61bb85ddf37",
+        "Windows/Windows-Cloud-PKI-Trusted-Root.json": "5368af06fd813a64f0d25b6748afe8328e08ddfb314b97ff7205385c1a3d354a",
+        "iOS/iOS-Cloud-PKI-SCEP-User-Certificate.json": "92266b94aeba5c2e350511b631f4180b04f35de0b1666a5231d1dfafcebd2c3d",
+        "iOS/iOS-Cloud-PKI-Trusted-Root.json": "39212db465356dbb78a88bf8c14f21648efdba21c57bc54596ed36a2ccc9472f",
+        "macOS/macOS-Cloud-PKI-SCEP-User-Certificate.json": "4c48d4e5ea1ccb4b066a6aef9b74c98c8a8d048dc7aa0d91312e45f81eb33bd7",
+        "macOS/macOS-Cloud-PKI-Trusted-Root.json": "c036b3bd013934e492ca4a060cc748e1285ff4d76b5358345d1e00878d28e751"
       }
     },
     "Compliance": {
