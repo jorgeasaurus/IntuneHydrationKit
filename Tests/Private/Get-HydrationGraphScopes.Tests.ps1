@@ -35,6 +35,15 @@ Describe 'Get-HydrationGraphScopes' {
         }
     }
 
+    It 'Should request the device configuration scope for Windows update policies' {
+        InModuleScope IntuneHydrationKit {
+            $scopes = Get-HydrationGraphScopes -Imports @{ windowsUpdates = $true } -Create
+
+            $scopes | Should -Contain 'DeviceManagementConfiguration.ReadWrite.All'
+            $scopes | Should -Not -Contain 'Group.ReadWrite.All'
+        }
+    }
+
     It 'Should include static group owner scopes for create but not delete-only runs' {
         InModuleScope IntuneHydrationKit {
             $createScopes = Get-HydrationGraphScopes -Imports @{ staticGroups = $true } -Create

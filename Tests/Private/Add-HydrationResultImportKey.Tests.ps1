@@ -71,6 +71,7 @@ Describe 'Invoke-IntuneHydration import keys' {
         } -ModuleName IntuneHydrationKit
         Mock Import-IntuneWinGetApp { New-StepResult -Name 'winGet' } -ModuleName IntuneHydrationKit
         Mock Import-IntuneMobileApp { New-StepResult -Name "mobileApp $($Platform -join ',')" } -ModuleName IntuneHydrationKit
+        Mock Import-IntuneWindowsUpdatePolicy { New-StepResult -Name 'windowsUpdate' } -ModuleName IntuneHydrationKit
 
         $script:Run = Invoke-IntuneHydration -TenantId '12345678-1234-1234-1234-123456789abc' -Interactive -Create -All -WhatIf
     }
@@ -86,6 +87,7 @@ Describe 'Invoke-IntuneHydration import keys' {
         @{ Name = 'notification'; ImportKey = 'notificationTemplates' }
         @{ Name = 'appProtection'; ImportKey = 'appProtection' }
         @{ Name = 'enrollment'; ImportKey = 'enrollmentProfiles' }
+        @{ Name = 'windowsUpdate'; ImportKey = 'windowsUpdates' }
         @{ Name = 'conditionalAccess'; ImportKey = 'conditionalAccess' }
         @{ Name = 'preset'; ImportKey = 'presetKey' }
         @{ Name = 'winGet'; ImportKey = 'mobileApps' }

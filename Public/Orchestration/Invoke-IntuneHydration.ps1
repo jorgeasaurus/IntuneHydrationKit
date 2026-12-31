@@ -71,6 +71,8 @@ function Invoke-IntuneHydration {
         Process CIS benchmark baseline policies
     .PARAMETER AppleUpdates
         Process Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS
+    .PARAMETER WindowsUpdates
+        Process Windows update policies (quality updates, including hotpatch)
     .PARAMETER All
         Enable all targets
     .PARAMETER Platform
@@ -251,6 +253,7 @@ function Invoke-IntuneHydration {
         [Parameter(ParameterSetName = 'ServicePrincipal')]
         [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$AppleUpdates,
+        [switch]$WindowsUpdates,
 
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
@@ -347,6 +350,7 @@ function Invoke-IntuneHydration {
             MobileApps            = $MobileApps
             CISBaselines          = $CISBaselines
             AppleUpdates          = $AppleUpdates
+            WindowsUpdates        = $WindowsUpdates
             All                   = $All
             ReportOutputPath      = $ReportOutputPath
             ReportFormats         = $ReportFormats
@@ -687,6 +691,25 @@ function Invoke-IntuneHydration {
             }
             $enrollmentResults = @((Import-IntuneEnrollmentProfile @enrollmentParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'enrollmentProfiles')
             $allResults += $enrollmentResults
+        }
+
+        # Step 9b: Windows Update Policies
+        if ($settings.imports.windowsUpdates) {
+            $null = Update-HydrationGraphTokenIfNeeded
+            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
+            $logParams = @{
+                Message = "Step 9b: $stepAction Windows update policies"
+                Level   = 'Info'
+            }
+            Write-HydrationLog @logParams
+
+            $windowsUpdateParams = @{
+                RemoveExisting = $RemoveExisting
+                WhatIf         = $effectiveWhatIfEnabled
+                Verbose        = $effectiveVerboseEnabled
+            }
+            $windowsUpdateResults = @((Import-IntuneWindowsUpdatePolicy @windowsUpdateParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'windowsUpdates')
+            $allResults += $windowsUpdateResults
         }
 
         # Step 10: Conditional Access Starter Pack

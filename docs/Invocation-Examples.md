@@ -29,6 +29,7 @@ Use `Get-Help Invoke-IntuneHydration -Detailed` for the live source of truth. Th
 | `-DeviceFilters` | Process device filters |
 | `-ConditionalAccess` | Process Conditional Access starter pack |
 | `-MobileApps` | Process mobile apps |
+| `-WindowsUpdates` | Process Windows update policies (quality updates, including hotpatch) |
 | `-All` | Enable all targets |
 | `-Platform` | Filter supported resource types by platform |
 | `-ReportOutputPath` | Write reports to a custom folder |
@@ -227,7 +228,8 @@ Enable only the categories you need:
     "staticGroups": true,
     "deviceFilters": true,
     "conditionalAccess": true,
-    "mobileApps": true
+    "mobileApps": true,
+    "windowsUpdates": true
 }
 ```
 

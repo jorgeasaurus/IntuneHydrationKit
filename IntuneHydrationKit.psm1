@@ -99,6 +99,7 @@ $publicFunctions = @(
     'Import-IntuneEnrollmentProfile',
     'Import-IntuneMobileApp',
     'Import-IntuneNotificationTemplate',
+    'Import-IntuneWindowsUpdatePolicy',
     'Import-IntuneWinGetApp',
     'Initialize-HydrationLogging',
     'Invoke-IntuneHydration',

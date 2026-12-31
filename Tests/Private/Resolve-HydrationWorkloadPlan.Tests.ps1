@@ -19,6 +19,7 @@ Describe 'Get-HydrationWorkloadCatalog' {
             'appProtection'
             'enrollmentProfiles'
             'mobileApps'
+            'windowsUpdates'
             'notificationTemplates'
             'conditionalAccess'
         )

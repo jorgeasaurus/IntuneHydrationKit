@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "moduleVersion": "1.6.2",
   "hashAlgorithm": "sha256 of the text as UTF-8 without BOM and with LF line endings; .png files as raw bytes",
-  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "enrollmentProfiles", "mobileApps", "notificationTemplates", "openIntuneBaseline", "staticGroups"],
+  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "enrollmentProfiles", "mobileApps", "notificationTemplates", "openIntuneBaseline", "staticGroups", "windowsUpdates"],
   "graphScopes": ["Application.Read.All", "DeviceManagementApps.ReadWrite.All", "DeviceManagementConfiguration.ReadWrite.All", "DeviceManagementManagedDevices.ReadWrite.All", "DeviceManagementScripts.ReadWrite.All", "DeviceManagementServiceConfig.ReadWrite.All", "Directory.ReadWrite.All", "Group.ReadWrite.All", "LicenseAssignment.Read.All", "Organization.Read.All", "Policy.Read.All", "Policy.ReadWrite.ConditionalAccess"],
   "win32Upload": {"terminalStateSuffixes":["Failed","TimedOut"],"sameUrlAuthRetryDelaysMs":[2000,4000,8000,16000,16000],"appAttempts":3,"appRemovalWaitDelaysMs":[2000,4000,8000,16000,30000],"renewalRefusedMessage":"SAS renewal can not be started","contentNotCommittedMessage":"cannot be updated before the first content version is committed"},
   "categories": {
@@ -1061,6 +1061,13 @@
       "count": 1,
       "files": {
         "Static-Groups.json": "b4d750764a26850186c71ef659a83e94679b38373cd273aba98e40ec624ef15f"
+      }
+    },
+    "WindowsUpdates": {
+      "count": 2,
+      "files": {
+        "Windows-Quality-Update-Hotpatch.json": "bdeb4c68e2078d4e525fa94fa03f3fe81ff765b85a10e09002c143dfbd25034e",
+        "Windows-Quality-Update-Standard.json": "ca047d597f1ccdec651fa18098c5399330202c2ee9a250b1ec5f4e568f23c6b6"
       }
     }
   }

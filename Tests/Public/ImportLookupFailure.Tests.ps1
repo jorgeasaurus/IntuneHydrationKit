@@ -13,6 +13,7 @@ BeforeDiscovery {
         @{ Name = 'Import-IntuneMobileApp'; Parameters = @{} }
         @{ Name = 'Import-IntuneConditionalAccessPolicy'; Parameters = @{} }
         @{ Name = 'Import-IntuneNotificationTemplate'; Parameters = @{} }
+        @{ Name = 'Import-IntuneWindowsUpdatePolicy'; Parameters = @{} }
     )
 
     $deleteImporters = @(
@@ -25,6 +26,7 @@ BeforeDiscovery {
         @{ Name = 'Import-IntuneMobileApp'; Parameters = @{ RemoveExisting = $true } }
         @{ Name = 'Import-IntuneConditionalAccessPolicy'; Parameters = @{ RemoveExisting = $true } }
         @{ Name = 'Import-IntuneNotificationTemplate'; Parameters = @{ RemoveExisting = $true } }
+        @{ Name = 'Import-IntuneWindowsUpdatePolicy'; Parameters = @{ RemoveExisting = $true } }
     )
 }
 
@@ -105,6 +107,7 @@ Describe 'Import when existing objects cannot be listed' {
     It '<Name> should skip an item read before a later page failed' -ForEach @(
         @{ Name = 'Import-IntuneDeviceFilter' }
         @{ Name = 'Import-IntuneNotificationTemplate' }
+        @{ Name = 'Import-IntuneWindowsUpdatePolicy' }
     ) {
         $script:SeenName = @(& $Name -Confirm:$false -WarningAction SilentlyContinue)[0].Name
         Mock Invoke-MgGraphRequest {

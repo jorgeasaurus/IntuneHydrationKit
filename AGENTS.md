@@ -16,6 +16,7 @@ Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune ten
 - Notification Templates (3 compliance warning templates)
 - Mobile Apps (8 legacy templates plus 28 WinGet Win32 app templates)
 - Conditional Access Starter Pack (21 policies, all disabled by default)
+- Windows Update Policies (2 unassigned quality update policies: standard and hotpatch)
 
 Uses Microsoft Graph API via `Invoke-MgGraphRequest` (only `Microsoft.Graph.Authentication` module required). Most resources are prefixed with `[IHD] ` for instant identification; mobile apps and WinGet apps append ` - [IHD]`. Created objects are tagged with a hydration kit marker for safe deletion.
 
@@ -122,6 +123,7 @@ All JSON templates for import operations:
 - `Templates/MobileApps/` - macOS, Microsoft Store/M365 fallback, and Windows WinGet app templates
 - WinGet app imports are limited to bundled templates. New apps should be requested by issue or added by PR with template metadata.
 - `Templates/Notifications/` - Notification message templates
+- `Templates/WindowsUpdates/` - Windows update policies, routed by `@odata.type` (quality updates, including hotpatch)
 
 ### Build System
 
@@ -160,6 +162,7 @@ The orchestrator (`Invoke-IntuneHydration`) runs 12 steps:
 7. Import/delete notification templates
 8. Import/delete app protection policies (MAM)
 9. Import/delete enrollment profiles (Autopilot, ESP, DEP, Device Prep)
+9b. Import/delete Windows update policies
 10. Import/delete conditional access starter pack (CA policies always disabled on import)
 11. Import/delete mobile apps
 12. Generate summary report
@@ -223,6 +226,7 @@ Key module functions for hydration operations:
 - `Import-IntuneConditionalAccessPolicy` - Import CA policies (always disabled)
 - `Import-IntuneMobileApp` - Import mobile applications
 - `Import-IntuneWinGetApp` - Import WinGet-backed Windows Win32 applications
+- `Import-IntuneWindowsUpdatePolicy` - Import Windows update policies (skipped without the Windows Autopatch entitlement)
 
 Helper functions (Public):
 
