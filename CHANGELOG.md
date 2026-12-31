@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Compliance notification templates for second and final warnings**: Added `Templates/Notifications/Second-Warning.json` (`Second Alert`) and `Templates/Notifications/Final-Warning.json` (`Final Alert`) alongside `First-Warning.json` (`First Alert`), and documented how to attach them to compliance policy scheduled actions (#177).
+
 ## [1.6.2] - 2026-12-29
 
 ### Security

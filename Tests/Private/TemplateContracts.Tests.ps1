@@ -515,6 +515,34 @@ Describe 'Bundled template contracts' {
             $scriptText | Should -Match ([regex]::Escape([string]$rule.SettingName))
         }
     }
+
+    It 'Should include compliance warning notification templates matching the notification schema' {
+        $notifRoot = Join-Path $modulePath 'Templates/Notifications'
+        $notifFiles = @(Get-ChildItem -LiteralPath $notifRoot -Filter '*.json' -File | Sort-Object Name)
+        $expectedTemplates = [ordered]@{
+            'Final-Warning.json'  = @{ DisplayName = 'Final Alert'; Subject = 'Final Warning' }
+            'First-Warning.json'  = @{ DisplayName = 'First Alert'; Subject = 'First Warning' }
+            'Second-Warning.json' = @{ DisplayName = 'Second Alert'; Subject = 'Second Warning' }
+        }
+
+        $notifFiles.Name | Should -Be @($expectedTemplates.Keys)
+
+        foreach ($file in $notifFiles) {
+            $expected = $expectedTemplates[$file.Name]
+            $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 20
+
+            [string]$json.displayName | Should -BeExactly $expected.DisplayName -Because $file.Name
+            [string]$json.brandingOptions | Should -BeExactly 'includeCompanyLogo,includeCompanyName,includeContactInformation' -Because $file.Name
+            @($json.roleScopeTagIds) | Should -Be @('0') -Because $file.Name
+
+            $messages = @($json.localizedMessages)
+            $messages | Should -HaveCount 1 -Because $file.Name
+            $messages[0].isDefault | Should -BeTrue -Because $file.Name
+            [string]$messages[0].locale | Should -BeExactly 'en-US' -Because $file.Name
+            [string]$messages[0].subject | Should -BeExactly $expected.Subject -Because $file.Name
+            [string]::IsNullOrWhiteSpace([string]$messages[0].messageTemplate) | Should -BeFalse -Because $file.Name
+        }
+    }
 }
 
 Describe 'Bundled template @odata.bind contract' {
@@ -696,8 +724,17 @@ Describe 'Bundled template @odata.bind contract' {
         foreach ($file in $notifFiles) {
             $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 100
             [string]::IsNullOrWhiteSpace([string]$json.displayName) | Should -BeFalse -Because $file.FullName
+            [string]::IsNullOrWhiteSpace([string]$json.brandingOptions) | Should -BeFalse -Because $file.FullName
+            if ($json.PSObject.Properties['roleScopeTagIds']) {
+                @($json.roleScopeTagIds | Where-Object { [string]$_ -ne '0' }) | Should -BeNullOrEmpty -Because $file.FullName
+            }
             @($json.localizedMessages).Count | Should -BeGreaterThan 0 -Because $file.FullName
             @($json.localizedMessages | Where-Object { $_.isDefault -eq $true }).Count | Should -BeGreaterThan 0 -Because $file.FullName
+            foreach ($msg in @($json.localizedMessages)) {
+                [string]::IsNullOrWhiteSpace([string]$msg.locale) | Should -BeFalse -Because $file.FullName
+                [string]::IsNullOrWhiteSpace([string]$msg.subject) | Should -BeFalse -Because $file.FullName
+                [string]::IsNullOrWhiteSpace([string]$msg.messageTemplate) | Should -BeFalse -Because $file.FullName
+            }
             $notifNames.Add([string]$json.displayName) | Should -BeTrue -Because "Duplicate Notification template name: $($json.displayName)"
         }
 

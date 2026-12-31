@@ -18,7 +18,7 @@ Import-IntuneNotificationTemplate [[-TemplatePath] <String>] [-RemoveExisting]
 ```
 
 ## DESCRIPTION
-Reads templates from Templates/Notifications and creates notificationMessageTemplates with localized messages.
+Reads templates from Templates/Notifications (including First Alert, Second Alert, and Final Alert compliance warning templates) and creates notificationMessageTemplates with localized messages.
 
 ## EXAMPLES
 
@@ -113,5 +113,12 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 ## OUTPUTS
 
 ## NOTES
+Imported notification templates are not automatically attached to existing compliance policies. To wire them into a compliance policy's escalation schedule in the Microsoft Intune admin center:
+
+1. Review and customize the localized messages under **Devices > Compliance > Notifications**.
+2. Open **Devices > Compliance**, select a compliance policy, and go to **Properties > Actions for noncompliance > Edit**.
+3. Add **Send email to end user** actions for `[IHD] First Alert`, `[IHD] Second Alert`, and `[IHD] Final Alert` with your chosen **Schedule (days after noncompliance)** values (for example, day 0 or 1, day 3, and day 5 or 7 before a block or retire action).
+4. Optionally add **Additional recipients**, then select **Review + save**.
 
 ## RELATED LINKS
+[Actions for noncompliance in Microsoft Intune](https://learn.microsoft.com/en-us/intune/intune-service/protect/actions-for-noncompliance)
