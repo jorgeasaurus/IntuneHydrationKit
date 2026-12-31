@@ -5,7 +5,7 @@ function Test-HydrationCloudPkiCertificationAuthorityReady {
     .PARAMETER CertificationAuthority
         CA object read from Graph.
     .PARAMETER RequiredProperty
-        Property that must have a value, for example certificateDownloadUrl or scepServerUrl.
+        Properties that must have a value, for example certificateDownloadUrl or scepServerUrl.
     .OUTPUTS
         System.Boolean
     #>
@@ -17,13 +17,21 @@ function Test-HydrationCloudPkiCertificationAuthorityReady {
         [object]$CertificationAuthority,
 
         [Parameter(Mandatory)]
-        [string]$RequiredProperty
+        [string[]]$RequiredProperty
     )
 
     if ($null -eq $CertificationAuthority -or [string]::IsNullOrWhiteSpace([string]$CertificationAuthority.id)) {
         return $false
     }
 
-    return ([string]$CertificationAuthority.certificationAuthorityStatus -eq 'active') -and
-    -not [string]::IsNullOrWhiteSpace([string]$CertificationAuthority.$RequiredProperty)
+    if ([string]$CertificationAuthority.certificationAuthorityStatus -ne 'active') {
+        return $false
+    }
+
+    foreach ($property in $RequiredProperty) {
+        if ([string]::IsNullOrWhiteSpace([string]$CertificationAuthority.$property)) {
+            return $false
+        }
+    }
+    return $true
 }

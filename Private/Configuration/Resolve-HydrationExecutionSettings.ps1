@@ -221,6 +221,7 @@ function Resolve-HydrationExecutionSettings {
 
     if ($All.IsPresent) {
         Write-Warning 'The -All parameter includes CIS Baselines. This will significantly increase the number of imported items and import time.'
+        Write-Warning 'The -All parameter includes Cloud PKI. On a tenant with the Cloud PKI license it creates a root and an issuing CA, which can be deleted only after you revoke them.'
     }
 
     if (-not ($importsEnabled.Values -contains $true)) {

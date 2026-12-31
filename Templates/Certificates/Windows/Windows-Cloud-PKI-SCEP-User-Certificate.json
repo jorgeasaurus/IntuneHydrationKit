@@ -6,7 +6,7 @@
     "keyStorageProvider": "useTpmKspOtherwiseUseSoftwareKsp",
     "subjectNameFormat": "custom",
     "subjectNameFormatString": "CN={{UserPrincipalName}}",
-    "subjectAlternativeNameType": "none",
+    "subjectAlternativeNameType": "userPrincipalName",
     "customSubjectAlternativeNames": [
         {
             "sanType": "userPrincipalName",

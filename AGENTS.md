@@ -10,7 +10,7 @@ Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune ten
 - Apple Software Updates (4 DDM policies: latest-version and targeted-version enforcement for macOS and iOS/iPadOS)
 - Compliance Baseline Pack (10 multi-platform policies)
 - Enrollment Profiles (Autopilot, Self-Deploy, ESP, macOS DEP, Device Preparation)
-- Cloud PKI Certificates (root and issuing CA, plus trusted root and SCEP user certificate profiles for Windows, macOS, iOS/iPadOS, Android Enterprise fully managed; requires the Cloud PKI license)
+- Cloud PKI Certificates (root and issuing CA, plus trusted root, trusted issuing CA, and SCEP user certificate profiles for Windows, macOS, iOS/iPadOS, Android Enterprise fully managed; requires the Cloud PKI license)
 - Dynamic Group Suite (50 groups) and Static Groups (5 groups)
 - Device Filters (24 platform, manufacturer, and VM filters)
 - App Protection Policies (8 MAM policies + 2 BYOD baseline policies)
@@ -115,7 +115,7 @@ All JSON templates for import operations:
 - `Templates/AppleUpdates/` - Apple DDM software update policies (MACOS/ and IOS/ folders, imported with `Import-IntuneBaseline -TemplateSetName AppleUpdates`; targeted-version templates keep `REPLACE_*` placeholders and are skipped until filled in)
 - `Templates/Compliance/` - Platform compliance policies (Windows, iOS, macOS, Android, Linux)
 - `Templates/Enrollment/` - Autopilot, ESP, macOS DEP, and Device Preparation profiles
-- `Templates/Certificates/` - Cloud PKI CA templates (`CloudPKI/`) and one trusted root certificate and SCEP profile per platform folder (`Windows/`, `macOS/`, `iOS/`, `Android/`), imported with `Import-IntuneCloudPki`; CA IDs, the root certificate, and the SCEP URL are resolved at runtime
+- `Templates/Certificates/` - Cloud PKI CA templates (`CloudPKI/`) and per platform folder (`Windows/`, `macOS/`, `iOS/`, `Android/`) a trusted root certificate, a trusted issuing CA certificate, and a SCEP profile, imported with `Import-IntuneCloudPki`; a trusted certificate template names its CA through `certFileName` (`Cloud-PKI-Root-CA.cer` maps to `CloudPKI/Cloud-PKI-Root-CA.json`); CA IDs, CA certificates, and the SCEP URL are resolved at runtime
 - `Templates/DynamicGroups/` - OS, Manufacturer, and Autopilot group definitions
 - `Templates/StaticGroups/` - Assigned groups (Update Ring Pilot, UAT)
 - `Templates/Filters/` - Device filter definitions

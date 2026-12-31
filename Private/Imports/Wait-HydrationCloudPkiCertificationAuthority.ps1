@@ -1,7 +1,7 @@
 function Wait-HydrationCloudPkiCertificationAuthority {
     <#
     .SYNOPSIS
-        Waits until a Cloud PKI certification authority is active and exposes a property its dependents need
+        Waits until a Cloud PKI certification authority is active and exposes the properties its dependents need
     .DESCRIPTION
         A new certification authority may not be active, or may not return its certificate download URL or
         SCEP server URL, right after the create. Reads the CA again after each delay until it is active and
@@ -10,7 +10,7 @@ function Wait-HydrationCloudPkiCertificationAuthority {
     .PARAMETER CertificationAuthority
         CA object returned by the create or the list.
     .PARAMETER RequiredProperty
-        Property the dependents need, for example certificateDownloadUrl or scepServerUrl.
+        Properties the dependents need, for example certificateDownloadUrl or scepServerUrl.
     .PARAMETER DelaySeconds
         Delays before each read.
     .OUTPUTS
@@ -23,7 +23,7 @@ function Wait-HydrationCloudPkiCertificationAuthority {
         [object]$CertificationAuthority,
 
         [Parameter(Mandatory)]
-        [string]$RequiredProperty,
+        [string[]]$RequiredProperty,
 
         [Parameter()]
         [int[]]$DelaySeconds = @(5, 10, 15, 30, 60)

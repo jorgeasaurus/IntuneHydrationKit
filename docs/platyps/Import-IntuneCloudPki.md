@@ -22,8 +22,10 @@ Reads templates from Templates/Certificates and creates, in dependency order:
 
 1. The Cloud PKI root CA (CloudPKI folder, cloudCertificationAuthorityType rootCertificationAuthority).
 2. The Cloud PKI issuing CA, anchored to the root CA by its ID.
-3. One trusted certificate profile per platform folder, holding the public root CA certificate.
-4. One SCEP certificate profile per platform folder, pointing at the issuing CA SCEP server URL and linked to the trusted certificate profile of the same folder.
+3. Trusted certificate profiles per platform folder, holding the public root CA and issuing CA certificates.
+   A trusted certificate template names its CA through certFileName (Cloud-PKI-Root-CA.cer for
+   CloudPKI/Cloud-PKI-Root-CA.json).
+4. One SCEP certificate profile per platform folder, pointing at the issuing CA SCEP server URL and linked to the root CA trusted certificate profile of the same folder.
 
 CA and trusted certificate references are resolved at runtime. Profiles are created unassigned. Templates hold no private keys or secrets; Cloud PKI keeps the CA keys.
 

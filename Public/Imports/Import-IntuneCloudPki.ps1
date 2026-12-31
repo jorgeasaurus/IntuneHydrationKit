@@ -6,9 +6,11 @@ function Import-IntuneCloudPki {
         Reads templates from Templates/Certificates and creates, in dependency order:
         1. The Cloud PKI root CA (CloudPKI folder, cloudCertificationAuthorityType rootCertificationAuthority).
         2. The Cloud PKI issuing CA, anchored to the root CA by its ID.
-        3. One trusted certificate profile per platform folder, holding the public root CA certificate.
+        3. Trusted certificate profiles per platform folder, holding the public root CA and issuing CA certificates.
+           A trusted certificate template names its CA through certFileName (Cloud-PKI-Root-CA.cer for
+           CloudPKI/Cloud-PKI-Root-CA.json).
         4. One SCEP certificate profile per platform folder, pointing at the issuing CA SCEP server URL and
-           linked to the trusted certificate profile of the same folder.
+           linked to the root CA trusted certificate profile of the same folder.
 
         CA and trusted certificate references are resolved at runtime. Profiles are created unassigned.
         Templates hold no private keys or secrets; Cloud PKI keeps the CA keys.
@@ -130,6 +132,7 @@ function Import-IntuneCloudPki {
                 ResultType = $resultType
                 Name       = "$($script:ImportPrefix)$($template.displayName)"
                 LegacyName = [string]$template.displayName
+                CertSource = $null
             })
     }
 
@@ -142,6 +145,25 @@ function Import-IntuneCloudPki {
     }
     $rootEntry = $rootEntries | Select-Object -First 1
     $issuingEntry = $issuingEntries | Select-Object -First 1
+
+    # A trusted certificate profile holds the certificate of the CA template whose file name matches its
+    # certFileName, for example Cloud-PKI-Root-CA.cer for CloudPKI/Cloud-PKI-Root-CA.json.
+    $caKindByFileName = @{}
+    foreach ($caEntry in @(@($rootEntry, $issuingEntry) | Where-Object { $_ })) {
+        $caKindByFileName[$caEntry.File.BaseName] = $caEntry.Kind
+    }
+    foreach ($trustedEntry in @($entries | Where-Object { $_.Kind -eq 'TrustedRoot' })) {
+        $certBaseName = [System.IO.Path]::GetFileNameWithoutExtension([string]$trustedEntry.Template.certFileName)
+        if ($certBaseName -and $caKindByFileName.ContainsKey($certBaseName)) {
+            $trustedEntry.CertSource = $caKindByFileName[$certBaseName]
+            continue
+        }
+
+        Write-HydrationLog -Message "  Failed: $($trustedEntry.File.Name) - certFileName does not name a CA template" -Level Warning
+        $results += New-HydrationResult -Name $trustedEntry.Name -Path $trustedEntry.File.FullName -Type $trustedType -Action 'Failed' -Status "certFileName must name a CA template in the $caFolderName folder, for example Cloud-PKI-Root-CA.cer"
+        [void]$entries.Remove($trustedEntry)
+    }
+
     $profileEntries = @($entries | Where-Object { $_.Kind -in @('TrustedRoot', 'Scep') })
     $platformFolders = @($profileEntries | ForEach-Object { $_.Folder } | Sort-Object -Unique)
 
@@ -172,6 +194,10 @@ function Import-IntuneCloudPki {
                     -not $_.'@odata.type' -or $_.'@odata.type' -eq $Entry.OdataType
                 }
             })
+        if ($Entry.Kind -in @('RootCA', 'IssuingCA')) {
+            # A CA is never adopted on its name alone: a dependent anchored to an admin's CA could not be removed.
+            return Select-HydrationExistingMatch -Candidates $typedCandidates -Name $Entry.Name -RequireTagged
+        }
         return Select-HydrationExistingMatch -Candidates $typedCandidates -Name $Entry.Name -LegacyName $Entry.LegacyName -PreferTagged
     }
 
@@ -257,7 +283,14 @@ function Import-IntuneCloudPki {
             }
             $tenantCas = @(Get-GraphPagedResults -Uri $caUri)
         } catch {
-            $results += New-HydrationLookupFailedResult -Name 'Cloud PKI CAs' -Type $caType -Delete -ErrorRecord $_
+            $caListError = $_
+            # Without the license the tenant has no Cloud PKI CAs to read; that is not a failed delete.
+            if (-not (Test-HydrationCloudPkiLicense).IsLicensed) {
+                Write-HydrationLog -Message '  Skipped: Cloud PKI CAs - Microsoft Cloud PKI license is missing' -Level Info
+                $results += New-HydrationResult -Name 'Cloud PKI CAs' -Type $caType -Action 'Skipped' -Status 'Skipped: Microsoft Cloud PKI license is missing, so there are no Cloud PKI CAs to delete'
+                return $results
+            }
+            $results += New-HydrationLookupFailedResult -Name 'Cloud PKI CAs' -Type $caType -Delete -ErrorRecord $caListError
             return $results
         }
 
@@ -423,7 +456,7 @@ function Import-IntuneCloudPki {
             [object]$IssuerState,
 
             [Parameter(Mandatory)]
-            [string]$RequiredProperty
+            [string[]]$RequiredProperty
         )
 
         if ($caListFailed) {
@@ -435,6 +468,14 @@ function Import-IntuneCloudPki {
         if ($existing) {
             Write-HydrationLog -Message "  Skipped: $($Entry.Name)" -Level Info
             $resultList.Add((New-HydrationResult -Name $Entry.Name -Id $existing.id -Path $Entry.File.FullName -Type $caType -Action 'Skipped' -Status 'Already exists'))
+            if ([string]$existing.certificationAuthorityStatus -in @('revoked', 'paused')) {
+                $hint = if ($existing.certificationAuthorityStatus -eq 'revoked') {
+                    'Run the delete to remove it, then run the hydration again'
+                } else {
+                    'Resume it in the Intune admin center (Tenant administration > Cloud PKI), then run the hydration again'
+                }
+                return New-DependencyState 'Unavailable' $null "'$($Entry.Name)' is $($existing.certificationAuthorityStatus). $hint"
+            }
             if ($WhatIfPreference) {
                 return New-DependencyState 'Pending' $existing $null
             }
@@ -442,7 +483,7 @@ function Import-IntuneCloudPki {
             if (Test-HydrationCloudPkiCertificationAuthorityReady -CertificationAuthority $ready -RequiredProperty $RequiredProperty) {
                 return New-DependencyState 'Ready' $ready $null
             }
-            return New-DependencyState 'Unavailable' $null "'$($Entry.Name)' is not active yet (status '$($ready.certificationAuthorityStatus)'). Run the hydration again"
+            return New-DependencyState 'Unavailable' $null "'$($Entry.Name)' is not ready yet (status '$($ready.certificationAuthorityStatus)'). Run the hydration again"
         }
 
         if ($IssuerState -and $IssuerState.State -eq 'Pending' -and -not $WhatIfPreference) {
@@ -553,7 +594,7 @@ function Import-IntuneCloudPki {
         $missingCaState
     }
     $issuingState = if ($issuingEntry) {
-        Invoke-CertificationAuthorityEntry -Entry $issuingEntry -IssuerState $rootState -RequiredProperty 'scepServerUrl'
+        Invoke-CertificationAuthorityEntry -Entry $issuingEntry -IssuerState $rootState -RequiredProperty 'scepServerUrl', 'certificateDownloadUrl'
     } else {
         $missingCaState
     }
@@ -573,26 +614,33 @@ function Import-IntuneCloudPki {
         $trustedEntries = @($folderEntries | Where-Object { $_.Kind -eq 'TrustedRoot' })
         $scepEntries = @($folderEntries | Where-Object { $_.Kind -eq 'Scep' })
 
-        if ($trustedEntries.Count -gt 1) {
+        $duplicateSources = @($trustedEntries | Group-Object -Property CertSource | Where-Object { $_.Count -gt 1 })
+        if ($duplicateSources.Count -gt 0) {
             foreach ($entry in $folderEntries) {
-                $resultList.Add((New-HydrationResult -Name $entry.Name -Path $entry.File.FullName -Type $entry.ResultType -Action 'Failed' -Status "The $folder folder must hold at most one trusted root certificate template"))
+                $resultList.Add((New-HydrationResult -Name $entry.Name -Path $entry.File.FullName -Type $entry.ResultType -Action 'Failed' -Status "The $folder folder must hold at most one trusted certificate template per CA"))
             }
             continue
         }
 
-        $trustedState = New-DependencyState 'Unavailable' $null "no trusted root certificate template in the $folder folder"
-        if ($trustedEntries.Count -eq 1) {
-            $trustedState = Invoke-ProfileEntry -Entry $trustedEntries[0] -Dependencies @($rootState) -Prepare {
+        $trustedStates = @{
+            RootCA    = New-DependencyState 'Unavailable' $null "no trusted root certificate template in the $folder folder"
+            IssuingCA = New-DependencyState 'Unavailable' $null "no trusted issuing CA certificate template in the $folder folder"
+        }
+        foreach ($trustedEntry in $trustedEntries) {
+            $caState = if ($trustedEntry.CertSource -eq 'RootCA') { $rootState } else { $issuingState }
+            $trustedStates[$trustedEntry.CertSource] = Invoke-ProfileEntry -Entry $trustedEntry -Dependencies @($caState) -Prepare {
                 param($body)
-                Set-BodyProperty -Body $body -Name 'trustedRootCertificate' -Value (Get-HydrationCloudPkiCertificateContent -CertificateDownloadUrl ([string]$rootState.Object.certificateDownloadUrl))
+                Set-BodyProperty -Body $body -Name 'trustedRootCertificate' -Value (Get-HydrationCloudPkiCertificateContent -CertificateDownloadUrl ([string]$caState.Object.certificateDownloadUrl))
             }
         }
 
+        # The SCEP profile links the trusted certificate of the root CA that anchors the issuing CA.
+        $rootTrustedState = $trustedStates['RootCA']
         foreach ($scepEntry in $scepEntries) {
-            $null = Invoke-ProfileEntry -Entry $scepEntry -Dependencies @($issuingState, $trustedState) -Prepare {
+            $null = Invoke-ProfileEntry -Entry $scepEntry -Dependencies @($issuingState, $rootTrustedState) -Prepare {
                 param($body)
                 Set-BodyProperty -Body $body -Name 'scepServerUrls' -Value @([string]$issuingState.Object.scepServerUrl)
-                Set-BodyProperty -Body $body -Name 'rootCertificate@odata.bind' -Value "$graphBaseUri/beta/deviceManagement/deviceConfigurations('$($trustedState.Object.id)')"
+                Set-BodyProperty -Body $body -Name 'rootCertificate@odata.bind' -Value "$graphBaseUri/beta/deviceManagement/deviceConfigurations('$($rootTrustedState.Object.id)')"
             }
         }
     }
