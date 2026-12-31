@@ -1,10 +1,13 @@
 function Import-HydrationDepEnrollmentProfile {
     <#
     .SYNOPSIS
-        Creates a macOS DEP enrollment profile from a template.
+        Creates an Apple ADE (DEP) enrollment profile from a template.
     .DESCRIPTION
-        Skips creation when any profile with a matching prefixed or legacy name
-        exists under any DEP token, or when no Apple DEP token is configured.
+        Supports both macOS (#microsoft.graph.depMacOSEnrollmentProfile) and iOS/iPadOS
+        (#microsoft.graph.depIOSEnrollmentProfile) Automated Device Enrollment templates.
+        Resolves the Apple Business Manager enrollment token at runtime, skips creation when
+        no token is configured, and skips when a matching prefixed or legacy profile already
+        exists under any token.
     .PARAMETER Template
         Parsed enrollment template object.
     .PARAMETER ProfileName
@@ -31,35 +34,52 @@ function Import-HydrationDepEnrollmentProfile {
         [string]$TemplateFile
     )
 
+    $odataType = [string]$Template.'@odata.type'
+    $isIOSProfile = $odataType -eq '#microsoft.graph.depIOSEnrollmentProfile'
+    $resultType = if ($isIOSProfile) { 'IOSDEPEnrollmentProfile' } else { 'MacOSDEPEnrollmentProfile' }
+    $platformLabel = if ($isIOSProfile) { 'iOS/iPadOS' } else { 'macOS' }
+
     try {
         $depTokens = Get-GraphPagedResults -Uri "beta/deviceManagement/depOnboardingSettings"
+
+        if (-not $depTokens -or $depTokens.Count -eq 0) {
+            Write-HydrationLog -Message "  Skipped: $ProfileName - No Apple Business Manager (DEP) token configured" -Level Warning
+            return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type $resultType -Action 'Skipped' -Status 'No DEP token configured'
+        }
 
         # Flatten profiles across all DEP tokens, then apply the canonical match policy
         $allDepProfiles = @(foreach ($depToken in $depTokens) {
                 Get-GraphPagedResults -Uri "beta/deviceManagement/depOnboardingSettings/$($depToken.id)/enrollmentProfiles" | ForEach-Object { $_ }
             })
-        $existingMatch = Select-HydrationExistingMatch -Candidates $allDepProfiles -Name $ProfileName -LegacyName $TemplateBaseName -PreferTagged
+        $candidateProfiles = if (-not [string]::IsNullOrWhiteSpace($odataType)) {
+            @($allDepProfiles | Where-Object { -not $_.'@odata.type' -or [string]$_.'@odata.type' -eq $odataType })
+        } else {
+            $allDepProfiles
+        }
+        $existingMatch = Select-HydrationExistingMatch -Candidates $candidateProfiles -Name $ProfileName -LegacyName $TemplateBaseName -PreferTagged
 
         if ($existingMatch) {
             Write-HydrationLog -Message "  Skipped: $ProfileName" -Level Info
-            return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'MacOSDEPEnrollmentProfile' -Id $existingMatch.id -Action 'Skipped' -Status 'Already exists'
+            return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type $resultType -Id $existingMatch.id -Action 'Skipped' -Status 'Already exists'
         }
 
-        if ($depTokens.Count -eq 0) {
-            Write-HydrationLog -Message "  Skipped: $ProfileName - No Apple DEP token configured" -Level Warning
-            return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'MacOSDEPEnrollmentProfile' -Action 'Skipped' -Status 'No DEP token configured'
-        }
-
-        if (-not $PSCmdlet.ShouldProcess($ProfileName, "Create macOS DEP enrollment profile")) {
+        if (-not $PSCmdlet.ShouldProcess($ProfileName, "Create $platformLabel DEP enrollment profile")) {
             Write-HydrationLog -Message "  WouldCreate: $ProfileName" -Level Info
-            return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'MacOSDEPEnrollmentProfile' -Action 'WouldCreate' -Status 'DryRun'
+            return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type $resultType -Action 'WouldCreate' -Status 'DryRun'
         }
 
-        # Apply prefix and hydration tag
-        $Template.displayName = $ProfileName
-        $Template.description = New-HydrationDescription -ExistingText $Template.description
+        # Clone template and apply prefix and hydration tag without mutating caller input
+        $payload = Copy-DeepObject -InputObject $Template
+        $descriptionText = New-HydrationDescription -ExistingText $payload.description
+        if ($payload -is [System.Collections.IDictionary]) {
+            $payload['displayName'] = $ProfileName
+            $payload['description'] = $descriptionText
+        } else {
+            $payload | Add-Member -NotePropertyName 'displayName' -NotePropertyValue $ProfileName -Force
+            $payload | Add-Member -NotePropertyName 'description' -NotePropertyValue $descriptionText -Force
+        }
 
-        $jsonBody = $Template | ConvertTo-Json -Depth 10
+        $jsonBody = $payload | ConvertTo-Json -Depth 10
 
         # Create profile under the first DEP token
         $depTokenId = $depTokens[0].id
@@ -69,11 +89,11 @@ function Import-HydrationDepEnrollmentProfile {
         $newProfile = Invoke-HydrationGraphCreate -Uri "beta/deviceManagement/depOnboardingSettings/$depTokenId/enrollmentProfiles" -Body $jsonBody -ContentType "application/json" -OutputType PSObject -ErrorAction Stop
 
         Write-HydrationLog -Message "  Created: $ProfileName" -Level Info
-        return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'MacOSDEPEnrollmentProfile' -Id $newProfile.id -Action 'Created' -Status 'Success'
+        return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type $resultType -Id $newProfile.id -Action 'Created' -Status 'Success'
     } catch {
         $errorDetail = Get-GraphErrorDetail -ErrorRecord $_
         $errMessage = $errorDetail.Message
         Write-HydrationLog -Message "  Failed: $ProfileName - $errMessage" -Level Warning
-        return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type 'MacOSDEPEnrollmentProfile' -Action 'Failed' -Status $errMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+        return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type $resultType -Action 'Failed' -Status $errMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
     }
 }

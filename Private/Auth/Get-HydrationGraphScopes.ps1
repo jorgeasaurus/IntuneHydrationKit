@@ -54,6 +54,9 @@ function Get-HydrationGraphScopes {
         mobileApps            = @('DeviceManagementApps.ReadWrite.All')
         cisBaselines          = @('DeviceManagementConfiguration.ReadWrite.All')
         appleUpdates          = @('DeviceManagementConfiguration.ReadWrite.All')
+        maintenanceWindows    = @('DeviceManagementConfiguration.ReadWrite.All')
+        remediations          = @('DeviceManagementScripts.ReadWrite.All')
+        windowsUpdates        = @('DeviceManagementConfiguration.ReadWrite.All')
         cloudPki              = @('DeviceManagementConfiguration.ReadWrite.All')
     }
 

@@ -33,7 +33,7 @@ BeforeAll {
     $payload = ConvertTo-SmokeBase64Url -Text (@{ tid = $SmokeOfflineTenantId; appid = $script:ClientId; roles = @(Get-SmokeRequiredRole) } | ConvertTo-Json -Compress)
     $script:Token = ConvertTo-SecureString -String "$header.$payload.offline" -AsPlainText -Force
 
-    $collections = @((Get-SmokeCollection).Path) + @('organization', 'subscribedSkus', 'servicePrincipals')
+    $collections = @((Get-SmokeCollection).Path) + @('organization', 'subscribedSkus', 'servicePrincipals', 'deviceManagement/depOnboardingSettings')
     $script:SmokeOfflineTenant = New-HostileTenant -Collection $collections
     $null = Add-HostileTenantObject -Tenant $SmokeOfflineTenant -Collection 'organization' -Object @{ id = $SmokeOfflineTenantId; displayName = 'Smoke Offline Tenant' }
     $null = Add-HostileTenantObject -Tenant $SmokeOfflineTenant -Collection 'subscribedSkus' -Object @{

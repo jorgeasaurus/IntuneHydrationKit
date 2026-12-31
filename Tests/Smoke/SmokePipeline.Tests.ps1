@@ -451,9 +451,15 @@ Describe 'The module offline mode end to end' {
         @($module | Where-Object finding) | Should -HaveCount 0
     }
 
-    It 'Classifies the macOS DEP delete skip as expected in both delete phases' {
+    It 'Classifies the Apple ADE create skips as expected when no DEP token is configured' {
+        foreach ($name in 'iOS and iPadOS ADE Enrollment Profile', 'macOS ADE Enrollment Profile') {
+            $record = @(Get-ClassificationRecord -Slice core -Phase create -Name $name)
+            $record | Should -HaveCount 1
+            $record[0].outcome | Should -Be 'skipped-gated'
+            $record[0].verdict | Should -Be 'expected'
+        }
         foreach ($phase in 'delete-plan', 'delete') {
-            @(Get-ClassificationRecord -Slice core -Phase $phase -Name 'macOS DEP enrollment profiles')[0].verdict | Should -Be 'expected'
+            @(Get-ClassificationRecord -Slice core -Phase $phase -Name 'macOS DEP enrollment profiles') | Should -HaveCount 0
         }
     }
 

@@ -143,6 +143,8 @@ if ($Phase -eq 'create') {
         'mobileApps|MobileApp'                          = 'deviceAppManagement/mobileApps'
         'mobileApps|WinGetWin32App'                     = 'deviceAppManagement/mobileApps'
         'mobileApps|WinGetRemediation'                  = 'deviceManagement/deviceHealthScripts'
+        'remediations|Remediation'                      = 'deviceManagement/deviceHealthScripts'
+        'windowsUpdates|WindowsFeatureUpdateProfile'    = 'deviceManagement/windowsFeatureUpdateProfiles'
     }
     $created = @((Read-SmokeJson -Path $resultsPath)['items'] | Where-Object { $_['outcome'] -eq 'created' -and $_['id'] } | ForEach-Object {
             [ordered]@{ category = $_['category']; objectType = $collectionOfType["$($_['category'])|$($_['objectType'])"]; id = $_['id']; rawName = $_['rawName']; url = $null }

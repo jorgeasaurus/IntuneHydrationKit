@@ -48,7 +48,7 @@
 .PARAMETER NotificationTemplates
     Process notification templates
 .PARAMETER EnrollmentProfiles
-    Process enrollment profiles (Autopilot, ESP)
+    Process enrollment profiles (Windows Autopilot, ESP, Device Preparation, and Apple ADE for iOS/iPadOS and macOS)
 .PARAMETER DynamicGroups
     Process dynamic groups
 .PARAMETER StaticGroups
@@ -65,6 +65,12 @@
     Process Apple declarative device management (DDM) software update policies
 .PARAMETER CloudPki
     Process the Microsoft Cloud PKI root and issuing CA with trusted certificate and SCEP certificate profiles
+.PARAMETER MaintenanceWindows
+    Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later)
+.PARAMETER Remediations
+    Process Windows remediation script packages (device health scripts)
+.PARAMETER WindowsUpdates
+    Process Windows update policies (feature updates)
 .PARAMETER All
     Enable all targets
 .PARAMETER Platform
@@ -219,6 +225,21 @@ param(
     [Parameter(ParameterSetName = 'ServicePrincipal')]
     [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$CloudPki,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$MaintenanceWindows,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$Remediations,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$WindowsUpdates,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]

@@ -8,7 +8,7 @@ schema: 2.0.0
 # Import-IntuneBaseline
 
 ## SYNOPSIS
-Imports OpenIntuneBaseline or Apple software update policies from bundled templates
+Imports OpenIntuneBaseline, Apple software update, or Windows maintenance window policies from bundled templates
 
 ## SYNTAX
 
@@ -20,7 +20,8 @@ Import-IntuneBaseline [[-BaselinePath] <String>] [[-TenantId] <String>] [[-Platf
 
 ## DESCRIPTION
 Imports OpenIntuneBaseline policies from the Templates/OpenIntuneBaseline directory, or
-Apple declarative device management (DDM) software update policies from Templates/AppleUpdates.
+Apple declarative device management (DDM) software update policies from Templates/AppleUpdates, or
+Windows update maintenance window policies from Templates/MaintenanceWindows.
 Templates with unfilled placeholders (such as REPLACE_TARGET_OS_VERSION) are skipped.
 Supports Settings Catalog, Device Configuration, Compliance, and Update policies.
 
@@ -125,9 +126,9 @@ Accept wildcard characters: False
 ```
 
 ### -TemplateSetName
-Bundled template set to import: OpenIntuneBaseline (default) or AppleUpdates.
+Bundled template set to import: OpenIntuneBaseline (default), AppleUpdates, or MaintenanceWindows.
 Sets the default BaselinePath and the names used in logs and results.
-AppleUpdates results use the type 'AppleUpdates/<OS>/<folder>' and 'AppleUpdatesPolicy'.
+Sets other than OpenIntuneBaseline use the result type '<TemplateSetName>/<OS>/<folder>' and '<TemplateSetName>Policy'.
 
 ```yaml
 Type: String

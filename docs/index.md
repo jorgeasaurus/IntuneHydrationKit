@@ -49,6 +49,7 @@ Import commands:
 - [Import-IntuneConditionalAccessPolicy](platyps/Import-IntuneConditionalAccessPolicy.md)
 - [Import-IntuneMobileApp](platyps/Import-IntuneMobileApp.md)
 - [Import-IntuneWinGetApp](platyps/Import-IntuneWinGetApp.md)
+- [Import-IntuneRemediation](platyps/Import-IntuneRemediation.md)
 
 Helpers:
 

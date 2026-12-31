@@ -86,6 +86,15 @@ function Resolve-HydrationExecutionSettings {
         [switch]$CloudPki,
 
         [Parameter()]
+        [switch]$MaintenanceWindows,
+
+        [Parameter()]
+        [switch]$Remediations,
+
+        [Parameter()]
+        [switch]$WindowsUpdates,
+
+        [Parameter()]
         [switch]$All,
 
         [Parameter()]
@@ -217,6 +226,9 @@ function Resolve-HydrationExecutionSettings {
         cisBaselines          = $All.IsPresent -or $CISBaselines.IsPresent
         appleUpdates          = $All.IsPresent -or $AppleUpdates.IsPresent
         cloudPki              = $All.IsPresent -or $CloudPki.IsPresent
+        maintenanceWindows    = $All.IsPresent -or $MaintenanceWindows.IsPresent
+        remediations          = $All.IsPresent -or $Remediations.IsPresent
+        windowsUpdates        = $All.IsPresent -or $WindowsUpdates.IsPresent
     }
 
     if ($All.IsPresent) {

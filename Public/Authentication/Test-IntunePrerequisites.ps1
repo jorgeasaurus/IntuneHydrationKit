@@ -43,6 +43,7 @@
     $notes = [System.Collections.Generic.List[object]]::new()
     $riskBasedPolicyNames = @()
     $conditionalAccessSelected = $Imports.Count -eq 0 -or ($Imports.ContainsKey('conditionalAccess') -and $Imports.conditionalAccess)
+    $windowsUpdatesSelected = $Imports.ContainsKey('windowsUpdates') -and $Imports.windowsUpdates
 
     $requiredScopes = if ($RequiredScopes) {
         $RequiredScopes
@@ -118,6 +119,13 @@
                         'Block all agent users from accessing resources'
                         'Block high risk agent identities from accessing resources'
                     )
+                })
+        }
+
+        if ($windowsUpdatesSelected -and -not (Test-WindowsAutopatchLicense -EnabledPlans $enabledPlans)) {
+            $notes.Add([PSCustomObject]@{
+                    Message     = 'Windows Autopatch license not detected. Windows feature update templates will be skipped (requires Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 Business Premium, or Microsoft 365 F3).'
+                    DetailLines = @()
                 })
         }
 
