@@ -76,6 +76,53 @@ Describe 'Test-EndpointPrivilegeManagementLicense' {
         Test-EndpointPrivilegeManagementLicense | Should -BeFalse
     }
 
+    It 'Should return $false when the Intune-EPM plan is <ProvisioningStatus> on SKU <SkuPartNumber> with other provisioned plans' -ForEach @(
+        @{ SkuPartNumber = 'Microsoft_Intune_Suite'; ProvisioningStatus = 'Disabled' }
+        @{ SkuPartNumber = 'Microsoft_Intune_Suite'; ProvisioningStatus = 'PendingActivation' }
+        @{ SkuPartNumber = 'SPE_E5'; ProvisioningStatus = 'Disabled' }
+    ) {
+        Mock -CommandName Invoke-MgGraphRequest -MockWith {
+            @{
+                value = @(
+                    @{
+                        skuPartNumber    = $SkuPartNumber
+                        capabilityStatus = 'Enabled'
+                        servicePlans     = @(
+                            @{ servicePlanName = 'Intune-EPM'; provisioningStatus = $ProvisioningStatus }
+                            @{ servicePlanName = 'INTUNE_A'; provisioningStatus = 'Success' }
+                        )
+                    }
+                )
+            }
+        }
+
+        Test-EndpointPrivilegeManagementLicense | Should -BeFalse
+    }
+
+    It 'Should return $true when a disabled Intune-EPM plan on one SKU is covered by an active EPM add-on' {
+        Mock -CommandName Invoke-MgGraphRequest -MockWith {
+            @{
+                value = @(
+                    @{
+                        skuPartNumber    = 'SPE_E5'
+                        capabilityStatus = 'Enabled'
+                        servicePlans     = @(
+                            @{ servicePlanName = 'Intune-EPM'; provisioningStatus = 'Disabled' }
+                            @{ servicePlanName = 'INTUNE_A'; provisioningStatus = 'Success' }
+                        )
+                    }
+                    @{
+                        skuPartNumber    = 'Microsoft_Intune_EPM_Standalone'
+                        capabilityStatus = 'Enabled'
+                        servicePlans     = @(@{ servicePlanName = 'Intune-EPM'; provisioningStatus = 'Success' })
+                    }
+                )
+            }
+        }
+
+        Test-EndpointPrivilegeManagementLicense | Should -BeTrue
+    }
+
     It 'Should return $false when the SKU is suspended' {
         Mock -CommandName Invoke-MgGraphRequest -MockWith { New-SubscribedSkuResponse -SkuPartNumber 'SPE_E5' -ServicePlanName 'INTUNE_A' -CapabilityStatus 'Suspended' }
 

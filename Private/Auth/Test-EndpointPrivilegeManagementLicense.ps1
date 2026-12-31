@@ -10,7 +10,9 @@ function Test-EndpointPrivilegeManagementLicense {
 
         The add-on and Intune Suite carry the Intune-EPM service plan. Microsoft 365 E5 SKUs
         are matched by SKU part number, because the published service plan list for E5 does
-        not include Intune-EPM.
+        not include Intune-EPM. A SKU that does carry an Intune-EPM plan only counts when
+        that plan is provisioned, so a disabled or pending Intune-EPM plan on an E5 or Intune
+        Suite SKU is not masked by the SKU's other provisioned plans.
     .EXAMPLE
         Test-EndpointPrivilegeManagementLicense
         Returns $true if a compatible license is found, $false otherwise
@@ -37,11 +39,25 @@ function Test-EndpointPrivilegeManagementLicense {
     )
 
     try {
-        $enabledPlans = Get-HydrationEnabledServicePlan
+        $plans = Get-HydrationEnabledServicePlan -IncludeUnprovisioned
+        $provisionedPlans = @($plans | Where-Object { $_.ProvisioningStatus -eq 'Success' })
 
-        foreach ($plan in $enabledPlans) {
-            if ($plan.ServicePlanName -in $epmServicePlans -or $plan.SkuPartNumber -in $epmSkuPartNumbers) {
-                Write-Verbose "Found Endpoint Privilege Management compatible license: $($plan.ServicePlanName) in SKU $($plan.SkuPartNumber)"
+        $epmPlan = $provisionedPlans | Where-Object { $_.ServicePlanName -in $epmServicePlans } | Select-Object -First 1
+        if ($epmPlan) {
+            Write-Verbose "Found Endpoint Privilege Management compatible license: $($epmPlan.ServicePlanName) in SKU $($epmPlan.SkuPartNumber)"
+            return $true
+        }
+
+        # SKUs that carry an Intune-EPM plan which is not provisioned (Disabled, PendingActivation, ...)
+        $skusWithInactiveEpmPlan = @(
+            $plans |
+                Where-Object { $_.ServicePlanName -in $epmServicePlans -and $_.ProvisioningStatus -ne 'Success' } |
+                ForEach-Object { $_.SkuPartNumber }
+        )
+
+        foreach ($plan in $provisionedPlans) {
+            if ($plan.SkuPartNumber -in $epmSkuPartNumbers -and $plan.SkuPartNumber -notin $skusWithInactiveEpmPlan) {
+                Write-Verbose "Found Endpoint Privilege Management compatible license: SKU $($plan.SkuPartNumber)"
                 return $true
             }
         }

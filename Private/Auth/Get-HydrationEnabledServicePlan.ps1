@@ -6,12 +6,18 @@ function Get-HydrationEnabledServicePlan {
         Queries beta/subscribedSkus and returns one object per active service plan where
         the parent SKU has capabilityStatus 'Enabled' or 'Warning' (grace period) and the
         plan has provisioningStatus 'Success'.
+    .PARAMETER IncludeUnprovisioned
+        Also return plans on active SKUs whose provisioningStatus is not 'Success'
+        (for example Disabled or PendingActivation), so callers can tell a disabled plan
+        apart from a plan the SKU does not carry.
     .OUTPUTS
-        PSCustomObject[] with ServicePlanName and SkuPartNumber properties.
+        PSCustomObject[] with ServicePlanName, SkuPartNumber, and ProvisioningStatus properties.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject[]])]
-    param()
+    param(
+        [switch]$IncludeUnprovisioned
+    )
 
     if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
         $null = Update-HydrationGraphTokenIfNeeded
@@ -25,10 +31,15 @@ function Get-HydrationEnabledServicePlan {
         }
 
         foreach ($plan in @($sku.servicePlans)) {
-            if ($plan.provisioningStatus -eq 'Success' -and -not [string]::IsNullOrWhiteSpace([string]$plan.servicePlanName)) {
+            if ([string]::IsNullOrWhiteSpace([string]$plan.servicePlanName)) {
+                continue
+            }
+
+            if ($IncludeUnprovisioned -or $plan.provisioningStatus -eq 'Success') {
                 $enabledPlans.Add([PSCustomObject]@{
-                        ServicePlanName = [string]$plan.servicePlanName
-                        SkuPartNumber   = [string]$sku.skuPartNumber
+                        ServicePlanName    = [string]$plan.servicePlanName
+                        SkuPartNumber      = [string]$sku.skuPartNumber
+                        ProvisioningStatus = [string]$plan.provisioningStatus
                     })
             }
         }
