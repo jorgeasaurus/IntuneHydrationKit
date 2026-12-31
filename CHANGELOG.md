@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Apple update results have their own type**: Results from the `AppleUpdates` set use the type `AppleUpdates/<OS>/IntuneManagement`, and `AppleUpdatesPolicy` for created and deleted policies, so reports keep them apart from OpenIntuneBaseline (#166).
 - **Compliance notification templates for second and final warnings**: Added `Templates/Notifications/Second-Warning.json` (`Second Alert`) and `Templates/Notifications/Final-Warning.json` (`Final Alert`) alongside `First-Warning.json` (`First Alert`), and documented how to attach them to compliance policy scheduled actions (#177).
 - **Windows feature update policies**: Added bundled Windows 11 25H2 and 26H2 feature update templates under `Templates/WindowsUpdates/` (`Windows-Feature-Update-25H2.json` and `Windows-Feature-Update-26H2.json`), the `Import-IntuneWindowsUpdatePolicy` importer, `windowsUpdates` workload registration, `-WindowsUpdates` parameter support, and Windows Autopatch entitlement checks that skip with a clear message when the required license is missing (#168).
+- **OpenIntuneBaseline iOS v1.0 beta templates**: Bundled the 9 OpenIntuneBaseline iOS v1.0 beta policies (compliance, Enterprise SSO, device security restrictions, and DDM software updates) under `Templates/OpenIntuneBaseline/IOS/`, pinned to upstream commit `1cca2509f5d50ae9fcaa651c0aaf27dd82b827cb` on `ios-v1.0-beta` with `IOS/PolicyManifest.json` and upstream GPL-3.0 license (`IOS/LICENSE.txt`) (#170).
 
 ## [1.6.2] - 2026-12-29
 

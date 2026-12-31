@@ -81,6 +81,7 @@
           "channel": "beta",
           "releaseDate": "2026-10-15",
           "branch": "ios-v1.0-beta",
+          "commit": "1cca2509f5d50ae9fcaa651c0aaf27dd82b827cb",
           "tag": null,
           "url": "https://github.com/SkipToTheEndpoint/OpenIntuneBaseline/tree/ios-v1.0-beta",
           "prerelease": true
