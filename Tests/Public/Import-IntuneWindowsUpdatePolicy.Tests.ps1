@@ -170,6 +170,7 @@ Describe 'Import-IntuneWindowsUpdatePolicy' {
     Context 'Delete Mode (-RemoveExisting)' {
         BeforeEach {
             Mock Write-HydrationLog { } -ModuleName IntuneHydrationKit
+            Mock Test-WindowsAutopatchLicense { $true } -ModuleName IntuneHydrationKit
             Mock Invoke-MgGraphRequest {
                 @{
                     value             = @(
@@ -225,6 +226,23 @@ Describe 'Import-IntuneWindowsUpdatePolicy' {
             $results[0].Action | Should -Be 'Deleted'
             $script:deletedItems | Should -HaveCount 1
             $script:deletedItems[0].Id | Should -Be 'kit-25h2'
+        }
+
+        It 'Should be a clean no-op without listing feature update profiles when the Autopatch license is missing' {
+            Mock Test-WindowsAutopatchLicense { $false } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                throw 'Response status code does not indicate success: Forbidden (403)'
+            } -ModuleName IntuneHydrationKit
+            Mock Invoke-GraphBatchOperation {
+                throw 'Must not batch delete when license is missing'
+            } -ModuleName IntuneHydrationKit
+
+            $results = @(Import-IntuneWindowsUpdatePolicy -RemoveExisting -Confirm:$false)
+
+            $results | Should -HaveCount 0
+            Should -Invoke Test-WindowsAutopatchLicense -ModuleName IntuneHydrationKit -Times 1 -Exactly
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0 -Exactly
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0 -Exactly
         }
     }
 

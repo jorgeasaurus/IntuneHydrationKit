@@ -275,6 +275,8 @@ Describe 'Delete mode removes all same-named hydration duplicates in a single ru
             return @{ value = @(); '@odata.nextLink' = $null }
         } -ModuleName IntuneHydrationKit
 
+        Mock Test-WindowsAutopatchLicense { $true } -ModuleName IntuneHydrationKit
+
         $script:deletedWinUpdIds = [System.Collections.Generic.List[string]]::new()
         Mock Invoke-GraphBatchOperation {
             param($Items)

@@ -77,7 +77,7 @@ function Import-IntuneWindowsUpdatePolicy {
                 if ($odataType -and $typeRouting.ContainsKey($odataType)) {
                     $route = $typeRouting[$odataType]
                     if (-not $deleteEndpointMap.Contains($route.Endpoint)) {
-                        $deleteEndpointMap[$route.Endpoint] = $route.ResultType
+                        $deleteEndpointMap[$route.Endpoint] = $route
                     }
                 }
             } catch {
@@ -88,14 +88,32 @@ function Import-IntuneWindowsUpdatePolicy {
         if ($deleteEndpointMap.Count -eq 0) {
             foreach ($route in $typeRouting.Values) {
                 if (-not $deleteEndpointMap.Contains($route.Endpoint)) {
-                    $deleteEndpointMap[$route.Endpoint] = $route.ResultType
+                    $deleteEndpointMap[$route.Endpoint] = $route
                 }
             }
         }
 
+        # Graph rejects listing Autopatch-gated collections (400/403/404) on unlicensed tenants, and such a tenant
+        # cannot hold kit policies there, so skip the lookup instead of reporting a lookup failure.
+        $hasAutopatchLicense = $null
+
         $policiesByEndpoint = [ordered]@{}
         foreach ($endpoint in $deleteEndpointMap.Keys) {
-            $resultType = $deleteEndpointMap[$endpoint]
+            $route = $deleteEndpointMap[$endpoint]
+            $resultType = $route.ResultType
+
+            if ($route.RequiresAutopatch) {
+                if ($null -eq $hasAutopatchLicense) {
+                    Write-Verbose 'Checking Windows Autopatch license...'
+                    $hasAutopatchLicense = Test-WindowsAutopatchLicense
+                }
+
+                if (-not $hasAutopatchLicense) {
+                    Write-HydrationLog -Message "  Skipped delete lookup: $endpoint - Missing Windows Autopatch license" -Level Info
+                    continue
+                }
+            }
+
             $existingPolicyList = [System.Collections.Generic.List[object]]::new()
             $seenPolicyIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 

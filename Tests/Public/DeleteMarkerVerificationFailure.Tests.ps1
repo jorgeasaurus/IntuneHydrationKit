@@ -193,6 +193,8 @@ Describe 'Delete marker verification failures preserve structured Graph error de
             return @{ value = @() }
         } -ModuleName IntuneHydrationKit
 
+        Mock Test-WindowsAutopatchLicense { $true } -ModuleName IntuneHydrationKit
+
         $results = @(Import-IntuneWindowsUpdatePolicy -TemplatePath $dir -Platform Windows -RemoveExisting -WarningAction SilentlyContinue)
 
         $failed = @($results | Where-Object { $_.Action -eq 'Failed' })
