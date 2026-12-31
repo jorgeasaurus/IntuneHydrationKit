@@ -202,14 +202,19 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             @($Events | Where-Object { $_ -like 'run *' }) | Should -Be @("run vc_redist.$Expected.exe")
         }
 
-        It 'Should fall back to the x64 package on ARM64 when the bundle has no ARM64 package' {
+        It 'Should fall back to the x64 package and its VC++ runtime on ARM64 when the bundle has no ARM64 package' {
             $env:PROCESSOR_ARCHITECTURE = 'ARM64'
             $script:BundleSource = $script:X64OnlyBundleZip
 
             Get-WinGetExecutablePath | Should -Be $WinGetExe
 
             Get-Content -Path $WinGetExe | Should -Be 'stub x64'
-            $DownloadUris[0] | Should -Be 'https://aka.ms/vs/17/release/vc_redist.arm64.exe'
+            $DownloadUris | Should -Be @(
+                'https://aka.ms/vs/17/release/vc_redist.arm64.exe'
+                'https://aka.ms/getwinget'
+                'https://aka.ms/vs/17/release/vc_redist.x64.exe'
+            )
+            @($Events | Where-Object { $_ -like 'run *' }) | Should -Be @('run vc_redist.arm64.exe', 'run vc_redist.x64.exe')
         }
 
         It 'Should check both signatures before use and remove the staging folder' {

@@ -158,6 +158,25 @@ function Get-WinGetExecutablePath {
             }
         }
 
+        function Install-VCRedist {
+            [CmdletBinding()]
+            param(
+                [Parameter(Mandatory)]
+                [string]`$Architecture
+            )
+
+            `$vcRedistFileName = "vc_redist.`$Architecture.exe"
+            `$vcRedistPath = Join-Path -Path `$stagingRoot -ChildPath `$vcRedistFileName
+            try {
+                Invoke-WinGetBootstrapDownload -Uri "https://aka.ms/vs/17/release/`$vcRedistFileName" -OutFile `$vcRedistPath
+                Assert-MicrosoftSignature -Path `$vcRedistPath
+                `$vcRedist = Start-Process -FilePath `$vcRedistPath -ArgumentList '/q /norestart' -Wait -PassThru
+                `$null = $LogFunctionName -Message "VC++ bootstrap exited with code `$(`$vcRedist.ExitCode)."
+            } catch {
+                `$null = $LogFunctionName -Message "VC++ bootstrap failed: `$(`$_.Exception.Message)" -Level 'WARN'
+            }
+        }
+
         function Protect-WinGetBootstrapLock {
             [CmdletBinding()]
             param(
@@ -181,8 +200,6 @@ function Get-WinGetExecutablePath {
             Where-Object { -not [string]::IsNullOrWhiteSpace(`$_) } |
             Select-Object -First 1
         `$bootstrapArchitecture = if (`$osArchitecture -eq 'ARM64') { 'arm64' } else { 'x64' }
-        `$vcRedistFileName = "vc_redist.`$bootstrapArchitecture.exe"
-        `$vcRedistPath = Join-Path -Path `$stagingRoot -ChildPath `$vcRedistFileName
 
         # Intune can run two scripts at the same time, and both use these folders. A lock file is used and not
         # a global mutex, because a standard user could create the mutex first and block SYSTEM.
@@ -220,19 +237,16 @@ function Get-WinGetExecutablePath {
                 `$null = New-Item -Path `$directoryPath -ItemType Directory -Force
             }
 
-            try {
-                Invoke-WinGetBootstrapDownload -Uri "https://aka.ms/vs/17/release/`$vcRedistFileName" -OutFile `$vcRedistPath
-                Assert-MicrosoftSignature -Path `$vcRedistPath
-                `$vcRedist = Start-Process -FilePath `$vcRedistPath -ArgumentList '/q /norestart' -Wait -PassThru
-                `$null = $LogFunctionName -Message "VC++ bootstrap exited with code `$(`$vcRedist.ExitCode)."
-            } catch {
-                `$null = $LogFunctionName -Message "VC++ bootstrap failed: `$(`$_.Exception.Message)" -Level 'WARN'
-            }
+            `$null = Install-VCRedist -Architecture `$bootstrapArchitecture
 
             Invoke-WinGetBootstrapDownload -Uri 'https://aka.ms/getwinget' -OutFile `$bundlePath
             Assert-MicrosoftSignature -Path `$bundlePath
             [System.IO.Compression.ZipFile]::ExtractToDirectory(`$bundlePath, `$bundleExtractPath)
             `$msixPath = Get-AppInstallerMsixPath -Path `$bundleExtractPath -Architecture `$bootstrapArchitecture
+            if (`$bootstrapArchitecture -eq 'arm64' -and `$msixPath.Name -notlike '*_arm64*') {
+                # The emulated x64 winget.exe needs the x64 VC++ runtime.
+                `$null = Install-VCRedist -Architecture 'x64'
+            }
 
             if (Test-Path -Path `$machineWingetRoot) {
                 Remove-Item -Path `$machineWingetRoot -Recurse -Force -ErrorAction SilentlyContinue
