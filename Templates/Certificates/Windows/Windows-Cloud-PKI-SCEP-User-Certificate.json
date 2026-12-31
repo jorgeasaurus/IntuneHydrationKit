@@ -1,0 +1,31 @@
+{
+    "@odata.type": "#microsoft.graph.windows81SCEPCertificateProfile",
+    "displayName": "Windows - Cloud PKI SCEP User Certificate",
+    "description": "SCEP client authentication user certificate issued by the Cloud PKI issuing CA. The SCEP server URL and trusted root certificate are linked when the profile is created",
+    "certificateStore": "user",
+    "keyStorageProvider": "useTpmKspOtherwiseUseSoftwareKsp",
+    "subjectNameFormat": "custom",
+    "subjectNameFormatString": "CN={{UserPrincipalName}}",
+    "subjectAlternativeNameType": "userPrincipalName",
+    "customSubjectAlternativeNames": [
+        {
+            "sanType": "userPrincipalName",
+            "name": "{{UserPrincipalName}}"
+        }
+    ],
+    "certificateValidityPeriodValue": 1,
+    "certificateValidityPeriodScale": "years",
+    "renewalThresholdPercentage": 20,
+    "keyUsage": "keyEncipherment,digitalSignature",
+    "keySize": "size2048",
+    "hashAlgorithm": "sha2",
+    "extendedKeyUsages": [
+        {
+            "name": "Client Authentication",
+            "objectIdentifier": "1.3.6.1.5.5.7.3.2"
+        }
+    ],
+    "roleScopeTagIds": [
+        "0"
+    ]
+}

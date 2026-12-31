@@ -69,6 +69,20 @@ Describe 'Get-HydrationGraphScopes' {
         }
     }
 
+    It 'Should include the Cloud PKI CA scope only when cloudPki is selected' {
+        InModuleScope IntuneHydrationKit {
+            $createScopes = Get-HydrationGraphScopes -Imports @{ cloudPki = $true } -Create
+            $deleteScopes = Get-HydrationGraphScopes -Imports @{ cloudPki = $true } -Delete
+            $otherScopes = Get-HydrationGraphScopes -Imports @{ deviceFilters = $true } -Create
+
+            $createScopes | Should -Contain 'DeviceManagementCloudCA.ReadWrite.All'
+            $createScopes | Should -Contain 'DeviceManagementConfiguration.ReadWrite.All'
+            $deleteScopes | Should -Contain 'DeviceManagementCloudCA.ReadWrite.All'
+            $otherScopes | Should -Not -Contain 'DeviceManagementCloudCA.ReadWrite.All'
+            Get-HydrationGraphScopes | Should -Not -Contain 'DeviceManagementCloudCA.ReadWrite.All'
+        }
+    }
+
     It 'Should include DeviceManagementScripts.ReadWrite.All when remediations is selected' {
         InModuleScope IntuneHydrationKit {
             $scopes = Get-HydrationGraphScopes -Imports @{ remediations = $true } -Create

@@ -21,6 +21,7 @@ Use `Get-Help Invoke-IntuneHydration -Detailed` for the live source of truth. Th
 | `-CISBaselines` | Process bundled CIS baseline policies |
 | `-AppleUpdates` | Process Apple DDM software update policies (macOS, iOS/iPadOS) |
 | `-EndpointPrivilegeManagement` | Process Windows Endpoint Privilege Management elevation settings and elevation rules policies |
+| `-CloudPki` | Process the Cloud PKI root and issuing CA with trusted certificate and SCEP profiles (requires the Cloud PKI license) |
 | `-MaintenanceWindows` | Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later) |
 | `-ComplianceTemplates` | Process compliance templates |
 | `-AppProtection` | Process app protection policies |
@@ -224,6 +225,7 @@ Enable only the categories you need:
     "cisBaselines": true,
     "appleUpdates": true,
     "endpointPrivilegeManagement": true,
+    "cloudPki": false,
     "maintenanceWindows": true,
     "complianceTemplates": true,
     "appProtection": true,

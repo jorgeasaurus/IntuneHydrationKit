@@ -33,7 +33,8 @@
         "appleUpdates": false,
         "remediations": false,
         "endpointPrivilegeManagement": false,
-        "maintenanceWindows": false
+        "maintenanceWindows": false,
+        "cloudPki": false
     },
     "mobileApps": {
         "presetId": null,

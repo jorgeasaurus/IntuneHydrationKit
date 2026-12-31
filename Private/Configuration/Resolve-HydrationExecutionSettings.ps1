@@ -83,6 +83,9 @@ function Resolve-HydrationExecutionSettings {
         [switch]$AppleUpdates,
 
         [Parameter()]
+        [switch]$CloudPki,
+
+        [Parameter()]
         [switch]$MaintenanceWindows,
 
         [Parameter()]
@@ -225,6 +228,7 @@ function Resolve-HydrationExecutionSettings {
         mobileApps            = $All.IsPresent -or $MobileApps.IsPresent
         cisBaselines          = $All.IsPresent -or $CISBaselines.IsPresent
         appleUpdates          = $All.IsPresent -or $AppleUpdates.IsPresent
+        cloudPki              = $All.IsPresent -or $CloudPki.IsPresent
         maintenanceWindows    = $All.IsPresent -or $MaintenanceWindows.IsPresent
         remediations          = $All.IsPresent -or $Remediations.IsPresent
         endpointPrivilegeManagement = $All.IsPresent -or $EndpointPrivilegeManagement.IsPresent
@@ -233,6 +237,7 @@ function Resolve-HydrationExecutionSettings {
 
     if ($All.IsPresent) {
         Write-Warning 'The -All parameter includes CIS Baselines. This will significantly increase the number of imported items and import time.'
+        Write-Warning 'The -All parameter includes Cloud PKI. On a tenant with the Cloud PKI license it creates a root and an issuing CA, which can be deleted only after you revoke them.'
     }
 
     if (-not ($importsEnabled.Values -contains $true)) {

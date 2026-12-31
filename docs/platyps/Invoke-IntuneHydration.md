@@ -29,7 +29,7 @@ Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] -ClientId <Stri
  -ClientSecret <SecureString> [-Environment <String>] [-Create] [-Delete] [-Force] [-OpenIntuneBaseline]
  [-ComplianceTemplates] [-AppProtection] [-NotificationTemplates] [-EnrollmentProfiles] [-DynamicGroups]
  [-StaticGroups] [-DeviceFilters] [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates]
- [-Remediations] [-MaintenanceWindows] [-EndpointPrivilegeManagement] [-WindowsUpdates] [-All]
+ [-Remediations] [-MaintenanceWindows] [-EndpointPrivilegeManagement] [-WindowsUpdates] [-CloudPki] [-All]
  [-Platform <String[]>] [-ReportOutputPath <String>] [-ReportFormats <String[]>]
  [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
@@ -40,7 +40,7 @@ Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] [-Interactive] 
  [-Create] [-Delete] [-Force] [-OpenIntuneBaseline] [-ComplianceTemplates] [-AppProtection]
  [-NotificationTemplates] [-EnrollmentProfiles] [-DynamicGroups] [-StaticGroups] [-DeviceFilters]
  [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-Remediations] [-MaintenanceWindows]
- [-EndpointPrivilegeManagement] [-WindowsUpdates] [-All]
+ [-EndpointPrivilegeManagement] [-WindowsUpdates] [-CloudPki] [-All]
  [-Platform <String[]>] [-ReportOutputPath <String>]
  [-ReportFormats <String[]>] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
@@ -450,6 +450,21 @@ Accept wildcard characters: False
 
 ### -AppleUpdates
 Process Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: ServicePrincipal, Interactive
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -CloudPki
+Process the Microsoft Cloud PKI root and issuing CA with trusted certificate and SCEP certificate profiles (requires the Cloud PKI license).
 
 ```yaml
 Type: SwitchParameter
