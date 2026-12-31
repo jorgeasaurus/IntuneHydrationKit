@@ -118,4 +118,16 @@ Describe 'Update-TemplateCatalogManifest' {
 
         (Invoke-CatalogScript -Root $root -CheckOnly).ExitCode | Should -Be 0
     }
+
+    It 'Should give the same hash for CRLF and LF copies of bundled PowerShell scripts' {
+        $root = New-CatalogFixture -Name 'ScriptLineEndings'
+        $remDir = Join-Path $root 'Templates/Remediations/Windows-Sample'
+        New-Item -Path $remDir -ItemType Directory -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $remDir 'detect.ps1'), "Write-Output 'ok'`nexit 0`n", [System.Text.UTF8Encoding]::new($false))
+        (Invoke-CatalogScript -Root $root).ExitCode | Should -Be 0
+
+        [System.IO.File]::WriteAllText((Join-Path $remDir 'detect.ps1'), "Write-Output 'ok'`r`nexit 0`r`n", [System.Text.UTF8Encoding]::new($false))
+
+        (Invoke-CatalogScript -Root $root -CheckOnly).ExitCode | Should -Be 0
+    }
 }

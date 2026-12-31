@@ -19,6 +19,7 @@ Describe 'Get-HydrationWorkloadCatalog' {
             'appProtection'
             'enrollmentProfiles'
             'mobileApps'
+            'remediations'
             'notificationTemplates'
             'conditionalAccess'
         )
@@ -70,6 +71,7 @@ Describe 'Resolve-HydrationWorkloadPlan' {
     It 'Should disable imports whose selected platforms are unsupported' {
         $imports = @{
             mobileApps            = $true
+            remediations          = $true
             deviceFilters         = $true
             appProtection         = $true
             enrollmentProfiles    = $true
@@ -85,6 +87,7 @@ Describe 'Resolve-HydrationWorkloadPlan' {
         $result = Resolve-HydrationWorkloadPlan -Imports $imports -Platforms Linux
 
         $result.Imports.mobileApps | Should -BeFalse
+        $result.Imports.remediations | Should -BeFalse
         $result.Imports.deviceFilters | Should -BeFalse
         $result.Imports.appProtection | Should -BeFalse
         $result.Imports.enrollmentProfiles | Should -BeFalse

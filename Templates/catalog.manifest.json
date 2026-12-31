@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "moduleVersion": "1.6.2",
   "hashAlgorithm": "sha256 of the text as UTF-8 without BOM and with LF line endings; .png files as raw bytes",
-  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "enrollmentProfiles", "mobileApps", "notificationTemplates", "openIntuneBaseline", "staticGroups"],
+  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "enrollmentProfiles", "mobileApps", "notificationTemplates", "openIntuneBaseline", "remediations", "staticGroups"],
   "graphScopes": ["Application.Read.All", "DeviceManagementApps.ReadWrite.All", "DeviceManagementConfiguration.ReadWrite.All", "DeviceManagementManagedDevices.ReadWrite.All", "DeviceManagementScripts.ReadWrite.All", "DeviceManagementServiceConfig.ReadWrite.All", "Directory.ReadWrite.All", "Group.ReadWrite.All", "LicenseAssignment.Read.All", "Organization.Read.All", "Policy.Read.All", "Policy.ReadWrite.ConditionalAccess"],
   "win32Upload": {"terminalStateSuffixes":["Failed","TimedOut"],"sameUrlAuthRetryDelaysMs":[2000,4000,8000,16000,16000],"appAttempts":3,"appRemovalWaitDelaysMs":[2000,4000,8000,16000,30000],"renewalRefusedMessage":"SAS renewal can not be started","contentNotCommittedMessage":"cannot be updated before the first content version is committed"},
   "categories": {
@@ -1056,6 +1056,17 @@
         "WINDOWS365/IntuneManagement/SettingsCatalog/Win365 - OIB - Device Security - D - Connectivity Settings - v1.0.json": "e27b4a786f33eb129cff785403569392c30f0edff805e16939517b5313c08261",
         "WINDOWS365/IntuneManagement/SettingsCatalog/Win365 - OIB - Device Security - D - Resource Redirection - v1.0.json": "5a2bdb4c0b7ddb2b3d0821f1e96b924e4d24638d3b69599080a3cc9c17ece63e",
         "releases.json": "eed1384023506c4c0fd2d94e8364c7dc38f0c4f5aa8a8022e559de7b0906ec03"
+      }
+    },
+    "Remediations": {
+      "count": 6,
+      "files": {
+        "Windows-Disk-Cleanup/Windows-Disk-Cleanup.json": "f1e8ae7c8a7200d39cededc4f344cdf63d95d083966ed121201ac5a905ce3bab",
+        "Windows-Disk-Cleanup/detect.ps1": "a1b83f44333417c5526955155db38d3801e5e518921a52f4dbb18af8eca74ea8",
+        "Windows-Disk-Cleanup/remediate.ps1": "fbbe84153bf1329f5eeaeb8c13b9abc098c2634ddf41e18d9aa9cf0df59e17d3",
+        "Windows-Time-Sync/Windows-Time-Sync.json": "a5b79d6724ba6fdd3d654b3801b4f0117473750268b9ac4227e690d67258d97f",
+        "Windows-Time-Sync/detect.ps1": "f65de66b1be79c649bec668d2393ecca44bab47c69baf03e84ef6aa62b134784",
+        "Windows-Time-Sync/remediate.ps1": "e1a0790046064cc3f478f60bb2f9a9749d0b9dbd663a77e773f917c92827eb8f"
       }
     },
     "StaticGroups": {

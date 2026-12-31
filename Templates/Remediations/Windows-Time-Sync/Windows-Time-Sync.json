@@ -1,0 +1,17 @@
+{
+    "@odata.type": "#microsoft.graph.deviceHealthScript",
+    "displayName": "Windows - Time Synchronization",
+    "description": "Detects when the Windows Time service (W32Time) is not running or is using an unsynchronized local clock and triggers a time resynchronization.",
+    "publisher": "Intune Hydration Kit",
+    "runAs32Bit": false,
+    "runAsAccount": "system",
+    "enforceSignatureCheck": false,
+    "roleScopeTagIds": [
+        "0"
+    ],
+    "isGlobalScript": false,
+    "detectionScriptParameters": [],
+    "remediationScriptParameters": [],
+    "detectionScriptFile": "detect.ps1",
+    "remediationScriptFile": "remediate.ps1"
+}

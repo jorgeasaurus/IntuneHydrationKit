@@ -15,6 +15,7 @@ Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune ten
 - App Protection Policies (8 MAM policies + 2 BYOD baseline policies)
 - Notification Templates (3 compliance warning templates)
 - Mobile Apps (8 legacy templates plus 28 WinGet Win32 app templates)
+- Windows Remediations (2 unassigned device health script packages: Disk Cleanup and Time Synchronization, with bundled detection and remediation scripts)
 - Conditional Access Starter Pack (23 policies, all disabled by default)
 
 Uses Microsoft Graph API via `Invoke-MgGraphRequest` (only `Microsoft.Graph.Authentication` module required). Most resources are prefixed with `[IHD] ` for instant identification; mobile apps and WinGet apps append ` - [IHD]`. Created objects are tagged with a hydration kit marker for safe deletion.
@@ -122,6 +123,7 @@ All JSON templates for import operations:
 - `Templates/MobileApps/` - macOS, Microsoft Store/M365 fallback, and Windows WinGet app templates
 - WinGet app imports are limited to bundled templates. New apps should be requested by issue or added by PR with template metadata.
 - `Templates/Notifications/` - Notification message templates
+- `Templates/Remediations/` - Windows remediation script packages (`Windows-Disk-Cleanup/` and `Windows-Time-Sync/`, each bundling its policy JSON with `detect.ps1` and `remediate.ps1`, created unassigned via `Import-IntuneRemediation`)
 
 ### Build System
 
@@ -223,6 +225,7 @@ Key module functions for hydration operations:
 - `Import-IntuneConditionalAccessPolicy` - Import CA policies (always disabled)
 - `Import-IntuneMobileApp` - Import mobile applications
 - `Import-IntuneWinGetApp` - Import WinGet-backed Windows Win32 applications
+- `Import-IntuneRemediation` - Import Windows remediation script packages (device health scripts, unassigned)
 
 Helper functions (Public):
 
@@ -248,6 +251,7 @@ Private helper functions:
 - `Test-HydrationKitObject` - Check if object was created by this kit (via description marker)
 - `Get-ObfuscatedTenantId` - Obfuscate tenant ID for logging
 - `Test-WindowsDriverUpdateLicense` - Pre-check for Windows E3/E5 license for driver updates
+- `Test-WindowsRemediationLicense` - Pre-check for Windows Enterprise E3/E5, Education A3/A5, or VDA license for Intune Remediations
 - `Get-PremiumP2ServicePlans` - Check for Azure AD Premium P2 license
 - `Test-ConditionalAccessPolicyRequiresP2` - Detect CA policies needing P2 license
 - `Test-ConditionalAccessPolicyRequiresPreview` - Detect CA policies needing preview features
