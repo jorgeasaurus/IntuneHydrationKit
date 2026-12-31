@@ -15,7 +15,7 @@ Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune ten
 - App Protection Policies (8 MAM policies + 2 BYOD baseline policies)
 - Notification Templates (3 compliance warning templates)
 - Mobile Apps (8 legacy templates plus 28 WinGet Win32 app templates)
-- Conditional Access Starter Pack (21 policies, all disabled by default)
+- Conditional Access Starter Pack (23 policies, all disabled by default)
 - Windows Update Policies (2 unassigned quality update policies: standard and hotpatch)
 
 Uses Microsoft Graph API via `Invoke-MgGraphRequest` (only `Microsoft.Graph.Authentication` module required). Most resources are prefixed with `[IHD] ` for instant identification; mobile apps and WinGet apps append ` - [IHD]`. Created objects are tagged with a hydration kit marker for safe deletion.
