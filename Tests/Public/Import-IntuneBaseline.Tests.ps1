@@ -307,6 +307,21 @@ Describe 'Import-IntuneBaseline' {
             $result[0].Status | Should -Be 'Already exists'
             Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
         }
+
+        It 'Should plan all bundled macOS v2.0-beta policies in WhatIf mode without Graph writes' {
+            Mock Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest { return @{ value = @() } } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneBaseline -Platform macOS -TenantId '00000000-0000-0000-0000-000000000001' -WhatIf)
+
+            $result | Should -HaveCount 19
+            @($result | Where-Object { $_.Action -ne 'WouldCreate' }) | Should -BeNullOrEmpty
+            @($result | Where-Object { $_.TemplatePath -like 'OpenIntuneBaseline/MACOS/IntuneManagement/SettingsCatalog/*' }) | Should -HaveCount 16
+            @($result | Where-Object { $_.TemplatePath -like 'OpenIntuneBaseline/MACOS/IntuneManagement/CompliancePolicies/*' }) | Should -HaveCount 3
+            @($result | Where-Object { $_.Name -like '*MacOS - OIB - SC - * - v2.0' }) | Should -HaveCount 16
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0 -ParameterFilter { $Method -and $Method -ne 'GET' }
+        }
     }
 
     Context 'RemoveExisting Mode' {
