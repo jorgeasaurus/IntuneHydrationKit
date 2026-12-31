@@ -929,9 +929,11 @@
       }
     },
     "Notifications": {
-      "count": 1,
+      "count": 3,
       "files": {
-        "First-Warning.json": "8b38fa8786cdb111ed85f6a015ab336578900882cabd261d74cc95e0061b1631"
+        "Final-Warning.json": "fcaa095c8d3f51cb71555fcac71cd0428c5a62c35a3fd922a4fdfc139233e1b5",
+        "First-Warning.json": "8b38fa8786cdb111ed85f6a015ab336578900882cabd261d74cc95e0061b1631",
+        "Second-Warning.json": "e91581a693284e71e88ca122a08da0ffc79a58cc0a0bb364265222f79adbea72"
       }
     },
     "OpenIntuneBaseline": {

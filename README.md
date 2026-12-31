@@ -61,9 +61,20 @@ These counts reflect the bundled template set at the time of the latest validate
 | App Protection | 8 | MAM policies following [Microsoft's App Protection Framework](https://learn.microsoft.com/en-us/intune/intune-service/apps/app-protection-framework) (Level 1-3 for iOS and Android) |
 | Mobile Apps | 8 | Bundled legacy mobile app templates (macOS Edge, macOS M365 Apps, Windows M365 Apps, plus Windows Store templates for Adobe Acrobat Reader DC, Company Portal, PowerShell, Spotify, and WhatsApp) |
 | WinGet Win32 Apps | 28 | [Bundled Windows WinGet app catalog](#windows-winget-app-catalog) packaged as Intune Win32 apps |
-| Notification Templates | 1 | Notification message templates for compliance and enrollment |
+| Notification Templates | 3 | Compliance notification message templates (First Alert, Second Alert, Final Alert) |
 | Enrollment Profiles | 4 | Autopilot deployment profiles, Enrollment Status Page, and Autopilot device preparation |
 | Conditional Access | 21 | [Starter pack policy templates](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policy-common) (created disabled) |
+
+#### Attaching Compliance Notification Templates
+
+The kit imports three compliance notification message templates unassigned (`[IHD] First Alert`, `[IHD] Second Alert`, and `[IHD] Final Alert`) so you can review message text and grace periods before notifying users. Existing compliance policy templates are not modified automatically.
+
+To attach them to a compliance policy's scheduled actions in the Microsoft Intune admin center (see [Actions for noncompliance](https://learn.microsoft.com/en-us/intune/intune-service/protect/actions-for-noncompliance)):
+
+1. Review and customize the message text under **Devices > Compliance > Notifications**.
+2. Open **Devices > Compliance**, select a compliance policy, and go to **Properties > Actions for noncompliance > Edit**.
+3. Keep **Mark device noncompliant** (for example, `0` days) and add **Send email to end user** actions for each escalation stage, selecting `[IHD] First Alert`, `[IHD] Second Alert`, and `[IHD] Final Alert` with your desired **Schedule (days after noncompliance)** (for example, `0` or `1` day for First Alert, `3` days for Second Alert, and `5` or `7` days for Final Alert before a block or retire action).
+4. Optionally add **Additional recipients**, then select **Review + save**.
 
 ---
 

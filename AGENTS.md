@@ -13,7 +13,7 @@ Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune ten
 - Dynamic Group Suite (50 groups) and Static Groups (5 groups)
 - Device Filters (24 platform, manufacturer, and VM filters)
 - App Protection Policies (8 MAM policies + 2 BYOD baseline policies)
-- Notification Templates
+- Notification Templates (3 compliance warning templates)
 - Mobile Apps (8 legacy templates plus 28 WinGet Win32 app templates)
 - Conditional Access Starter Pack (21 policies, all disabled by default)
 
