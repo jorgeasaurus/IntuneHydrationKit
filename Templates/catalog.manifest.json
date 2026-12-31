@@ -1064,9 +1064,9 @@
       "files": {
         "Windows-Disk-Cleanup/Windows-Disk-Cleanup.json": "f1e8ae7c8a7200d39cededc4f344cdf63d95d083966ed121201ac5a905ce3bab",
         "Windows-Disk-Cleanup/detect.ps1": "a1b83f44333417c5526955155db38d3801e5e518921a52f4dbb18af8eca74ea8",
-        "Windows-Disk-Cleanup/remediate.ps1": "995d9c0a3cec004e5850966591edee2937cba2650226d1325f1d534d98305c0e",
+        "Windows-Disk-Cleanup/remediate.ps1": "fbbe84153bf1329f5eeaeb8c13b9abc098c2634ddf41e18d9aa9cf0df59e17d3",
         "Windows-Time-Sync/Windows-Time-Sync.json": "a5b79d6724ba6fdd3d654b3801b4f0117473750268b9ac4227e690d67258d97f",
-        "Windows-Time-Sync/detect.ps1": "fb5c06616e36d86cc0b5c9b9ec83d241a7004ff98efb37ff11da1b3abe2db91d",
+        "Windows-Time-Sync/detect.ps1": "f65de66b1be79c649bec668d2393ecca44bab47c69baf03e84ef6aa62b134784",
         "Windows-Time-Sync/remediate.ps1": "e1a0790046064cc3f478f60bb2f9a9749d0b9dbd663a77e773f917c92827eb8f"
       }
     },

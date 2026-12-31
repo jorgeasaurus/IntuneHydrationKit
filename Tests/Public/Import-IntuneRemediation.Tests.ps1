@@ -197,12 +197,16 @@ Describe 'Import-IntuneRemediation' {
             $diskDetect = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String([string]$diskBody.detectionScriptContent))
             $diskRemediate = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String([string]$diskBody.remediationScriptContent))
             $diskDetect | Should -Match 'AvailableFreeSpace'
-            $diskRemediate | Should -Match 'ReparsePoint'
+            $diskRemediate | Should -Match 'Test-PathChainSafe'
+            $diskRemediate | Should -Match 'wuauserv'
+            $diskRemediate | Should -Match 'wuRestartError'
 
             $timeBody = $script:PostedBodies | Where-Object { $_.displayName -eq '[IHD] Windows - Time Synchronization' }
             $timeDetect = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String([string]$timeBody.detectionScriptContent))
             $timeRemediate = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String([string]$timeBody.remediationScriptContent))
             $timeDetect | Should -Match 'W32Time'
+            $timeDetect | Should -Match '4C4F434C'
+            $timeDetect | Should -Not -Match 'Local CMOS Clock|Free-running System Clock'
             $timeRemediate | Should -Match 'w32tm\.exe'
 
             Should -Invoke Invoke-HydrationGraphRequest -ModuleName IntuneHydrationKit -Times 0 -ParameterFilter { $Uri -like '*/assign*' }

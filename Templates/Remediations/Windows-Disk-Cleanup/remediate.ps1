@@ -13,13 +13,57 @@ function Test-ReparsePoint {
     return (($attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0)
 }
 
+function Test-PathChainSafe {
+    param(
+        [Parameter(Mandatory)]
+        [string]$RootPath,
+
+        [Parameter(Mandatory)]
+        [string]$TargetPath
+    )
+
+    $normalizedRoot = [System.IO.Path]::GetFullPath($RootPath).TrimEnd('\', '/')
+    $normalizedTarget = [System.IO.Path]::GetFullPath($TargetPath).TrimEnd('\', '/')
+
+    if (Test-ReparsePoint -Path $normalizedRoot) {
+        return $false
+    }
+
+    if ([string]::Equals($normalizedTarget, $normalizedRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return $true
+    }
+
+    $rootPrefix = $normalizedRoot + [System.IO.Path]::DirectorySeparatorChar
+    if (-not $normalizedTarget.StartsWith($rootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        return $false
+    }
+
+    $current = $normalizedTarget
+    while (-not [string]::Equals($current, $normalizedRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        if (Test-ReparsePoint -Path $current) {
+            return $false
+        }
+
+        $parent = [System.IO.Path]::GetDirectoryName($current)
+        if ([string]::IsNullOrWhiteSpace($parent) -or [string]::Equals($parent, $current, [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $false
+        }
+        $current = $parent
+    }
+
+    return $true
+}
+
 function Clear-StaleDirectoryContent {
     param(
         [Parameter(Mandatory)]
         [string]$DirectoryPath,
 
         [Parameter(Mandatory)]
-        [datetime]$OlderThanUtc
+        [datetime]$OlderThanUtc,
+
+        [Parameter()]
+        [switch]$Recurse
     )
 
     $removedFiles = 0
@@ -47,6 +91,10 @@ function Clear-StaleDirectoryContent {
         $currentDir = $pendingDirectories.Pop()
 
         try {
+            if (-not (Test-PathChainSafe -RootPath $DirectoryPath -TargetPath $currentDir)) {
+                continue
+            }
+
             $childFiles = [System.IO.Directory]::GetFiles($currentDir)
         } catch {
             $skippedLocked++
@@ -55,7 +103,7 @@ function Clear-StaleDirectoryContent {
 
         foreach ($filePath in $childFiles) {
             try {
-                if (Test-ReparsePoint -Path $filePath) {
+                if (-not (Test-PathChainSafe -RootPath $DirectoryPath -TargetPath $filePath)) {
                     continue
                 }
 
@@ -63,6 +111,9 @@ function Clear-StaleDirectoryContent {
                 if ($fileInfo.LastWriteTimeUtc -lt $OlderThanUtc) {
                     if ($fileInfo.IsReadOnly) {
                         $fileInfo.IsReadOnly = $false
+                    }
+                    if (-not (Test-PathChainSafe -RootPath $DirectoryPath -TargetPath $filePath)) {
+                        continue
                     }
                     [System.IO.File]::Delete($filePath)
                     $removedFiles++
@@ -72,7 +123,15 @@ function Clear-StaleDirectoryContent {
             }
         }
 
+        if (-not $Recurse) {
+            continue
+        }
+
         try {
+            if (-not (Test-PathChainSafe -RootPath $DirectoryPath -TargetPath $currentDir)) {
+                continue
+            }
+
             $childDirectories = [System.IO.Directory]::GetDirectories($currentDir)
         } catch {
             $skippedLocked++
@@ -81,7 +140,7 @@ function Clear-StaleDirectoryContent {
 
         foreach ($subDir in $childDirectories) {
             try {
-                if (Test-ReparsePoint -Path $subDir) {
+                if (-not (Test-PathChainSafe -RootPath $DirectoryPath -TargetPath $subDir)) {
                     continue
                 }
 
@@ -96,7 +155,7 @@ function Clear-StaleDirectoryContent {
     for ($index = $visitedSubdirectories.Count - 1; $index -ge 0; $index--) {
         $subDir = $visitedSubdirectories[$index]
         try {
-            if (Test-ReparsePoint -Path $subDir) {
+            if (-not (Test-PathChainSafe -RootPath $DirectoryPath -TargetPath $subDir)) {
                 continue
             }
 
@@ -128,6 +187,7 @@ try {
     $totalRemovedFiles = 0
     $totalSkippedLocked = 0
 
+    # Clean top-level stale files only under %SystemRoot%\Temp so SYSTEM never traverses user-writable subdirectories.
     $windowsTempPath = Join-Path -Path $systemRoot -ChildPath 'Temp'
     $tempSummary = Clear-StaleDirectoryContent -DirectoryPath $windowsTempPath -OlderThanUtc $cutoffUtc
     $totalRemovedFiles += $tempSummary.RemovedFiles
@@ -137,18 +197,44 @@ try {
     if ([System.IO.Directory]::Exists($wuDownloadPath)) {
         $wuService = Get-Service -Name 'wuauserv' -ErrorAction SilentlyContinue
         $wuWasRunning = $null -ne $wuService -and $wuService.Status -eq [System.ServiceProcess.ServiceControllerStatus]::Running
+        $wuReadyForCleanup = $true
+        $wuRestartError = $null
+
         try {
             if ($wuWasRunning) {
-                Stop-Service -Name 'wuauserv' -Force -ErrorAction SilentlyContinue
+                try {
+                    Stop-Service -Name 'wuauserv' -Force -ErrorAction Stop
+                    $wuService.Refresh()
+                    $wuService.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Stopped, [TimeSpan]::FromSeconds(30))
+                } catch {
+                    $wuReadyForCleanup = $false
+                    $totalSkippedLocked++
+                }
             }
 
-            $wuSummary = Clear-StaleDirectoryContent -DirectoryPath $wuDownloadPath -OlderThanUtc $cutoffUtc
-            $totalRemovedFiles += $wuSummary.RemovedFiles
-            $totalSkippedLocked += $wuSummary.SkippedLocked
+            if ($wuReadyForCleanup) {
+                $wuSummary = Clear-StaleDirectoryContent -DirectoryPath $wuDownloadPath -OlderThanUtc $cutoffUtc -Recurse
+                $totalRemovedFiles += $wuSummary.RemovedFiles
+                $totalSkippedLocked += $wuSummary.SkippedLocked
+            }
         } finally {
             if ($wuWasRunning) {
-                Start-Service -Name 'wuauserv' -ErrorAction SilentlyContinue
+                try {
+                    $currentWuService = Get-Service -Name 'wuauserv' -ErrorAction Stop
+                    if ($currentWuService.Status -ne [System.ServiceProcess.ServiceControllerStatus]::Running) {
+                        Start-Service -Name 'wuauserv' -ErrorAction Stop
+                        $currentWuService.Refresh()
+                        $currentWuService.WaitForStatus([System.ServiceProcess.ServiceControllerStatus]::Running, [TimeSpan]::FromSeconds(30))
+                    }
+                } catch {
+                    $wuRestartError = $_.Exception.Message
+                }
             }
+        }
+
+        if ($wuRestartError) {
+            Write-Output "Disk cleanup could not restart Windows Update service (wuauserv): $wuRestartError"
+            exit 1
         }
     }
 
