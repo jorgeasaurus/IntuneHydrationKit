@@ -94,7 +94,7 @@ Invoke-IntuneHydration -Interactive -Create -TenantId "guid" -All
 ### Module Structure
 
 - `IntuneHydrationKit.psd1` / `IntuneHydrationKit.psm1` - Module manifest and loader (dot-sources Public/Private)
-- `Public/` - 19 exported public functions (one file per function)
+- `Public/` - 21 exported public functions (one file per function)
 - `Private/` - 95 internal helper functions
 
 ### Module-Level State

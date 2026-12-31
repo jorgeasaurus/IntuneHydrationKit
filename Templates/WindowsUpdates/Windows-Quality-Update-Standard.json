@@ -32,8 +32,8 @@
             "@odata.type": "#microsoft.graph.windowsQualityUpdateApprovalSetting",
             "windowsQualityUpdateCadence": "outOfBand",
             "windowsQualityUpdateCategory": "nonSecurity",
-            "approvalMethodType": "manual",
-            "deferredDeploymentInDay": 0
+            "approvalMethodType": "automatic",
+            "deferredDeploymentInDay": 7
         }
     ]
 }

@@ -83,6 +83,19 @@ function Import-IntuneWindowsUpdatePolicy {
             })
     }
 
+    # Windows quality and feature update policies need the Windows Autopatch entitlement (the same
+    # Windows Update for Business deployment service plan as driver updates). Check before listing:
+    # an unlicensed tenant can refuse the list call, which would otherwise read as a lookup failure.
+    if (-not $RemoveExisting -and $templates.Count -gt 0 -and -not (Test-WindowsDriverUpdateLicense)) {
+        Write-HydrationLog -Message "Windows update policies require a Windows license with the Windows Autopatch entitlement (Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 F3, or Microsoft 365 Business Premium)" -Level Warning
+        foreach ($entry in $templates) {
+            $displayName = "$($script:ImportPrefix)$($entry.Content.displayName)"
+            Write-HydrationLog -Message "  Skipped: $displayName - Missing Windows Autopatch license" -Level Warning
+            $results += New-HydrationResult -Name $displayName -Path $entry.File.FullName -Type $resultType -Action 'Skipped' -Status 'Missing Windows Autopatch license (requires Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 F3, Microsoft 365 Business Premium, or equivalent)'
+        }
+        return $results
+    }
+
     $endpoints = @($templates | ForEach-Object { $_.Endpoint } | Sort-Object -Unique)
 
     # Prefetch existing policies per endpoint for duplicate detection and template-scoped deletes
@@ -183,10 +196,6 @@ function Import-IntuneWindowsUpdatePolicy {
         return $results
     }
 
-    # Windows quality and feature update policies need the Windows Autopatch entitlement
-    # (the same Windows Update for Business deployment service licensing as driver updates)
-    $hasAutopatchLicense = $null
-
     foreach ($entry in $templates) {
         $template = $entry.Content
         $templateFile = $entry.File
@@ -210,19 +219,6 @@ function Import-IntuneWindowsUpdatePolicy {
 
             if ($listErrorByEndpoint.ContainsKey($endpoint)) {
                 $results += New-HydrationLookupFailedResult -Name $displayName -Path $templateFile.FullName -Type $resultType
-                continue
-            }
-
-            if ($null -eq $hasAutopatchLicense) {
-                $hasAutopatchLicense = Test-WindowsDriverUpdateLicense
-                if (-not $hasAutopatchLicense) {
-                    Write-HydrationLog -Message "Windows update policies require a Windows license with the Windows Autopatch entitlement (Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 F3, or Microsoft 365 Business Premium)" -Level Warning
-                }
-            }
-
-            if (-not $hasAutopatchLicense) {
-                Write-HydrationLog -Message "  Skipped: $displayName - Missing Windows Autopatch license" -Level Warning
-                $results += New-HydrationResult -Name $displayName -Path $templateFile.FullName -Type $resultType -Action 'Skipped' -Status 'Missing Windows Autopatch license (requires Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 F3, Microsoft 365 Business Premium, or equivalent)'
                 continue
             }
 

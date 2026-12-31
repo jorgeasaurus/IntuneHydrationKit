@@ -114,6 +114,18 @@ Describe 'Import-IntuneWindowsUpdatePolicy' {
             Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0 -ParameterFilter { $Method -eq 'POST' }
         }
 
+        It 'Skips with a license status before listing when the tenant lacks the Autopatch entitlement' {
+            Mock Test-WindowsDriverUpdateLicense { $false } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest { throw 'Forbidden' } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneWindowsUpdatePolicy -TemplatePath $script:TemplateDir)
+
+            $result.Count | Should -Be 1
+            $result[0].Action | Should -Be 'Skipped'
+            $result[0].Status | Should -Match 'Windows Autopatch license'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0
+        }
+
         It 'Reports a lookup failure and makes no write when existing policies cannot be listed' {
             Mock Test-WindowsDriverUpdateLicense { $true } -ModuleName IntuneHydrationKit
             Mock Invoke-MgGraphRequest {

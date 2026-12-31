@@ -1066,8 +1066,8 @@
     "WindowsUpdates": {
       "count": 2,
       "files": {
-        "Windows-Quality-Update-Hotpatch.json": "bdeb4c68e2078d4e525fa94fa03f3fe81ff765b85a10e09002c143dfbd25034e",
-        "Windows-Quality-Update-Standard.json": "ca047d597f1ccdec651fa18098c5399330202c2ee9a250b1ec5f4e568f23c6b6"
+        "Windows-Quality-Update-Hotpatch.json": "b422a0512744c7504a8e5c431954543f1e53e5757f264860e599f7e592e9deea",
+        "Windows-Quality-Update-Standard.json": "cf2e413660b1fefe3d248de2d65d105ad698b38fe9d58be84188e0bfc5d6236e"
       }
     }
   }
