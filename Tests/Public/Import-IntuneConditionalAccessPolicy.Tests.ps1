@@ -71,6 +71,131 @@ Describe 'Import-IntuneConditionalAccessPolicy' {
         }
     }
 
+    Context 'Bundled compliant device and app protection templates' {
+        BeforeAll {
+            $script:bundledTemplatesRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../Templates')).Path
+            $script:bundledCaDir = Join-Path $script:bundledTemplatesRoot 'ConditionalAccess'
+            $script:compliantDeviceFile = Join-Path $script:bundledCaDir 'Require compliant device.json'
+            $script:appProtectionFile = Join-Path $script:bundledCaDir 'Require app protection policy.json'
+            $script:dirSyncRoleId = 'd29b2b05-8046-44ba-8758-1e26182fcf32'
+
+            InModuleScope IntuneHydrationKit -Parameters @{ TemplatesRoot = $script:bundledTemplatesRoot } {
+                $script:TemplatesPath = $TemplatesRoot
+            }
+        }
+
+        AfterAll {
+            InModuleScope IntuneHydrationKit {
+                $script:TemplatesPath = 'TestDrive:\Templates'
+            }
+        }
+
+        It 'Should define Require compliant device with compliantDevice grant and Directory Synchronization exclusion' {
+            Test-Path -LiteralPath $script:compliantDeviceFile | Should -BeTrue
+            $template = Get-Content -LiteralPath $script:compliantDeviceFile -Raw -Encoding utf8 | ConvertFrom-Json
+
+            $template.displayName | Should -Be 'Require compliant device'
+            if ($template.PSObject.Properties['state'] -and -not [string]::IsNullOrWhiteSpace([string]$template.state)) {
+                $template.state | Should -Be 'disabled'
+            }
+            @($template.conditions.users.includeUsers) | Should -Be @('All')
+            @($template.conditions.users.excludeRoles) | Should -Contain $script:dirSyncRoleId
+            @($template.conditions.applications.includeApplications) | Should -Be @('All')
+            @($template.conditions.clientAppTypes) | Should -Be @('all')
+            $template.grantControls.operator | Should -Be 'OR'
+            @($template.grantControls.builtInControls) | Should -Be @('compliantDevice')
+
+            InModuleScope IntuneHydrationKit -Parameters @{ Policy = $template } {
+                Test-ConditionalAccessPolicyRequiresP2 -Policy $Policy | Should -BeFalse
+                Test-ConditionalAccessPolicyRequiresPreview -Policy $Policy | Should -BeNullOrEmpty
+            }
+        }
+
+        It 'Should define Require app protection policy with compliantApplication grant for iOS and Android' {
+            Test-Path -LiteralPath $script:appProtectionFile | Should -BeTrue
+            $template = Get-Content -LiteralPath $script:appProtectionFile -Raw -Encoding utf8 | ConvertFrom-Json
+
+            $template.displayName | Should -Be 'Require app protection policy'
+            if ($template.PSObject.Properties['state'] -and -not [string]::IsNullOrWhiteSpace([string]$template.state)) {
+                $template.state | Should -Be 'disabled'
+            }
+            @($template.conditions.users.includeUsers) | Should -Be @('All')
+            @($template.conditions.users.excludeRoles) | Should -Contain $script:dirSyncRoleId
+            @($template.conditions.applications.includeApplications) | Should -Be @('All')
+            @($template.conditions.platforms.includePlatforms) | Should -Be @('android', 'iOS')
+            @($template.conditions.clientAppTypes) | Should -Be @('browser', 'mobileAppsAndDesktopClients')
+            $template.grantControls.operator | Should -Be 'OR'
+            @($template.grantControls.builtInControls) | Should -Be @('compliantApplication')
+            @($template.grantControls.builtInControls) | Should -Not -Contain 'approvedApplication'
+
+            InModuleScope IntuneHydrationKit -Parameters @{ Policy = $template } {
+                Test-ConditionalAccessPolicyRequiresP2 -Policy $Policy | Should -BeFalse
+                Test-ConditionalAccessPolicyRequiresPreview -Policy $Policy | Should -BeNullOrEmpty
+            }
+        }
+
+        It 'Should plan both templates as disabled WouldCreate under -WhatIf without writing to Graph' {
+            Mock Get-GraphPagedResults -ModuleName IntuneHydrationKit
+            Mock Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*subscribedSkus*') {
+                    return @{ value = @(@{ capabilityStatus = 'Enabled'; servicePlans = @(@{ servicePlanName = 'AAD_PREMIUM'; provisioningStatus = 'Success' }) }) }
+                }
+                return @{ value = @() }
+            } -ModuleName IntuneHydrationKit
+
+            $results = @(Import-IntuneConditionalAccessPolicy -TemplatePath $script:bundledCaDir -WhatIf -WarningAction SilentlyContinue)
+
+            $compliantResult = $results | Where-Object { $_.Name -eq '[IHD] Require compliant device' }
+            $appProtectionResult = $results | Where-Object { $_.Name -eq '[IHD] Require app protection policy' }
+
+            $compliantResult | Should -Not -BeNullOrEmpty
+            $compliantResult.Action | Should -Be 'WouldCreate'
+            $compliantResult.State | Should -Be 'disabled'
+            $compliantResult.TemplatePath | Should -BeExactly 'ConditionalAccess/Require compliant device.json'
+
+            $appProtectionResult | Should -Not -BeNullOrEmpty
+            $appProtectionResult.Action | Should -Be 'WouldCreate'
+            $appProtectionResult.State | Should -Be 'disabled'
+            $appProtectionResult.TemplatePath | Should -BeExactly 'ConditionalAccess/Require app protection policy.json'
+
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+        }
+
+        It 'Should send both templates in disabled state when creating policies' {
+            Mock Get-GraphPagedResults -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*subscribedSkus*') {
+                    return @{ value = @(@{ capabilityStatus = 'Enabled'; servicePlans = @(@{ servicePlanName = 'AAD_PREMIUM'; provisioningStatus = 'Success' }) }) }
+                }
+                return @{ value = @() }
+            } -ModuleName IntuneHydrationKit
+
+            $script:capturedBodies = @{}
+            Mock Invoke-GraphBatchOperation {
+                param($Items)
+                foreach ($item in $Items) {
+                    $script:capturedBodies[$item.Name] = $item.BodyJson | ConvertFrom-Json
+                    [PSCustomObject]@{ Name = $item.Name; Type = 'ConditionalAccessPolicy'; Action = 'Created'; Status = 'Success'; State = $item.State }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $results = @(Import-IntuneConditionalAccessPolicy -TemplatePath $script:bundledCaDir -WarningAction SilentlyContinue)
+
+            $script:capturedBodies.ContainsKey('[IHD] Require compliant device') | Should -BeTrue
+            $script:capturedBodies['[IHD] Require compliant device'].state | Should -Be 'disabled'
+            @($script:capturedBodies['[IHD] Require compliant device'].grantControls.builtInControls) | Should -Be @('compliantDevice')
+
+            $script:capturedBodies.ContainsKey('[IHD] Require app protection policy') | Should -BeTrue
+            $script:capturedBodies['[IHD] Require app protection policy'].state | Should -Be 'disabled'
+            @($script:capturedBodies['[IHD] Require app protection policy'].grantControls.builtInControls) | Should -Be @('compliantApplication')
+
+            @($results | Where-Object { $_.Name -in @('[IHD] Require compliant device', '[IHD] Require app protection policy') -and $_.Action -eq 'Created' }).Count | Should -Be 2
+        }
+    }
+
     Context 'Create Mode' {
         BeforeAll {
             # Create template directory and files
