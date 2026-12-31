@@ -71,6 +71,8 @@ function Invoke-IntuneHydration {
         Process CIS benchmark baseline policies
     .PARAMETER AppleUpdates
         Process Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS
+    .PARAMETER Remediations
+        Process Windows remediation script packages (device health scripts)
     .PARAMETER All
         Enable all targets
     .PARAMETER Platform
@@ -255,6 +257,11 @@ function Invoke-IntuneHydration {
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
         [Parameter(ParameterSetName = 'AccessToken')]
+        [switch]$Remediations,
+
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$All,
 
         # Platform filter - available for all parameter sets
@@ -347,6 +354,7 @@ function Invoke-IntuneHydration {
             MobileApps            = $MobileApps
             CISBaselines          = $CISBaselines
             AppleUpdates          = $AppleUpdates
+            Remediations          = $Remediations
             All                   = $All
             ReportOutputPath      = $ReportOutputPath
             ReportFormats         = $ReportFormats
@@ -765,6 +773,26 @@ function Invoke-IntuneHydration {
                 $windowsFallbackMobileAppResults = @((Import-IntuneMobileApp @windowsFallbackMobileAppParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'mobileApps')
                 $allResults += $windowsFallbackMobileAppResults
             }
+        }
+
+        # Step 11b: Windows Remediations
+        if ($settings.imports.remediations) {
+            $null = Update-HydrationGraphTokenIfNeeded
+            $stepAction = if ($RemoveExisting) { 'Deleting' } else { 'Importing' }
+            $logParams = @{
+                Message = "Step 11b: $stepAction Windows Remediations"
+                Level   = 'Info'
+            }
+            Write-HydrationLog @logParams
+
+            $remediationParams = @{
+                Platform       = $platformFilters.Remediations
+                RemoveExisting = $RemoveExisting
+                WhatIf         = $effectiveWhatIfEnabled
+                Verbose        = $effectiveVerboseEnabled
+            }
+            $remediationResults = @((Import-IntuneRemediation @remediationParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'remediations')
+            $allResults += $remediationResults
         }
 
         $summaryParams = @{

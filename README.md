@@ -61,6 +61,7 @@ These counts reflect the bundled template set at the time of the latest validate
 | App Protection | 8 | MAM policies following [Microsoft's App Protection Framework](https://learn.microsoft.com/en-us/intune/intune-service/apps/app-protection-framework) (Level 1-3 for iOS and Android) |
 | Mobile Apps | 8 | Bundled legacy mobile app templates (macOS Edge, macOS M365 Apps, Windows M365 Apps, plus Windows Store templates for Adobe Acrobat Reader DC, Company Portal, PowerShell, Spotify, and WhatsApp) |
 | WinGet Win32 Apps | 28 | [Bundled Windows WinGet app catalog](#windows-winget-app-catalog) packaged as Intune Win32 apps |
+| Windows Remediations | 2 | Unassigned Windows remediation script packages (Disk Cleanup, Time Synchronization) with bundled detection and remediation scripts; skipped when Windows Enterprise E3/E5, Education A3/A5, or VDA licensing is missing |
 | Notification Templates | 3 | Compliance notification message templates (First Alert, Second Alert, Final Alert) |
 | Enrollment Profiles | 4 | Autopilot deployment profiles, Enrollment Status Page, and Autopilot device preparation |
 | Conditional Access | 21 | [Starter pack policy templates](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policy-common) (created disabled) |
@@ -295,6 +296,7 @@ Get-Help Invoke-IntuneHydration -Detailed
 | `-DeviceFilters` | Process device filters |
 | `-ConditionalAccess` | Process Conditional Access starter pack |
 | `-MobileApps` | Process mobile apps |
+| `-Remediations` | Process Windows remediation script packages (device health scripts) |
 | `-All` | Enable all targets |
 | `-Platform` | Filter supported resource types by platform |
 | `-ReportOutputPath` | Write reports to a custom folder |
@@ -503,7 +505,7 @@ Repair-IntuneBaselineScopeTag
 ## Project Structure
 
 ```plaintext
-├── Public/                        # 19 exported functions
+├── Public/                        # 21 exported functions
 ├── Private/                       # Internal helpers
 ├── Templates/                     # Bundled import templates
 │   ├── AppleUpdates/
@@ -514,7 +516,8 @@ Repair-IntuneBaselineScopeTag
 │   ├── Filters/
 │   ├── StaticGroups/
 │   ├── MobileApps/
-│   └── Notifications/
+│   ├── Notifications/
+│   └── Remediations/
 ├── Tests/                         # 67 Pester test files
 ├── docs/                          # MkDocs and PlatyPS reference docs
 └── scripts/                       # Maintenance and assignment helpers

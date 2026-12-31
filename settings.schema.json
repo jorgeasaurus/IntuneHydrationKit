@@ -190,6 +190,11 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Import Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS. Targeted-version templates are skipped until their placeholders are filled in."
+                },
+                "remediations": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Import Windows remediation script packages (device health scripts) unassigned. Skipped when the required Windows Enterprise E3/E5, Education A3/A5, or VDA license is missing."
                 }
             }
         },

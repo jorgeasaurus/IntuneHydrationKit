@@ -798,5 +798,36 @@ Describe 'Bundled template @odata.bind contract' {
             [string]::IsNullOrWhiteSpace([string]$json.displayName) | Should -BeFalse -Because $file.FullName
             [string]::IsNullOrWhiteSpace([string]$json.'@odata.type') | Should -BeFalse -Because $file.FullName
         }
+
+        # Windows Remediations starter pack
+        $remediationFiles = @(Get-ChildItem -LiteralPath (Join-Path $templatesRoot 'Remediations') -Filter '*.json' -File -Recurse | Sort-Object FullName)
+        $remediationFiles | Should -HaveCount 2
+        $remediationNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($file in $remediationFiles) {
+            $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 50
+            [string]$json.'@odata.type' | Should -BeExactly '#microsoft.graph.deviceHealthScript' -Because $file.FullName
+            [string]::IsNullOrWhiteSpace([string]$json.displayName) | Should -BeFalse -Because $file.FullName
+            [string]::IsNullOrWhiteSpace([string]$json.description) | Should -BeFalse -Because $file.FullName
+            [string]$json.runAsAccount | Should -BeIn @('system', 'user') -Because $file.FullName
+            $json.runAs32Bit | Should -BeOfType [bool] -Because $file.FullName
+            $json.enforceSignatureCheck | Should -BeOfType [bool] -Because $file.FullName
+            $json.isGlobalScript | Should -BeFalse -Because $file.FullName
+            @($json.roleScopeTagIds) | Should -Be @('0') -Because $file.FullName
+            $json.PSObject.Properties['assignments'] | Should -BeNullOrEmpty -Because $file.FullName
+            $remediationNames.Add([string]$json.displayName) | Should -BeTrue -Because "Duplicate Remediation template name: $($json.displayName)"
+
+            foreach ($scriptProp in @('detectionScriptFile', 'remediationScriptFile')) {
+                $relativeScript = [string]$json.$scriptProp
+                [string]::IsNullOrWhiteSpace($relativeScript) | Should -BeFalse -Because "$($file.FullName) missing $scriptProp"
+                $scriptPath = Join-Path -Path $file.DirectoryName -ChildPath $relativeScript
+                Test-Path -LiteralPath $scriptPath -PathType Leaf | Should -BeTrue -Because $scriptPath
+                $scriptText = Get-Content -LiteralPath $scriptPath -Raw -Encoding utf8
+                [string]::IsNullOrWhiteSpace($scriptText) | Should -BeFalse -Because $scriptPath
+                $tokens = $null
+                $parseErrors = $null
+                $null = [System.Management.Automation.Language.Parser]::ParseInput($scriptText, [ref]$tokens, [ref]$parseErrors)
+                @($parseErrors) | Should -BeNullOrEmpty -Because $scriptPath
+            }
+        }
     }
 }
