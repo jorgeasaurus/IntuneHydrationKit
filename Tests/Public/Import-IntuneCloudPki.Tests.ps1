@@ -121,6 +121,17 @@ Describe 'Cloud PKI certificate templates' {
         }
     }
 
+    It 'Should deploy the macOS trusted certificate profiles on the same channel as the macOS SCEP profile' {
+        $macOSPath = Join-Path $script:CertificatesPath 'macOS'
+        $scep = Get-Content (Join-Path $macOSPath 'macOS-Cloud-PKI-SCEP-User-Certificate.json') -Raw | ConvertFrom-Json
+        $scep.certificateStore | Should -BeExactly 'user'
+        $scep.deploymentChannel | Should -BeExactly 'userChannel'
+        foreach ($name in @('macOS-Cloud-PKI-Trusted-Root.json', 'macOS-Cloud-PKI-Trusted-Issuing-CA.json')) {
+            $trusted = Get-Content (Join-Path $macOSPath $name) -Raw | ConvertFrom-Json
+            $trusted.deploymentChannel | Should -BeExactly $scep.deploymentChannel -Because "Intune links a SCEP profile only to a trusted certificate profile on the same deployment channel ($name)"
+        }
+    }
+
     It 'Should keep the SCEP profile EKUs within the issuing CA EKUs' {
         $issuing = Get-Content (Join-Path $script:CertificatesPath 'CloudPKI/Cloud-PKI-Issuing-CA.json') -Raw | ConvertFrom-Json
         foreach ($file in @($script:TemplateFiles | Where-Object { $_.Name -like '*SCEP*' })) {

@@ -782,8 +782,8 @@
         "iOS/iOS-Cloud-PKI-Trusted-Issuing-CA.json": "9d2e65a78977b867bb2250313ad0a75ea0a37756b1a536cb0992fd6e8fe4f0f7",
         "iOS/iOS-Cloud-PKI-Trusted-Root.json": "39212db465356dbb78a88bf8c14f21648efdba21c57bc54596ed36a2ccc9472f",
         "macOS/macOS-Cloud-PKI-SCEP-User-Certificate.json": "31afad06707d4ed89e8a4b22acf00cf3645ece91f70de25816e4af4760307a99",
-        "macOS/macOS-Cloud-PKI-Trusted-Issuing-CA.json": "a16353fec162553b526e2233ef6ce785223d3ef728f3e3362457aa9a85504692",
-        "macOS/macOS-Cloud-PKI-Trusted-Root.json": "c036b3bd013934e492ca4a060cc748e1285ff4d76b5358345d1e00878d28e751"
+        "macOS/macOS-Cloud-PKI-Trusted-Issuing-CA.json": "4826a4472e7457c2e589b73c77fc6af365d77b4a970aee696fea29d06761a9da",
+        "macOS/macOS-Cloud-PKI-Trusted-Root.json": "b9fe1e03d39353d80c0efb05f1948941435b4299e04bb0b3c2cbb97249d746a4"
       }
     },
     "Compliance": {
