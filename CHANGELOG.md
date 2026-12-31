@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Apple update results have their own type**: Results from the `AppleUpdates` set use the type `AppleUpdates/<OS>/IntuneManagement`, and `AppleUpdatesPolicy` for created and deleted policies, so reports keep them apart from OpenIntuneBaseline (#166).
 - **Compliance notification templates for second and final warnings**: Added `Templates/Notifications/Second-Warning.json` (`Second Alert`) and `Templates/Notifications/Final-Warning.json` (`Final Alert`) alongside `First-Warning.json` (`First Alert`), and documented how to attach them to compliance policy scheduled actions (#177).
 - **OpenIntuneBaseline iOS v1.0 beta templates**: Bundled the 9 OpenIntuneBaseline iOS v1.0 beta policies (compliance, Enterprise SSO, device security restrictions, and DDM software updates) under `Templates/OpenIntuneBaseline/IOS/`, pinned to upstream commit `1cca2509f5d50ae9fcaa651c0aaf27dd82b827cb` on `ios-v1.0-beta` with `IOS/PolicyManifest.json` and upstream GPL-3.0 license (`IOS/LICENSE.txt`) (#170).
+- **macOS custom compliance template**: Added `Templates/Compliance/macOS-Custom-Compliance.json` with a Bash discovery script (`platform: "macOS"`) checking FileVault, Application Firewall, Gatekeeper, and System Integrity Protection, and updated `Import-IntuneCompliancePolicy` to forward `platform` (and optional `runIntervalInMinutes`) when creating custom compliance scripts and policies (#174).
 
 ## [1.6.2] - 2026-12-29
 

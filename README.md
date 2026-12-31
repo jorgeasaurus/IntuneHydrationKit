@@ -57,7 +57,7 @@ These counts reflect the bundled template set at the time of the latest validate
 | OpenIntuneBaseline | 111 | [OpenIntuneBaseline](https://github.com/jorgeasaurus/OpenIntuneBaseline) policies (Windows, macOS, iOS, Android) - bundled, no download required |
 | Apple Software Updates | 4 | Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS: enforce the latest version, or a targeted version by a deadline. Targeted-version templates are skipped until you fill in their `REPLACE_*` placeholders |
 | CIS Baselines | 724 | Bundled [IntuneBaselines](https://github.com/jorgeasaurus/IntuneBaselines) CIS benchmark-derived policies across Windows, macOS, iOS, Android, Edge, Chrome, and related administrative template workloads |
-| Compliance Policies | 10 | Multi-platform compliance (Windows, macOS, iOS, Android, Linux) |
+| Compliance Policies | 11 | Multi-platform compliance (Windows, macOS, iOS, Android, Linux), including Windows and macOS custom compliance policies |
 | App Protection | 8 | MAM policies following [Microsoft's App Protection Framework](https://learn.microsoft.com/en-us/intune/intune-service/apps/app-protection-framework) (Level 1-3 for iOS and Android) |
 | Mobile Apps | 8 | Bundled legacy mobile app templates (macOS Edge, macOS M365 Apps, Windows M365 Apps, plus Windows Store templates for Adobe Acrobat Reader DC, Company Portal, PowerShell, Spotify, and WhatsApp) |
 | WinGet Win32 Apps | 28 | [Bundled Windows WinGet app catalog](#windows-winget-app-catalog) packaged as Intune Win32 apps |

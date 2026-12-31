@@ -768,7 +768,7 @@
       }
     },
     "Compliance": {
-      "count": 10,
+      "count": 11,
       "files": {
         "Android-Compliance-FullyManaged-Basic.json": "64c6009e2a6a8511e65ecf03e0f165568c54bcc57cc047973dd46f75ee45cc2b",
         "Android-Compliance-FullyManaged-Strict.json": "d17e48d5f7de23892396ba49110d89a14548c6e1c3e66254c85c38879977864d",
@@ -779,7 +779,8 @@
         "iOS-Compliance-Basic.json": "6b4e906c2bd05018ace9ccb6d88f0100c77c91213c56f076ba65ba24cc44d61d",
         "iOS-Compliance-Strict.json": "519bd1d2d4a2a6bfee3f1e6e0571b5ad3607c3c2360c0a0a71379b1cca24dd46",
         "macOS-Compliance-Basic.json": "1a052ea8d05f3cbb0d4bd7b44eb85db4caf00542811915bd14a4c3e8defb3e99",
-        "macOS-Compliance-Strict.json": "58f115ce14392a2444cbb451056cdd5f735eaf4206bd758131a33211c391a415"
+        "macOS-Compliance-Strict.json": "58f115ce14392a2444cbb451056cdd5f735eaf4206bd758131a33211c391a415",
+        "macOS-Custom-Compliance.json": "409595cd46ff432f5d8f11ef4381f937d3bc007ee6751e255c6aae7201c8f349"
       }
     },
     "ConditionalAccess": {

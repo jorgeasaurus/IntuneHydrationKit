@@ -1,0 +1,99 @@
+{
+    "@odata.type": "#microsoft.graph.macOSCompliancePolicy",
+    "displayName": "macOS Custom Compliance",
+    "description": "Checks FileVault, Firewall, Gatekeeper, and System Integrity Protection",
+    "roleScopeTagIds": [
+        "0"
+    ],
+    "deviceThreatProtectionEnabled": false,
+    "deviceThreatProtectionRequiredSecurityLevel": "unavailable",
+    "passwordRequiredType": "deviceDefault",
+    "scheduledActionsForRule": [
+        {
+            "ruleName": "PasswordRequired",
+            "scheduledActionConfigurations": [
+                {
+                    "actionType": "block",
+                    "gracePeriodHours": 0,
+                    "notificationMessageCCList": [],
+                    "notificationTemplateId": ""
+                }
+            ]
+        }
+    ],
+    "deviceCompliancePolicyScript": {
+        "displayName": "macOS Custom Compliance Script",
+        "deviceComplianceScriptId": "REPLACE_SCRIPT_ID",
+        "rulesContent": "REPLACE_RULES_BASE64"
+    },
+    "deviceCompliancePolicyScriptDefinition": {
+        "displayName": "macOS Custom Compliance Script",
+        "description": "Returns FileVault, Firewall, Gatekeeper, and System Integrity Protection state",
+        "platform": "macOS",
+        "publisher": "Publisher",
+        "runAs32Bit": false,
+        "runAsAccount": "system",
+        "enforceSignatureCheck": false,
+        "detectionScriptContentBase64": "IyEvYmluL2Jhc2gKCmlmIC91c3IvYmluL2ZkZXNldHVwIHN0YXR1cyAyPi9kZXYvbnVsbCB8IC91c3IvYmluL2dyZXAgLUZxICJGaWxlVmF1bHQgaXMgT24uIjsgdGhlbgogICAgZmlsZXZhdWx0PSJUcnVlIgplbHNlCiAgICBmaWxldmF1bHQ9IkZhbHNlIgpmaQoKaWYgL3Vzci9saWJleGVjL0FwcGxpY2F0aW9uRmlyZXdhbGwvc29ja2V0ZmlsdGVyZncgLS1nZXRnbG9iYWxzdGF0ZSAyPi9kZXYvbnVsbCB8IC91c3IvYmluL2dyZXAgLUVxICJGaXJld2FsbCBpcyBlbmFibGVkfFN0YXRlID0gWzEyXSI7IHRoZW4KICAgIGZpcmV3YWxsPSJUcnVlIgplbHNlCiAgICBmaXJld2FsbD0iRmFsc2UiCmZpCgppZiAvdXNyL3NiaW4vc3BjdGwgLS1zdGF0dXMgMj4vZGV2L251bGwgfCAvdXNyL2Jpbi9ncmVwIC1GcSAiYXNzZXNzbWVudHMgZW5hYmxlZCI7IHRoZW4KICAgIGdhdGVrZWVwZXI9IlRydWUiCmVsc2UKICAgIGdhdGVrZWVwZXI9IkZhbHNlIgpmaQoKaWYgL3Vzci9iaW4vY3NydXRpbCBzdGF0dXMgMj4vZGV2L251bGwgfCAvdXNyL2Jpbi9ncmVwIC1GcSAic3RhdHVzOiBlbmFibGVkLiI7IHRoZW4KICAgIHNpcD0iVHJ1ZSIKZWxzZQogICAgc2lwPSJGYWxzZSIKZmkKCnByaW50ZiAneyJGaWxlVmF1bHRFbmFibGVkIjoiJXMiLCJGaXJld2FsbEVuYWJsZWQiOiIlcyIsIkdhdGVrZWVwZXJFbmFibGVkIjoiJXMiLCJTSVBFbmFibGVkIjoiJXMifVxuJyBcCiAgICAiJGZpbGV2YXVsdCIgIiRmaXJld2FsbCIgIiRnYXRla2VlcGVyIiAiJHNpcCIKZXhpdCAwCg==",
+        "rules": {
+            "Rules": [
+                {
+                    "SettingName": "FileVaultEnabled",
+                    "Operator": "IsEquals",
+                    "DataType": "String",
+                    "Operand": "True",
+                    "MoreInfoUrl": "https://support.apple.com/guide/mac-help/protect-data-on-your-mac-with-filevault-mh11785/mac",
+                    "RemediationStrings": [
+                        {
+                            "Language": "en_US",
+                            "Title": "FileVault is Off",
+                            "Description": "FileVault disk encryption is not enabled. Enable FileVault in System Settings > Privacy & Security."
+                        }
+                    ]
+                },
+                {
+                    "SettingName": "FirewallEnabled",
+                    "Operator": "IsEquals",
+                    "DataType": "String",
+                    "Operand": "True",
+                    "MoreInfoUrl": "https://support.apple.com/guide/mac-help/block-connections-to-your-mac-with-a-firewall-mh34041/mac",
+                    "RemediationStrings": [
+                        {
+                            "Language": "en_US",
+                            "Title": "Firewall is Off",
+                            "Description": "The macOS Application Firewall is switched off. Enable Firewall in System Settings > Network."
+                        }
+                    ]
+                },
+                {
+                    "SettingName": "GatekeeperEnabled",
+                    "Operator": "IsEquals",
+                    "DataType": "String",
+                    "Operand": "True",
+                    "MoreInfoUrl": "https://support.apple.com/guide/security/gatekeeper-and-runtime-protection-sec5599b66df/web",
+                    "RemediationStrings": [
+                        {
+                            "Language": "en_US",
+                            "Title": "Gatekeeper is Disabled",
+                            "Description": "Gatekeeper app assessments are disabled. Re-enable Gatekeeper to protect against untrusted software."
+                        }
+                    ]
+                },
+                {
+                    "SettingName": "SIPEnabled",
+                    "Operator": "IsEquals",
+                    "DataType": "String",
+                    "Operand": "True",
+                    "MoreInfoUrl": "https://support.apple.com/en-us/102149",
+                    "RemediationStrings": [
+                        {
+                            "Language": "en_US",
+                            "Title": "System Integrity Protection is Disabled",
+                            "Description": "System Integrity Protection (SIP) is disabled. Reboot into macOS Recovery and re-enable SIP."
+                        }
+                    ]
+                }
+            ]
+        }
+    }
+}
