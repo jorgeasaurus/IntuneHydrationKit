@@ -28,7 +28,8 @@ Invoke-IntuneHydration [-SettingsPath] <String> [-Delete] [-Force] [-Platform <S
 Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] -ClientId <String>
  -ClientSecret <SecureString> [-Environment <String>] [-Create] [-Delete] [-Force] [-OpenIntuneBaseline]
  [-ComplianceTemplates] [-AppProtection] [-NotificationTemplates] [-EnrollmentProfiles] [-DynamicGroups]
- [-StaticGroups] [-DeviceFilters] [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-WindowsUpdates] [-All]
+ [-StaticGroups] [-DeviceFilters] [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates]
+ [-Remediations] [-WindowsUpdates] [-All]
  [-Platform <String[]>] [-ReportOutputPath <String>] [-ReportFormats <String[]>]
  [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
@@ -38,7 +39,8 @@ Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] -ClientId <Stri
 Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] [-Interactive] [-Environment <String>]
  [-Create] [-Delete] [-Force] [-OpenIntuneBaseline] [-ComplianceTemplates] [-AppProtection]
  [-NotificationTemplates] [-EnrollmentProfiles] [-DynamicGroups] [-StaticGroups] [-DeviceFilters]
- [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-WindowsUpdates] [-All] [-Platform <String[]>] [-ReportOutputPath <String>]
+ [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-Remediations] [-WindowsUpdates] [-All]
+ [-Platform <String[]>] [-ReportOutputPath <String>]
  [-ReportFormats <String[]>] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
@@ -460,6 +462,21 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
+### -Remediations
+Process Windows remediation script packages (device health scripts).
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: ServicePrincipal, Interactive
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
 ### -WindowsUpdates
 Process Windows update policies (feature updates).
 
@@ -494,7 +511,7 @@ Accept wildcard characters: False
 Filter imports by platform.
 Valid values: Windows, macOS, iOS, Android, Linux, All.
 Defaults to 'All' which imports resources for all platforms.
-This affects: ComplianceTemplates, DeviceFilters, AppProtection, MobileApps, EnrollmentProfiles, OpenIntuneBaseline, WindowsUpdates.
+This affects: ComplianceTemplates, DeviceFilters, AppProtection, MobileApps, EnrollmentProfiles, OpenIntuneBaseline, Remediations, WindowsUpdates.
 Cross-platform resources (DynamicGroups, StaticGroups, ConditionalAccess, NotificationTemplates) are not filtered.
 
 ```yaml

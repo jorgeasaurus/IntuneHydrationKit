@@ -64,6 +64,12 @@ function Get-HydrationWorkloadCatalog {
             PlatformNeutral = $false
         }
         [pscustomobject]@{
+            ImportKey       = 'remediations'
+            FilterKey       = 'Remediations'
+            Platforms       = @('Windows')
+            PlatformNeutral = $false
+        }
+        [pscustomobject]@{
             ImportKey       = 'windowsUpdates'
             FilterKey       = 'WindowsUpdates'
             Platforms       = @('Windows')

@@ -71,6 +71,8 @@ function Invoke-IntuneHydration {
         Process CIS benchmark baseline policies
     .PARAMETER AppleUpdates
         Process Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS
+    .PARAMETER Remediations
+        Process Windows remediation script packages (device health scripts)
     .PARAMETER WindowsUpdates
         Process Windows update policies (feature updates)
     .PARAMETER All
@@ -257,6 +259,11 @@ function Invoke-IntuneHydration {
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
         [Parameter(ParameterSetName = 'AccessToken')]
+        [switch]$Remediations,
+
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$WindowsUpdates,
 
         [Parameter(ParameterSetName = 'Interactive')]
@@ -354,6 +361,7 @@ function Invoke-IntuneHydration {
             MobileApps            = $MobileApps
             CISBaselines          = $CISBaselines
             AppleUpdates          = $AppleUpdates
+            Remediations          = $Remediations
             WindowsUpdates        = $WindowsUpdates
             All                   = $All
             ReportOutputPath      = $ReportOutputPath
@@ -775,12 +783,32 @@ function Invoke-IntuneHydration {
             }
         }
 
-        # Step 11b: Windows Updates
+        # Step 11b: Windows Remediations
+        if ($settings.imports.remediations) {
+            $null = Update-HydrationGraphTokenIfNeeded
+            $stepAction = if ($RemoveExisting) { 'Deleting' } else { 'Importing' }
+            $logParams = @{
+                Message = "Step 11b: $stepAction Windows Remediations"
+                Level   = 'Info'
+            }
+            Write-HydrationLog @logParams
+
+            $remediationParams = @{
+                Platform       = $platformFilters.Remediations
+                RemoveExisting = $RemoveExisting
+                WhatIf         = $effectiveWhatIfEnabled
+                Verbose        = $effectiveVerboseEnabled
+            }
+            $remediationResults = @((Import-IntuneRemediation @remediationParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'remediations')
+            $allResults += $remediationResults
+        }
+
+        # Step 11c: Windows Updates
         if ($settings.imports.windowsUpdates) {
             $null = Update-HydrationGraphTokenIfNeeded
             $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
             $logParams = @{
-                Message = "Step 11b: $stepAction Windows Update Policies"
+                Message = "Step 11c: $stepAction Windows Update Policies"
                 Level   = 'Info'
             }
             Write-HydrationLog @logParams

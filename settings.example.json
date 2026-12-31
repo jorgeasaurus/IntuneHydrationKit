@@ -30,7 +30,8 @@
         "mobileApps": true,
         "windowsUpdates": true,
         "cisBaselines": false,
-        "appleUpdates": false
+        "appleUpdates": false,
+        "remediations": false
     },
     "mobileApps": {
         "presetId": null,

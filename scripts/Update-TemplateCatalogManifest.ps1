@@ -36,7 +36,7 @@ $ErrorActionPreference = 'Stop'
 $manifestFileName = 'catalog.manifest.json'
 $templatesPath = Join-Path -Path $RepoRoot -ChildPath 'Templates'
 $manifestPath = Join-Path -Path $templatesPath -ChildPath $manifestFileName
-$textExtensions = @('.json', '.xml', '.txt', '.admx', '.adml')
+$textExtensions = @('.json', '.xml', '.txt', '.admx', '.adml', '.ps1')
 
 function Get-NormalizedFileHash {
     param(

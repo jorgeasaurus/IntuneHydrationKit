@@ -63,6 +63,8 @@
     Process bundled CIS baseline policies
 .PARAMETER AppleUpdates
     Process Apple declarative device management (DDM) software update policies
+.PARAMETER Remediations
+    Process Windows remediation script packages (device health scripts)
 .PARAMETER WindowsUpdates
     Process Windows update policies (feature updates)
 .PARAMETER All
@@ -214,6 +216,11 @@ param(
     [Parameter(ParameterSetName = 'ServicePrincipal')]
     [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$AppleUpdates,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$Remediations,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]

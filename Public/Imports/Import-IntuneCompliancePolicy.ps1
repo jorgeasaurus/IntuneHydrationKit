@@ -4,6 +4,11 @@ function Import-IntuneCompliancePolicy {
         Imports device compliance policies from templates
     .DESCRIPTION
         Reads JSON templates from Templates/Compliance and creates compliance policies via Graph.
+        Custom compliance templates (Windows PowerShell and macOS Bash discovery scripts) create or
+        reuse their discovery script under beta/deviceManagement/deviceComplianceScripts (forwarding
+        platform when defined), resolve deviceComplianceScriptId and Base64 rulesContent, and remove
+        custom-prefix scripts during -RemoveExisting cleanup after deleting the policies that
+        reference them.
     .PARAMETER TemplatePath
         Path to the compliance template directory (defaults to Templates/Compliance)
     .PARAMETER Platform
@@ -384,6 +389,19 @@ function Import-IntuneCompliancePolicy {
                     runAs32Bit             = [bool]$scriptDefinition.runAs32Bit
                     runAsAccount           = if ($scriptDefinition.runAsAccount) { $scriptDefinition.runAsAccount } else { "system" }
                 }
+                $scriptPlatform = if ($scriptDefinition -is [System.Collections.IDictionary]) {
+                    if ($scriptDefinition.Contains('platform')) { $scriptDefinition['platform'] } else { $null }
+                } elseif ($scriptDefinition.PSObject.Properties['platform']) {
+                    $scriptDefinition.platform
+                } else {
+                    $null
+                }
+                if ([string]::IsNullOrWhiteSpace([string]$scriptPlatform) -and [string]$template.'@odata.type' -eq '#microsoft.graph.macOSCompliancePolicy') {
+                    $scriptPlatform = 'macOS'
+                }
+                if (-not [string]::IsNullOrWhiteSpace([string]$scriptPlatform)) {
+                    $scriptBody['platform'] = [string]$scriptPlatform
+                }
 
                 if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                     $null = Update-HydrationGraphTokenIfNeeded
@@ -410,10 +428,21 @@ function Import-IntuneCompliancePolicy {
             $rulesBase64 = [System.Convert]::ToBase64String($rulesBytes)
 
             # Step 3: Update the policy body with resolved values
-            $importBody.deviceCompliancePolicyScript = @{
+            $policyScriptPayload = @{
                 deviceComplianceScriptId = $scriptId
                 rulesContent             = $rulesBase64
             }
+            $runInterval = if ($template.deviceCompliancePolicyScript -is [System.Collections.IDictionary]) {
+                if ($template.deviceCompliancePolicyScript.Contains('runIntervalInMinutes')) { $template.deviceCompliancePolicyScript['runIntervalInMinutes'] } else { $null }
+            } elseif ($template.deviceCompliancePolicyScript -and $template.deviceCompliancePolicyScript.PSObject.Properties['runIntervalInMinutes']) {
+                $template.deviceCompliancePolicyScript.runIntervalInMinutes
+            } else {
+                $null
+            }
+            if ($null -ne $runInterval -and -not [string]::IsNullOrWhiteSpace([string]$runInterval)) {
+                $policyScriptPayload['runIntervalInMinutes'] = [int]$runInterval
+            }
+            $importBody.deviceCompliancePolicyScript = $policyScriptPayload
 
             # Remove internal helper definition before sending
             if ($importBody.PSObject.Properties['deviceCompliancePolicyScriptDefinition']) {

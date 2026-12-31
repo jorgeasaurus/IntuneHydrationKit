@@ -134,5 +134,6 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 ## OUTPUTS
 
 ## NOTES
+All policies are imported in disabled state. Before enabling policies, exclude your tenant's emergency access (break-glass) accounts under Users > Exclude (all-user templates exclude only the built-in Directory Synchronization Accounts role by default). Before enabling `Require compliant device`, deploy Intune compliance policies. Before enabling `Require app protection policy`, assign iOS and Android Intune App Protection Policies (such as those in `Templates/AppProtection/`) and ensure devices have the required broker app (Microsoft Authenticator on iOS, Intune Company Portal on Android).
 
 ## RELATED LINKS

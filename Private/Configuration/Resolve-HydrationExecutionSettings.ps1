@@ -83,6 +83,9 @@ function Resolve-HydrationExecutionSettings {
         [switch]$AppleUpdates,
 
         [Parameter()]
+        [switch]$Remediations,
+
+        [Parameter()]
         [switch]$WindowsUpdates,
 
         [Parameter()]
@@ -216,6 +219,7 @@ function Resolve-HydrationExecutionSettings {
         mobileApps            = $All.IsPresent -or $MobileApps.IsPresent
         cisBaselines          = $All.IsPresent -or $CISBaselines.IsPresent
         appleUpdates          = $All.IsPresent -or $AppleUpdates.IsPresent
+        remediations          = $All.IsPresent -or $Remediations.IsPresent
         windowsUpdates        = $All.IsPresent -or $WindowsUpdates.IsPresent
     }
 

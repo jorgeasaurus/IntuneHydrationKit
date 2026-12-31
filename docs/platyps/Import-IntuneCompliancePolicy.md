@@ -18,7 +18,7 @@ Import-IntuneCompliancePolicy [[-TemplatePath] <String>] [[-Platform] <String[]>
 ```
 
 ## DESCRIPTION
-Reads JSON templates from Templates/Compliance and creates compliance policies via Graph.
+Reads JSON templates from Templates/Compliance and creates compliance policies via Graph. Custom compliance templates (Windows PowerShell and macOS Bash discovery scripts) create or reuse their discovery script under `beta/deviceManagement/deviceComplianceScripts` (forwarding `platform` when defined), resolve `deviceComplianceScriptId` and Base64 `rulesContent`, and remove custom-prefix scripts during `-RemoveExisting` cleanup after deleting the policies that reference them.
 
 ## EXAMPLES
 
