@@ -54,7 +54,7 @@ These counts reflect the bundled template set at the time of the latest validate
 | Dynamic Groups | 62 | Device and user targeting groups (OS, manufacturer, Autopilot, ownership, VMs, join type, license-based) |
 | Static Groups | 5 | Update ring groups (Pilot, UAT) and Autopilot device preparation group |
 | Device Filters | 44 | Platform, OS-version, architecture, manufacturer, VM, and join-type filters (Windows, macOS, iOS, Android) |
-| OpenIntuneBaseline | 102 | [OpenIntuneBaseline](https://github.com/jorgeasaurus/OpenIntuneBaseline) policies (Windows, macOS, iOS, Android) - bundled, no download required |
+| OpenIntuneBaseline | 111 | [OpenIntuneBaseline](https://github.com/jorgeasaurus/OpenIntuneBaseline) policies (Windows, macOS, iOS, Android) - bundled, no download required |
 | Apple Software Updates | 4 | Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS: enforce the latest version, or a targeted version by a deadline. Targeted-version templates are skipped until you fill in their `REPLACE_*` placeholders |
 | CIS Baselines | 724 | Bundled [IntuneBaselines](https://github.com/jorgeasaurus/IntuneBaselines) CIS benchmark-derived policies across Windows, macOS, iOS, Android, Edge, Chrome, and related administrative template workloads |
 | Compliance Policies | 10 | Multi-platform compliance (Windows, macOS, iOS, Android, Linux) |
@@ -538,7 +538,7 @@ See [CHANGELOG.md](CHANGELOG.md) for a detailed history of changes.
 
 ## Acknowledgments
 
-- [OpenIntuneBaseline](https://github.com/SkipToTheEndpoint/OpenIntuneBaseline) by SkipToTheEndpoint - Original community-driven Intune security baselines (this kit uses a [maintained fork](https://github.com/jorgeasaurus/OpenIntuneBaseline) for stability)
+- [OpenIntuneBaseline](https://github.com/SkipToTheEndpoint/OpenIntuneBaseline) by SkipToTheEndpoint (licensed under GNU GPL v3; upstream license preserved in `Templates/OpenIntuneBaseline/IOS/LICENSE.txt`) - Original community-driven Intune security baselines (this kit uses a [maintained fork](https://github.com/jorgeasaurus/OpenIntuneBaseline) for stability; bundled iOS v1.0 beta templates are pinned to upstream commit `1cca2509f5d50ae9fcaa651c0aaf27dd82b827cb` on `ios-v1.0-beta`)
 - [IntuneBaselines](https://github.com/jorgeasaurus/IntuneBaselines) by jorgeasaurus - Source repository for the bundled CIS benchmark-derived policy content included with this kit
 - Microsoft Graph PowerShell SDK team
 

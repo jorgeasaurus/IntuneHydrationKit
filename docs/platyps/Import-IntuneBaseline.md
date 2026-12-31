@@ -79,7 +79,8 @@ Valid values: Windows, macOS, iOS, Android, All.
 Defaults to 'All' which imports all baseline policies regardless of platform.
 - Windows: Imports from WINDOWS/ and WINDOWS365/ folders
 - macOS: Imports from MACOS/ folder
-- iOS/Android: Imports from BYOD/ folder (app protection policies)
+- iOS: Imports from IOS/ and BYOD/ folders
+- Android: Imports from BYOD/ folder (app protection policies)
 
 ```yaml
 Type: String[]

@@ -158,14 +158,14 @@ function Import-IntuneBaseline {
         return $results
     }
 
-    # Find all policy type subfolders within OS folders (WINDOWS, MACOS, BYOD, WINDOWS365)
+    # Find all policy type subfolders within OS folders (WINDOWS, MACOS, IOS, BYOD, WINDOWS365)
     # OpenIntuneBaseline structure: OS/PolicyType/policy.json
 
     # Platform to folder mapping for filtering
     $platformFolderMapping = @{
         'Windows' = @('WINDOWS', 'WINDOWS365', 'Windows', 'Windows365')
         'macOS'   = @('MACOS', 'macOS', 'MacOS')
-        'iOS'     = @('IOS', 'BYOD', 'byod')
+        'iOS'     = @('IOS', 'iOS', 'BYOD', 'byod')
         'Android' = @('BYOD', 'byod')
     }
 
