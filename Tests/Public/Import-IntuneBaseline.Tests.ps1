@@ -563,4 +563,86 @@ Describe 'Import-IntuneBaseline' {
             @($results | Where-Object { $_.Action -eq 'Deleted' }) | Should -HaveCount 1
         }
     }
+
+    Context 'Bundled iOS OpenIntuneBaseline Support' {
+        BeforeAll {
+            $script:BundledOibPath = Join-Path $PSScriptRoot '..\..\Templates\OpenIntuneBaseline'
+            InModuleScope IntuneHydrationKit {
+                $script:HydrationState = @{ TenantId = '00000000-0000-0000-0000-000000000001'; Connected = $true }
+                $script:ImportPrefix = '[IHD] '
+            }
+        }
+
+        It 'Should process bundled IOS and BYOD iOS templates in WhatIf mode without tenant writes' {
+            Mock Get-GraphPagedResults { return @() } -ModuleName IntuneHydrationKit
+            Mock Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneBaseline -BaselinePath $script:BundledOibPath -Platform iOS -TenantId '00000000-0000-0000-0000-000000000001' -WhatIf)
+
+            $iosResults = @($result | Where-Object { $_.Type -eq 'IOS/IntuneManagement' })
+            $byodResults = @($result | Where-Object { $_.Type -eq 'BYOD/IntuneManagement' })
+
+            $iosResults | Should -HaveCount 9
+            $byodResults | Should -HaveCount 1
+            $result | Should -HaveCount 10
+            @($result | Where-Object { $_.Action -ne 'WouldCreate' }) | Should -BeNullOrEmpty
+            $iosResults.Name | Should -Contain '[IHD] iOS - OIB - CP - Device Health - U - Block Jailbroken - v1.0'
+            $iosResults.Name | Should -Contain '[IHD] iOS - OIB - SC - Authentication - D - Enterprise SSO - v1.0'
+            $iosResults.Name | Should -Contain '[IHD] iOS - OIB - SC - Updates - D - Update Configuration - v1.0'
+            $byodResults.Name | Should -Contain '[IHD] iOS - OIB - App Protection - U - BYOD L2+ - v2.0'
+
+            Should -Invoke Get-GraphPagedResults -ModuleName IntuneHydrationKit -ParameterFilter {
+                $Uri -eq 'beta/deviceManagement/configurationPolicies'
+            } -Times 1
+            Should -Invoke Get-GraphPagedResults -ModuleName IntuneHydrationKit -ParameterFilter {
+                $Uri -eq 'beta/deviceManagement/deviceCompliancePolicies'
+            } -Times 1
+            Should -Invoke Get-GraphPagedResults -ModuleName IntuneHydrationKit -ParameterFilter {
+                $Uri -eq 'beta/deviceAppManagement/iosManagedAppProtections'
+            } -Times 1
+            Should -Invoke Get-GraphPagedResults -ModuleName IntuneHydrationKit -Times 0 -ParameterFilter {
+                $Uri -eq 'beta/deviceAppManagement/androidManagedAppProtections'
+            }
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0
+        }
+
+        It 'Should scope RemoveExisting to bundled IOS templates when -Platform iOS is specified' {
+            Mock Get-GraphPagedResults {
+                param($Uri)
+                if ($Uri -eq 'beta/deviceManagement/configurationPolicies') {
+                    return @(
+                        @{ id = 'ios-sc-1'; name = '[IHD] iOS - OIB - SC - Authentication - D - Enterprise SSO - v1.0'; description = 'Imported by Intune Hydration Kit' }
+                        @{ id = 'mac-sc-1'; name = '[IHD] MacOS - OIB - Authentication - D - Platform SSO - v1.0'; description = 'Imported by Intune Hydration Kit' }
+                    )
+                }
+                if ($Uri -eq 'beta/deviceManagement/deviceCompliancePolicies') {
+                    return @(
+                        @{ id = 'ios-cp-1'; displayName = '[IHD] iOS - OIB - CP - Device Health - U - Block Jailbroken - v1.0'; description = 'Imported by Intune Hydration Kit' }
+                    )
+                }
+                return @()
+            } -ModuleName IntuneHydrationKit
+            Mock Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneBaseline -BaselinePath $script:BundledOibPath -Platform iOS -RemoveExisting -TenantId '00000000-0000-0000-0000-000000000001' -WhatIf)
+
+            $result | Should -HaveCount 2
+            @($result | Where-Object { $_.Action -ne 'WouldDelete' }) | Should -BeNullOrEmpty
+            $result.Name | Should -Contain '[IHD] iOS - OIB - SC - Authentication - D - Enterprise SSO - v1.0'
+            $result.Name | Should -Contain '[IHD] iOS - OIB - CP - Device Health - U - Block Jailbroken - v1.0'
+            $result.Name | Should -Not -Contain '[IHD] MacOS - OIB - Authentication - D - Platform SSO - v1.0'
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+        }
+
+        It 'Should exclude bundled IOS templates when -Platform Windows is specified' {
+            Mock Get-GraphPagedResults { return @() } -ModuleName IntuneHydrationKit
+            Mock Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneBaseline -BaselinePath $script:BundledOibPath -Platform Windows -TenantId '00000000-0000-0000-0000-000000000001' -WhatIf)
+
+            @($result | Where-Object { $_.Type -eq 'IOS/IntuneManagement' }) | Should -BeNullOrEmpty
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0
+        }
+    }
 }
