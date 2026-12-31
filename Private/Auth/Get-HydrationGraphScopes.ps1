@@ -55,6 +55,7 @@ function Get-HydrationGraphScopes {
         cisBaselines          = @('DeviceManagementConfiguration.ReadWrite.All')
         appleUpdates          = @('DeviceManagementConfiguration.ReadWrite.All')
         remediations          = @('DeviceManagementScripts.ReadWrite.All')
+        endpointPrivilegeManagement = @('DeviceManagementConfiguration.ReadWrite.All')
     }
 
     foreach ($importKey in $Imports.Keys) {

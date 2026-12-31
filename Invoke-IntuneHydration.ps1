@@ -65,6 +65,8 @@
     Process Apple declarative device management (DDM) software update policies
 .PARAMETER Remediations
     Process Windows remediation script packages (device health scripts)
+.PARAMETER EndpointPrivilegeManagement
+    Process Windows Endpoint Privilege Management (EPM) elevation settings and elevation rules policies
 .PARAMETER All
     Enable all targets
 .PARAMETER Platform
@@ -219,6 +221,11 @@ param(
     [Parameter(ParameterSetName = 'ServicePrincipal')]
     [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$Remediations,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$EndpointPrivilegeManagement,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]

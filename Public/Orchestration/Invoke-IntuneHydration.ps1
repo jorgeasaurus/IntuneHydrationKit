@@ -73,6 +73,9 @@ function Invoke-IntuneHydration {
         Process Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS
     .PARAMETER Remediations
         Process Windows remediation script packages (device health scripts)
+    .PARAMETER EndpointPrivilegeManagement
+        Process Windows Endpoint Privilege Management (EPM) elevation settings and elevation rules policies.
+        Skipped when the tenant has no Endpoint Privilege Management add-on, Microsoft Intune Suite, or Microsoft 365 E5 license.
     .PARAMETER All
         Enable all targets
     .PARAMETER Platform
@@ -262,6 +265,11 @@ function Invoke-IntuneHydration {
         [Parameter(ParameterSetName = 'Interactive')]
         [Parameter(ParameterSetName = 'ServicePrincipal')]
         [Parameter(ParameterSetName = 'AccessToken')]
+        [switch]$EndpointPrivilegeManagement,
+
+        [Parameter(ParameterSetName = 'Interactive')]
+        [Parameter(ParameterSetName = 'ServicePrincipal')]
+        [Parameter(ParameterSetName = 'AccessToken')]
         [switch]$All,
 
         # Platform filter - available for all parameter sets
@@ -355,6 +363,7 @@ function Invoke-IntuneHydration {
             CISBaselines          = $CISBaselines
             AppleUpdates          = $AppleUpdates
             Remediations          = $Remediations
+            EndpointPrivilegeManagement = $EndpointPrivilegeManagement
             All                   = $All
             ReportOutputPath      = $ReportOutputPath
             ReportFormats         = $ReportFormats
@@ -616,6 +625,26 @@ function Invoke-IntuneHydration {
             }
             $appleUpdateResults = @((Import-IntuneBaseline @appleUpdateParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'appleUpdates')
             $allResults += $appleUpdateResults
+        }
+
+        # Step 5d: Endpoint Privilege Management
+        if ($settings.imports.endpointPrivilegeManagement) {
+            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
+            $logParams = @{
+                Message = "Step 5d: $stepAction Endpoint Privilege Management policies"
+                Level   = 'Info'
+            }
+            Write-HydrationLog @logParams
+
+            $epmParams = @{
+                TemplateSetName = 'EndpointPrivilegeManagement'
+                RemoveExisting  = $RemoveExisting
+                WhatIf          = $effectiveWhatIfEnabled
+                Platform        = $platformFilters.EndpointPrivilegeManagement
+                Verbose         = $effectiveVerboseEnabled
+            }
+            $epmResults = @((Import-IntuneBaseline @epmParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'endpointPrivilegeManagement')
+            $allResults += $epmResults
         }
 
         # Step 6: Compliance Templates

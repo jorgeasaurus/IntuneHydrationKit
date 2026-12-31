@@ -30,7 +30,8 @@
         "mobileApps": true,
         "cisBaselines": false,
         "appleUpdates": false,
-        "remediations": false
+        "remediations": false,
+        "endpointPrivilegeManagement": false
     },
     "mobileApps": {
         "presetId": null,

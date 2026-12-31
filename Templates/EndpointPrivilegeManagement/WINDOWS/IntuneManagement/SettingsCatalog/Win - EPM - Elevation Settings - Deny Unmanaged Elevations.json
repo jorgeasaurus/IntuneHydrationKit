@@ -1,0 +1,74 @@
+{
+    "@odata.type": "#microsoft.graph.deviceManagementConfigurationPolicy",
+    "name": "Win - EPM - Elevation Settings - Deny Unmanaged Elevations",
+    "description": "Endpoint Privilege Management elevation settings. Turns on EPM and denies every elevation request for a file that does not match an elevation rule, so no binary is elevated by default. Sends elevation data for reporting with diagnostic data and all endpoint elevations in scope, to help plan elevation rules. Requires the Endpoint Privilege Management add-on, Microsoft Intune Suite, or a license that includes it.",
+    "platforms": "windows10",
+    "technologies": "mdm,endpointPrivilegeManagement",
+    "roleScopeTagIds": [
+        "0"
+    ],
+    "templateReference": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationPolicyTemplateReference",
+        "templateId": "e7dcaba4-959b-46ed-88f0-16ba39b14fd8_1",
+        "templateFamily": "endpointSecurityEndpointPrivilegeManagement",
+        "templateDisplayName": "Elevation settings policy",
+        "templateDisplayVersion": "Version 1"
+    },
+    "settings": [
+        {
+            "@odata.type": "#microsoft.graph.deviceManagementConfigurationSetting",
+            "id": "0",
+            "settingInstance": {
+                "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+                "settingDefinitionId": "device_vendor_msft_policy_elevationclientsettings_enableepm",
+                "settingInstanceTemplateReference": {
+                    "settingInstanceTemplateId": "58a79a4b-ba9b-4923-a7a5-6dc1a9f638a4"
+                },
+                "choiceSettingValue": {
+                    "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue",
+                    "settingValueTemplateReference": {
+                        "settingValueTemplateId": "a13cc55c-307a-4962-aaec-20b832bf75c7",
+                        "useTemplateDefault": false
+                    },
+                    "value": "device_vendor_msft_policy_elevationclientsettings_enableepm_1",
+                    "children": [
+                        {
+                            "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+                            "settingDefinitionId": "device_vendor_msft_policy_elevationclientsettings_defaultelevationresponse",
+                            "settingInstanceTemplateReference": null,
+                            "choiceSettingValue": {
+                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue",
+                                "settingValueTemplateReference": null,
+                                "value": "device_vendor_msft_policy_elevationclientsettings_defaultelevationresponse_0",
+                                "children": []
+                            }
+                        },
+                        {
+                            "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+                            "settingDefinitionId": "device_vendor_msft_policy_elevationclientsettings_senddata",
+                            "settingInstanceTemplateReference": null,
+                            "choiceSettingValue": {
+                                "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue",
+                                "settingValueTemplateReference": null,
+                                "value": "device_vendor_msft_policy_elevationclientsettings_senddata_1",
+                                "children": [
+                                    {
+                                        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+                                        "settingDefinitionId": "device_vendor_msft_policy_elevationclientsettings_reportingscope",
+                                        "settingInstanceTemplateReference": null,
+                                        "choiceSettingValue": {
+                                            "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingValue",
+                                            "settingValueTemplateReference": null,
+                                            "value": "device_vendor_msft_policy_elevationclientsettings_reportingscope_2",
+                                            "children": []
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}

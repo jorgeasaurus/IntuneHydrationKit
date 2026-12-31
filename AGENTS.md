@@ -8,6 +8,7 @@ Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune ten
 - OpenIntuneBaseline policies (110 bundled JSON templates - no external download required)
 - CIS Baselines (724 bundled benchmark-derived policies)
 - Apple Software Updates (4 DDM policies: latest-version and targeted-version enforcement for macOS and iOS/iPadOS)
+- Endpoint Privilege Management (2 Windows EPM policies: elevation settings and a user-confirmed elevation rule; license-gated)
 - Compliance Baseline Pack (11 multi-platform policies)
 - Enrollment Profiles (Autopilot, Self-Deploy, ESP, macOS DEP, Device Preparation)
 - Dynamic Group Suite (50 groups) and Static Groups (5 groups)
@@ -113,6 +114,7 @@ All JSON templates for import operations:
 
 - `Templates/OpenIntuneBaseline/` - Bundled baseline security policies (OS/PolicyType/policy.json structure)
 - `Templates/AppleUpdates/` - Apple DDM software update policies (MACOS/ and IOS/ folders, imported with `Import-IntuneBaseline -TemplateSetName AppleUpdates`; targeted-version templates keep `REPLACE_*` placeholders and are skipped until filled in)
+- `Templates/EndpointPrivilegeManagement/` - Windows EPM elevation settings and elevation rules policies (WINDOWS/ folder, imported with `Import-IntuneBaseline -TemplateSetName EndpointPrivilegeManagement`; skipped without an EPM add-on, Intune Suite, or Microsoft 365 E5 license; the rule template keeps `REPLACE_*` placeholders and is skipped until filled in)
 - `Templates/Compliance/` - Platform compliance policies (Windows, iOS, macOS, Android, Linux)
 - `Templates/Enrollment/` - Autopilot, ESP, macOS DEP, and Device Preparation profiles
 - `Templates/DynamicGroups/` - OS, Manufacturer, and Autopilot group definitions
@@ -252,6 +254,7 @@ Private helper functions:
 - `Get-ObfuscatedTenantId` - Obfuscate tenant ID for logging
 - `Test-WindowsDriverUpdateLicense` - Pre-check for Windows E3/E5 license for driver updates
 - `Test-WindowsRemediationLicense` - Pre-check for Windows Enterprise E3/E5, Education A3/A5, or VDA license for Intune Remediations
+- `Test-EndpointPrivilegeManagementLicense` - Pre-check for an EPM add-on, Intune Suite, or Microsoft 365 E5 license for EPM policies
 - `Get-PremiumP2ServicePlans` - Check for Azure AD Premium P2 license
 - `Test-ConditionalAccessPolicyRequiresP2` - Detect CA policies needing P2 license
 - `Test-ConditionalAccessPolicyRequiresPreview` - Detect CA policies needing preview features

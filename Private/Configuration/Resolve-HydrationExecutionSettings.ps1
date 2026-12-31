@@ -86,6 +86,9 @@ function Resolve-HydrationExecutionSettings {
         [switch]$Remediations,
 
         [Parameter()]
+        [switch]$EndpointPrivilegeManagement,
+
+        [Parameter()]
         [switch]$All,
 
         [Parameter()]
@@ -217,6 +220,7 @@ function Resolve-HydrationExecutionSettings {
         cisBaselines          = $All.IsPresent -or $CISBaselines.IsPresent
         appleUpdates          = $All.IsPresent -or $AppleUpdates.IsPresent
         remediations          = $All.IsPresent -or $Remediations.IsPresent
+        endpointPrivilegeManagement = $All.IsPresent -or $EndpointPrivilegeManagement.IsPresent
     }
 
     if ($All.IsPresent) {
