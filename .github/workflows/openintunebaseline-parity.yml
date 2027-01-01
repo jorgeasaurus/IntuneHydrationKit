@@ -86,8 +86,39 @@ jobs:
             cp -R "$beta_upstream_path/$folder/IntuneManagement" "$BASELINE_PATH/$folder/IntuneManagement"
 
             # releases.json records bundled beta commits; upstream main does not carry that field.
-            if [[ -n "$commit" ]] && ! grep -q "\"commit\": \"$commit\"" "$BASELINE_PATH/releases.json"; then
-              sed -i "/\"branch\": \"$branch\",/a\\          \"commit\": \"$commit\"," "$BASELINE_PATH/releases.json"
+            # Insert after this release's branch line so shared SHAs and slash branch names still restore.
+            if [[ -n "$commit" ]]; then
+              if [[ ! "$commit" =~ ^[0-9a-fA-F]{40}$ ]]; then
+                echo "Invalid beta commit in releases.json: $commit" >&2
+                exit 1
+              fi
+              python3 - "$BASELINE_PATH/releases.json" "$branch" "$commit" <<'PY'
+          import sys
+          path, branch, commit = sys.argv[1], sys.argv[2], sys.argv[3]
+          with open(path, encoding="utf-8") as handle:
+              lines = handle.readlines()
+          needle = f'"branch": "{branch}",'
+          restored = []
+          inserted = False
+          index = 0
+          while index < len(lines):
+              restored.append(lines[index])
+              if (not inserted) and needle in lines[index]:
+                  look_ahead = index + 1
+                  has_commit = False
+                  while look_ahead < len(lines) and lines[look_ahead].strip() not in ("},", "}"):
+                      if '"commit":' in lines[look_ahead]:
+                          has_commit = True
+                          break
+                      look_ahead += 1
+                  if not has_commit:
+                      indent = lines[index][: len(lines[index]) - len(lines[index].lstrip())]
+                      restored.append(f'{indent}"commit": "{commit}",\n')
+                  inserted = True
+              index += 1
+          with open(path, "w", encoding="utf-8") as handle:
+              handle.writelines(restored)
+          PY
             fi
           done < <(jq -r --arg defaultBranch "$UPSTREAM_BRANCH" '
             .platforms[]
@@ -99,9 +130,24 @@ jobs:
             | @tsv
           ' "$committed_releases")
 
-          # Restore kit-local PolicyManifest.json files that upstream sources do not ship.
+          # Restore PolicyManifest.json only when no cloned upstream source shipped that file.
           while IFS= read -r -d '' manifest; do
-            if [[ ! -f "$manifest" ]]; then
+            if [[ -f "$manifest" ]]; then
+              continue
+            fi
+            relative_manifest="${manifest#"$BASELINE_PATH"/}"
+            shipped_by_upstream=false
+            if [[ -f "$upstream_path/$relative_manifest" ]]; then
+              shipped_by_upstream=true
+            fi
+            for beta_clone in build/openintunebaseline-upstream-*; do
+              if [[ -f "$beta_clone/$relative_manifest" ]]; then
+                shipped_by_upstream=true
+                break
+              fi
+            done
+            if [[ "$shipped_by_upstream" == false ]]; then
+              echo "Restoring kit-local $manifest"
               git checkout HEAD -- "$manifest"
             fi
           done < <(git ls-files -z -- "$BASELINE_PATH/*/PolicyManifest.json")
