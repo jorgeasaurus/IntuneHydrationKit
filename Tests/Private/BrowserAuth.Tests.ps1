@@ -238,6 +238,7 @@ Describe 'Browser authentication helpers' {
 
             $script:capturedStartProcessParams['FilePath'] | Should -Be 'open'
             @($script:capturedStartProcessParams['ArgumentList']) | Should -Be @('https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?client_id=test')
+            [bool]$script:capturedStartProcessParams['Wait'] | Should -BeFalse
             Should -Invoke Start-Process -Times 1 -Exactly
         }
 
@@ -246,14 +247,29 @@ Describe 'Browser authentication helpers' {
 
             $script:capturedStartProcessParams['FilePath'] | Should -Be 'xdg-open'
             @($script:capturedStartProcessParams['ArgumentList']) | Should -Be @('https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?client_id=test')
+            [bool]$script:capturedStartProcessParams['Wait'] | Should -BeFalse
             Should -Invoke Start-Process -Times 1 -Exactly
         }
 
-        It 'Should throw when the platform launcher exits with a non-zero code' {
-            Mock Start-Process { [pscustomobject]@{ ExitCode = 3 } }
+        It 'Should return while the <Platform> launcher is still running' -ForEach @(
+            @{ Platform = 'macOS' }
+            @{ Platform = 'Linux' }
+        ) {
+            Mock Start-Process {
+                foreach ($key in $PesterBoundParameters.Keys) {
+                    $script:capturedStartProcessParams[$key] = $PesterBoundParameters[$key]
+                }
+                if ($Wait) {
+                    Start-Sleep -Seconds 10
+                }
+            }
 
-            { Start-HydrationBrowser -Uri 'https://login.microsoftonline.com/authorize' -Platform Linux } |
-                Should -Throw '*xdg-open*'
+            $elapsed = [System.Diagnostics.Stopwatch]::StartNew()
+            Start-HydrationBrowser -Uri 'https://login.microsoftonline.com/authorize' -Platform $Platform
+            $elapsed.Stop()
+
+            $elapsed.Elapsed.TotalSeconds | Should -BeLessThan 2
+            [bool]$script:capturedStartProcessParams['Wait'] | Should -BeFalse
         }
     }
 

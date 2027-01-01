@@ -28,16 +28,12 @@ function Start-HydrationBrowser {
             Start-Process -FilePath $Uri -WhatIf:$false -Confirm:$false -ErrorAction Stop | Out-Null
         }
         'macOS' {
-            $process = Start-Process -FilePath 'open' -ArgumentList $Uri -Wait -PassThru -WhatIf:$false -Confirm:$false -ErrorAction Stop
-            if ($null -ne $process -and $process.ExitCode -ne 0) {
-                throw "open exited with code $($process.ExitCode)."
-            }
+            # open and xdg-open can stay running until the browser exits. Do not wait, or the
+            # callback listener never starts and the OAuth redirect is left unanswered.
+            Start-Process -FilePath 'open' -ArgumentList $Uri -WhatIf:$false -Confirm:$false -ErrorAction Stop | Out-Null
         }
         'Linux' {
-            $process = Start-Process -FilePath 'xdg-open' -ArgumentList $Uri -Wait -PassThru -WhatIf:$false -Confirm:$false -ErrorAction Stop
-            if ($null -ne $process -and $process.ExitCode -ne 0) {
-                throw "xdg-open exited with code $($process.ExitCode)."
-            }
+            Start-Process -FilePath 'xdg-open' -ArgumentList $Uri -WhatIf:$false -Confirm:$false -ErrorAction Stop | Out-Null
         }
     }
 }
