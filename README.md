@@ -118,7 +118,7 @@ The bundled macOS baseline is OpenIntuneBaseline v2.0-beta (16 settings catalog 
 
 The v2.0 `MacOS - OIB - SC - Updates - D - Update Configuration - v2.0` policy uses the same DDM setting (`ddm-latestsoftwareupdate`) as the macOS Apple Software Updates policies. Assign only one of them to a device, because Intune reports a conflict when two policies configure the same setting on a device.
 
-Do not assign the Microsoft Defender for Endpoint security baseline to the same devices as these OpenIntuneBaseline policies. Their bundled templates share setting definition IDs with that baseline, and Intune reports assignment conflicts:
+These OpenIntuneBaseline policies share setting definition IDs with the Microsoft Defender for Endpoint security baseline. If you assign the baseline and one of these policies to the same devices, compare the overlapping setting values first. Intune reports a conflict when the same setting has different values ([Manage endpoint security policies](https://learn.microsoft.com/en-us/intune/device-configuration/endpoint-security/manage-policies)):
 
 - `Win - OIB - ES - Encryption - D - BitLocker (OS Disk) - v3.7`
 - `Win - OIB - ES - Defender Antivirus - D - AV Configuration - v4.0`
