@@ -17,6 +17,7 @@ BeforeAll {
     . (Join-Path $script:ModuleRoot 'Private/Auth/Start-HydrationBrowser.ps1')
     . (Join-Path $script:ModuleRoot 'Private/Auth/Get-HydrationTokenViaBrowser.ps1')
     . (Join-Path $script:ModuleRoot 'Private/Auth/Connect-HydrationGraphViaBrowser.ps1')
+    . (Join-Path $script:ModuleRoot 'Private/Auth/New-HydrationAuthSession.ps1')
     . (Join-Path $script:ModuleRoot 'Private/Auth/Set-HydrationConnectionState.ps1')
     . (Join-Path $script:ModuleRoot 'Private/Auth/Update-HydrationGraphTokenIfNeeded.ps1')
 

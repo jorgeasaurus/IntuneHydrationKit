@@ -3,6 +3,7 @@
 BeforeAll {
     . $PSScriptRoot/../../Private/Hydration/Get-HydrationMarkerSet.ps1
     . $PSScriptRoot/../../Private/Hydration/Test-HydrationKitObject.ps1
+    . $PSScriptRoot/../../Private/Hydration/New-HydrationLookupResult.ps1
     . $PSScriptRoot/../../Private/Hydration/Select-HydrationExistingMatch.ps1
     $script:HydrationMarker = 'Imported by Intune Hydration Kit'
     $script:HydrationMarkerAlt = 'Imported by Intune-Hydration-Kit'

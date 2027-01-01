@@ -9,6 +9,7 @@ BeforeAll {
     . $PSScriptRoot/../../Private/MobileApps/Get-HydrationMobileAppDisplayName.ps1
     . $PSScriptRoot/../../Private/MobileApps/Get-HydrationMobileAppNameVariant.ps1
     . $PSScriptRoot/../../Private/MobileApps/Test-HydrationMobileAppNameInSet.ps1
+    . $PSScriptRoot/../../Private/Hydration/New-HydrationDeleteDecision.ps1
     . $PSScriptRoot/../../Private/Hydration/Resolve-HydrationDeleteDecision.ps1
     $script:ImportPrefix = '[IHD] '
     $script:HydrationMarker = 'Imported by Intune Hydration Kit'

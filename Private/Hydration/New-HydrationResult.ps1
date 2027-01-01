@@ -3,7 +3,9 @@ function New-HydrationResult {
     .SYNOPSIS
         Creates a standardized result object for hydration operations
     .DESCRIPTION
-        Internal helper function for creating consistent result objects across all hydration operations
+        Internal helper function for creating consistent result objects across all hydration operations.
+        Constructs a [PSCustomObject] tagged with PSTypeName 'IntuneHydrationKit.HydrationResult'
+        using a single ordered dictionary with zero dynamic Add-Member mutations.
     .PARAMETER HttpStatus
         HTTP status of the failed Graph response.
     .PARAMETER ErrorCode
@@ -30,6 +32,7 @@ function New-HydrationResult {
         [string]$Type,
 
         [Parameter()]
+        [ValidateSet('Created', 'Updated', 'Deleted', 'Skipped', 'WouldCreate', 'WouldUpdate', 'WouldDelete', 'Failed')]
         [string]$Action,
 
         [Parameter()]
@@ -60,30 +63,56 @@ function New-HydrationResult {
         [Parameter()]
         [int]$Attempts
     )
-    $result = [PSCustomObject]@{
-        Name      = $Name
-        Action    = $Action
-        Status    = $Status
-        Timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-    }
-    if ($Path) { $result | Add-Member -NotePropertyName 'Path' -NotePropertyValue $Path }
-    if ($Type) { $result | Add-Member -NotePropertyName 'Type' -NotePropertyValue $Type }
-    if ($Id) { $result | Add-Member -NotePropertyName 'Id' -NotePropertyValue $Id }
-    if ($Platform) { $result | Add-Member -NotePropertyName 'Platform' -NotePropertyValue $Platform }
-    if ($State) { $result | Add-Member -NotePropertyName 'State' -NotePropertyValue $State }
-    if ($HttpStatus) { $result | Add-Member -NotePropertyName 'HttpStatus' -NotePropertyValue $HttpStatus }
-    if ($ErrorCode) { $result | Add-Member -NotePropertyName 'ErrorCode' -NotePropertyValue $ErrorCode }
 
     # Inline rather than a helper: tests dot-source this file alone.
-    $templateFile = if ($TemplatePath) { $TemplatePath } elseif ($Path -and [System.IO.Path]::IsPathRooted($Path)) { $Path }
-    if ($templateFile -and [System.IO.Path]::IsPathRooted($templateFile)) {
-        $relativePath = if ($script:TemplatesPath -and [System.IO.Path]::IsPathRooted($script:TemplatesPath)) {
-            [System.IO.Path]::GetRelativePath($script:TemplatesPath, $templateFile)
-        }
-        $templateFile = if ($relativePath -and -not [System.IO.Path]::IsPathRooted($relativePath) -and -not $relativePath.StartsWith('.')) { $relativePath }
+    $templateFile = $TemplatePath
+    if (-not $templateFile -and $Path -and [System.IO.Path]::IsPathRooted($Path)) {
+        $templateFile = $Path
     }
-    if ($templateFile) { $result | Add-Member -NotePropertyName 'TemplatePath' -NotePropertyValue $templateFile.Replace('\', '/') }
-    if ($ImportKey) { $result | Add-Member -NotePropertyName 'ImportKey' -NotePropertyValue $ImportKey }
-    if ($Attempts -gt 0) { $result | Add-Member -NotePropertyName 'Attempts' -NotePropertyValue $Attempts }
+    $normalizedTemplatePath = $null
+    $isRootedTemplate = $templateFile -and [System.IO.Path]::IsPathRooted($templateFile)
+    if ($isRootedTemplate -and $script:TemplatesPath -and [System.IO.Path]::IsPathRooted($script:TemplatesPath)) {
+        $candidateRelative = [System.IO.Path]::GetRelativePath($script:TemplatesPath, $templateFile)
+        if (-not [System.IO.Path]::IsPathRooted($candidateRelative) -and -not $candidateRelative.StartsWith('.')) {
+            $normalizedTemplatePath = $candidateRelative.Replace('\', '/')
+        }
+    } elseif ($templateFile -and -not $isRootedTemplate) {
+        $normalizedTemplatePath = $templateFile.Replace('\', '/')
+    }
+
+    $properties = [ordered]@{
+        PSTypeName = 'IntuneHydrationKit.HydrationResult'
+        Name       = $Name
+        Action     = $Action
+        Status     = $Status
+        Timestamp  = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+    }
+
+    $optionalProperties = [ordered]@{
+        Path         = $Path
+        Type         = $Type
+        Id           = $Id
+        Platform     = $Platform
+        State        = $State
+        HttpStatus   = $HttpStatus
+        ErrorCode    = $ErrorCode
+        TemplatePath = $normalizedTemplatePath
+        ImportKey    = $ImportKey
+    }
+
+    foreach ($entry in $optionalProperties.GetEnumerator()) {
+        if ($entry.Value) {
+            $properties[$entry.Key] = $entry.Value
+        }
+    }
+
+    if ($Attempts -gt 0) {
+        $properties['Attempts'] = $Attempts
+    }
+
+    $result = [PSCustomObject]$properties
+    if ($Action) {
+        $result.PSObject.TypeNames.Insert(0, "IntuneHydrationKit.HydrationResult.$Action")
+    }
     return $result
 }

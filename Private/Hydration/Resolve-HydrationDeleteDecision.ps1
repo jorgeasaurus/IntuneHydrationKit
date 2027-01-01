@@ -38,59 +38,29 @@ function Resolve-HydrationDeleteDecision {
         [string]$OwnershipFailureMessage = 'not created by Intune Hydration Kit'
     )
 
-    function New-Decision {
-        param([bool]$IsMatch, [bool]$NeedsFullObject, [string]$Reason, [string]$Message, [bool]$MatchesTemplateName)
-        return [pscustomobject]@{
-            IsMatch             = $IsMatch
-            NeedsFullObject     = $NeedsFullObject
-            Reason              = $Reason
-            Message             = $Message
-            MatchesTemplateName = $MatchesTemplateName
-        }
+    if ((${KnownTemplateNames}?.Count ?? 0) -eq 0) {
+        return New-HydrationDeleteDecision -Kind Skip -Reason TemplateNameSetMissing -Message 'template names are required for safe deletion' -MatchesTemplateName $false
     }
 
-    $hasTemplateNames = $KnownTemplateNames -and $KnownTemplateNames.Count -gt 0
-    if (-not $hasTemplateNames) {
-        return New-Decision $false $false 'TemplateNameSetMissing' 'template names are required for safe deletion' $false
-    }
-
-    $matchesTemplateName = if ($MobileAppName) {
-        Test-HydrationMobileAppNameInSet -DisplayName $Name -NameSet $KnownTemplateNames
-    } else {
-        Test-HydrationTemplateNameMatch -Name $Name -KnownTemplateNames $KnownTemplateNames
-    }
-
+    $matchesTemplateName = $MobileAppName ? (Test-HydrationMobileAppNameInSet -DisplayName $Name -NameSet $KnownTemplateNames) : (Test-HydrationTemplateNameMatch -Name $Name -KnownTemplateNames $KnownTemplateNames)
     if (-not $matchesTemplateName) {
-        return New-Decision $false $false 'TemplateNameNotInScope' 'not in current template set' $false
+        return New-HydrationDeleteDecision -Kind Skip -Reason TemplateNameNotInScope -Message 'not in current template set' -MatchesTemplateName $false
     }
 
     if ($NameOnly) {
-        if (-not $PSBoundParameters.ContainsKey('NamePrefix')) {
-            $NamePrefix = Get-HydrationImportPrefix
-        }
-        if ([string]::IsNullOrEmpty($NamePrefix) -or -not $Name.StartsWith($NamePrefix, [System.StringComparison]::Ordinal)) {
-            return New-Decision $false $false 'ImportPrefixMissing' 'name does not carry the import prefix' $true
-        }
-
-        return New-Decision $true $false 'Delete' 'matched hydration delete scope' $true
+        $effectivePrefix = $PSBoundParameters.ContainsKey('NamePrefix') ? $NamePrefix : (Get-HydrationImportPrefix)
+        $hasValidPrefix = -not [string]::IsNullOrEmpty($effectivePrefix) -and $Name.StartsWith($effectivePrefix, [System.StringComparison]::Ordinal)
+        return $hasValidPrefix ? (New-HydrationDeleteDecision -Kind Delete) : (New-HydrationDeleteDecision -Kind Skip -Reason ImportPrefixMissing -Message 'name does not carry the import prefix' -MatchesTemplateName $true)
     }
 
     if ($RequireOwnership) {
-        if (-not $IsOwned) {
-            return New-Decision $false $false 'NotHydrationKitObject' $OwnershipFailureMessage $true
-        }
-
-        return New-Decision $true $false 'Delete' 'matched hydration delete scope' $true
+        return $IsOwned ? (New-HydrationDeleteDecision -Kind Delete) : (New-HydrationDeleteDecision -Kind Skip -Reason NotHydrationKitObject -Message $OwnershipFailureMessage -MatchesTemplateName $true)
     }
 
-    $hasMarkerFields = -not [string]::IsNullOrWhiteSpace($Description) -or -not [string]::IsNullOrWhiteSpace($Notes)
-    if (-not $hasMarkerFields) {
-        return New-Decision $false $true 'NeedsMarkerVerification' 'requires full object marker verification' $true
+    if ([string]::IsNullOrWhiteSpace($Description) -and [string]::IsNullOrWhiteSpace($Notes)) {
+        return New-HydrationDeleteDecision -Kind NeedsMarkerVerification
     }
 
-    if (-not (Test-HydrationKitObject -Description $Description -Notes $Notes -ObjectName $Name)) {
-        return New-Decision $false $false 'NotHydrationKitObject' $OwnershipFailureMessage $true
-    }
-
-    return New-Decision $true $false 'Delete' 'matched hydration delete scope' $true
+    $isHydrationObject = Test-HydrationKitObject -Description $Description -Notes $Notes -ObjectName $Name
+    return $isHydrationObject ? (New-HydrationDeleteDecision -Kind Delete) : (New-HydrationDeleteDecision -Kind Skip -Reason NotHydrationKitObject -Message $OwnershipFailureMessage -MatchesTemplateName $true)
 }

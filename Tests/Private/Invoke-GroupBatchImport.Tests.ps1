@@ -33,7 +33,9 @@ BeforeAll {
     $testHydrationBatchStatusRetryablePath = Join-Path $PSScriptRoot '..\..\Private\Graph\Test-HydrationBatchStatusRetryable.ps1'
     $testHydrationKitObjectPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\Test-HydrationKitObject.ps1'
     $testHydrationTemplateNameMatchPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\Test-HydrationTemplateNameMatch.ps1'
+    $newHydrationLookupResultPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\New-HydrationLookupResult.ps1'
     $selectHydrationExistingMatchPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\Select-HydrationExistingMatch.ps1'
+    $newHydrationDeleteDecisionPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\New-HydrationDeleteDecision.ps1'
     $resolveHydrationDeleteDecisionPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\Resolve-HydrationDeleteDecision.ps1'
     $resolveHydrationMarkedDeleteCandidatePath = Join-Path $PSScriptRoot '..\..\Private\Hydration\Resolve-HydrationMarkedDeleteCandidate.ps1'
     $getGraphPagedResultsPath = Join-Path $PSScriptRoot '..\..\Private\Graph\Get-GraphPagedResults.ps1'
@@ -63,7 +65,9 @@ BeforeAll {
     . $testHydrationBatchStatusRetryablePath
     . $testHydrationKitObjectPath
     . $testHydrationTemplateNameMatchPath
+    . $newHydrationLookupResultPath
     . $selectHydrationExistingMatchPath
+    . $newHydrationDeleteDecisionPath
     . $resolveHydrationDeleteDecisionPath
     . $resolveHydrationMarkedDeleteCandidatePath
     . $getGraphPagedResultsPath

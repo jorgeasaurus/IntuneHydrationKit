@@ -578,6 +578,13 @@ Describe 'Architecture Contracts' {
                     }, $true)
 
                 foreach ($switchNode in $switchNodes) {
+                    $isLookupResultUnionSwitch = @(
+                        $switchNode.Clauses | Where-Object {
+                            $_.Item1 -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                            $_.Item1.Value -ceq 'Found'
+                        }
+                    ).Count -gt 0
+
                     foreach ($clause in $switchNode.Clauses) {
                         $cond = $clause.Item1
                         $has404 = Test-OperandContains404 -Operand $cond
@@ -589,7 +596,12 @@ Describe 'Architecture Contracts' {
                                 $violations.Add("$($file.Name):$($cond.Extent.StartLineNumber): switch clause $($cond.Extent.Text)")
                             }
                         } elseif ($hasNotFoundPattern -and -not $allowSwitchLabel) {
-                            $violations.Add("$($file.Name):$($cond.Extent.StartLineNumber): switch clause $($cond.Extent.Text)")
+                            $isLookupNotFoundVariant = $isLookupResultUnionSwitch -and
+                                $cond -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                                $cond.Value -ceq 'NotFound'
+                            if (-not $isLookupNotFoundVariant) {
+                                $violations.Add("$($file.Name):$($cond.Extent.StartLineNumber): switch clause $($cond.Extent.Text)")
+                            }
                         }
                     }
                 }
@@ -1099,6 +1111,7 @@ Describe 'Architecture Contracts' {
             @{ RuleName = 'Measure-UntypedParameter' }
             @{ RuleName = 'Measure-NoEmptyCatchBlock' }
             @{ RuleName = 'Measure-SwitchExhaustiveness' }
+            @{ RuleName = 'Measure-UnionSwitchExhaustiveness' }
             @{ RuleName = 'Measure-RetryTimeoutMagicNumber' }
             @{ RuleName = 'Measure-GraphTransportBoundary' }
         ) {
@@ -1486,6 +1499,115 @@ function Invoke-Step {
             $localEnumRes[0].Message | Should -Match 'Apps'
 
             (Invoke-AiLintRuleFixture -Source $goodLocalEnum -RuleName 'Measure-SwitchExhaustiveness').Count | Should -Be 0
+        }
+
+        It 'Measure-UnionSwitchExhaustiveness: accepts complete switches and flags missing, unknown, duplicate, dynamic, swallowed-by-default, and auto-detected union switches' {
+            $completeAnnotated = @'
+function Invoke-CompleteSwitch {
+    param([PSCustomObject]$Decision)
+    # exhaustive: DeleteDecision
+    switch ($Decision.Kind) {
+        'Delete'                  { 'delete' }
+        'NeedsMarkerVerification' { 'verify' }
+        'Skip'                    { 'skip' }
+        'VerificationFailed'      { 'fail' }
+        default                   { throw "Unexpected: $($Decision.Kind)" }
+    }
+}
+'@
+            $completeAutoDetected = @'
+function Invoke-AutoDetected {
+    param(
+        [PSTypeName('IntuneHydrationKit.AuthSession')]
+        [PSCustomObject]$Session
+    )
+    switch ($Session.Kind) {
+        'Disconnected'   { 0 }
+        'Interactive'    { 1 }
+        'AppOnly'        { 2 }
+        'DelegatedToken' { 3 }
+    }
+}
+'@
+            $missingAutoFromFactory = @'
+function Invoke-MissingAuto {
+    param([string]$Name)
+    $decision = Resolve-HydrationDeleteDecision -Name $Name
+    switch ($decision.Kind) {
+        'Delete'                  { 'delete' }
+        'NeedsMarkerVerification' { 'verify' }
+        'Skip'                    { 'skip' }
+    }
+}
+'@
+            $typoAndDuplicate = @'
+function Invoke-TypoAndDup {
+    param([PSCustomObject]$Outcome)
+    # exhaustive: HydrationOutcome
+    switch ($Outcome.outcome) {
+        'created'        { 1 }
+        'created'        { 2 }
+        'updated'        { 3 }
+        'deleted'        { 4 }
+        'would-create'   { 5 }
+        'would-delete'   { 6 }
+        'skipped-exists' { 7 }
+        'skipped-gated'  { 8 }
+        'skipped-in-use' { 9 }
+        'skipped-other'  { 10 }
+        'failed'         { 11 }
+    }
+}
+'@
+            $swallowedByDefault = @'
+function Invoke-SwallowedByDefault {
+    param([PSCustomObject]$Lookup)
+    # exhaustive: LookupResult
+    switch ($Lookup.Kind) {
+        'Found'    { 'ok' }
+        'NotFound' { 'miss' }
+        default    { 'swallowed Failed!' }
+    }
+}
+'@
+            $dynamicAndUnknownUnion = @'
+function Invoke-DynamicAndUnknown {
+    param([PSCustomObject]$Lookup, [string]$DynamicVariant)
+    # exhaustive: LookupResult
+    switch ($Lookup.Kind) {
+        $DynamicVariant { 'dyn' }
+        'Found'         { 'ok' }
+        'NotFound'      { 'miss' }
+        'Failed'        { 'fail' }
+    }
+    # exhaustive: NonExistentUnion
+    switch ($Lookup.Kind) {
+        'Found' { 'ok' }
+    }
+}
+'@
+            (Invoke-AiLintRuleFixture -Source $completeAnnotated -RuleName 'Measure-UnionSwitchExhaustiveness').Count | Should -Be 0
+            (Invoke-AiLintRuleFixture -Source $completeAutoDetected -RuleName 'Measure-UnionSwitchExhaustiveness').Count | Should -Be 0
+
+            $autoMissingRes = Invoke-AiLintRuleFixture -Source $missingAutoFromFactory -RuleName 'Measure-UnionSwitchExhaustiveness'
+            $autoMissingRes.Count | Should -Be 1
+            $autoMissingRes[0].Message | Should -Match 'VerificationFailed'
+
+            $typoDupRes = Invoke-AiLintRuleFixture -Source $typoAndDuplicate -RuleName 'Measure-UnionSwitchExhaustiveness'
+            $typoDupRes.Count | Should -Be 3
+            ($typoDupRes.Message -join "`n") | Should -Match "Duplicate variant 'created'"
+            ($typoDupRes.Message -join "`n") | Should -Match "Unknown variant 'skipped-in-use'"
+            ($typoDupRes.Message -join "`n") | Should -Match 'skipped-inuse'
+
+            $swallowedRes = Invoke-AiLintRuleFixture -Source $swallowedByDefault -RuleName 'Measure-UnionSwitchExhaustiveness'
+            $swallowedRes.Count | Should -Be 1
+            $swallowedRes[0].Message | Should -Match 'Failed'
+            $swallowedRes[0].Message | Should -Match 'hasDefault=True'
+
+            $dynUnknownRes = Invoke-AiLintRuleFixture -Source $dynamicAndUnknownUnion -RuleName 'Measure-UnionSwitchExhaustiveness'
+            $dynUnknownRes.Count | Should -Be 2
+            ($dynUnknownRes.Message -join "`n") | Should -Match 'Non-literal clause'
+            ($dynUnknownRes.Message -join "`n") | Should -Match "Unknown closed union 'NonExistentUnion'"
         }
 
         It 'Measure-UntypedParameter and Measure-DynamicDomainAddMember: flag violations and accept typed explicit schemas' {
