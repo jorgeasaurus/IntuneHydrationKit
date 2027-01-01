@@ -102,8 +102,11 @@ Invoke-IntuneHydration `
     -ConditionalAccess `
     -MobileApps `
     -Remediations `
-    -WindowsUpdates
+    -WindowsUpdates `
+    -CloudPki
 ```
+
+Remove `-CloudPki` to skip Cloud PKI. On a tenant with the Cloud PKI license, this run creates a root and an issuing CA, which can be deleted only after you revoke them.
 
 ### Service Principal Authentication
 

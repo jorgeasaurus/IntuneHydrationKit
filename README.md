@@ -186,7 +186,7 @@ For interactive runs, use a Global Administrator account. Intune Graph APIs can 
 
 Why: Microsoft documents that Intune Graph access requires both Graph permission scopes and user role permissions. Microsoft also documents that after PIM activates a role, downstream application access can lag or remain cached depending on the application architecture. In practice, Intune's Graph backend can return 401/403 for PIM-elevated Global Administrator sessions while a permanently assigned Global Administrator works.
 
-The authenticated user/app also needs these Microsoft Graph permissions. A full run (`-All`, or `Connect-IntuneHydration` with no `-Scopes`) requests the default set below. A narrower workload selection requests only the scopes that selection needs, plus `Organization.Read.All` and `LicenseAssignment.Read.All`.
+The authenticated user/app also needs these Microsoft Graph permissions. `Connect-IntuneHydration` with no `-Scopes` requests the default set below. `Invoke-IntuneHydration` requests only the scopes its selected workloads need, plus `Organization.Read.All` and `LicenseAssignment.Read.All`. An unfiltered `-All` run requests every scope below except `DeviceManagementManagedDevices.ReadWrite.All`, plus `DeviceManagementCloudCA.ReadWrite.All`.
 
 - `DeviceManagementConfiguration.ReadWrite.All`
 - `DeviceManagementServiceConfig.ReadWrite.All`

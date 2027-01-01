@@ -700,7 +700,8 @@ Accept wildcard characters: False
 Name prefix for the run, a bracketed tag and one space such as '[smokeps] '. Overrides options.importPrefix
 of a settings file. Defaults to '[IHD] '. With any other prefix the run is strict: an existing object counts as
 already created, or as a delete candidate, only when its name starts with exactly this prefix, so unprefixed
-and '[IHD] ' objects are never skipped over, changed or deleted.
+and '[IHD] ' objects are never skipped over, changed or deleted. Mobile apps and WinGet apps are the
+exception: they use the tag as a suffix, such as 'App name - [smokeps]', and match only that exact suffixed name.
 
 ```yaml
 Type: String
