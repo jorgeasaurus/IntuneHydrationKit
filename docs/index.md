@@ -11,7 +11,7 @@
 
 <div class="ihk-logo-card">
   <img src="assets/IHTLogoClearLight.png" alt="Intune Hydration Kit logo" class="ihk-logo" />
-  <p>This documentation site provides module guidance and complete PlatyPS command reference pages.</p>
+  <p>This documentation site provides module guidance and PlatyPS command reference pages for the documented public commands.</p>
 </div>
 
 ## Getting Started
@@ -41,11 +41,13 @@ Import commands:
 
 - [Import-IntuneBaseline](platyps/Import-IntuneBaseline.md)
 - [Import-CISBaseline](platyps/Import-CISBaseline.md)
+- [Repair-IntuneBaselineScopeTag](platyps/Repair-IntuneBaselineScopeTag.md)
 - [Import-IntuneCompliancePolicy](platyps/Import-IntuneCompliancePolicy.md)
 - [Import-IntuneDeviceFilter](platyps/Import-IntuneDeviceFilter.md)
 - [Import-IntuneAppProtectionPolicy](platyps/Import-IntuneAppProtectionPolicy.md)
 - [Import-IntuneNotificationTemplate](platyps/Import-IntuneNotificationTemplate.md)
 - [Import-IntuneEnrollmentProfile](platyps/Import-IntuneEnrollmentProfile.md)
+- [Import-IntuneCloudPki](platyps/Import-IntuneCloudPki.md)
 - [Import-IntuneConditionalAccessPolicy](platyps/Import-IntuneConditionalAccessPolicy.md)
 - [Import-IntuneMobileApp](platyps/Import-IntuneMobileApp.md)
 - [Import-IntuneWinGetApp](platyps/Import-IntuneWinGetApp.md)

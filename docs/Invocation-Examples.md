@@ -13,6 +13,7 @@ Use `Get-Help Invoke-IntuneHydration -Detailed` for the live source of truth. Th
 | `-Interactive` | Use interactive browser-based authentication |
 | `-ClientId` | Service principal application ID |
 | `-ClientSecret` | Service principal client secret |
+| `-AccessToken` | Microsoft Graph access token (`SecureString`); required with a settings file whose `authentication.mode` is `accessToken` |
 | `-Environment` | Cloud environment (`Global`, `USGov`, `USGovDoD`, `Germany`, `China`) |
 | `-Create` | Create configurations |
 | `-Delete` | Delete kit-created configurations |
@@ -39,7 +40,10 @@ Use `Get-Help Invoke-IntuneHydration -Detailed` for the live source of truth. Th
 | `-Platform` | Filter supported resource types by platform |
 | `-ReportOutputPath` | Write reports to a custom folder |
 | `-ReportFormats` | Select report formats (`markdown`, `json`) |
+| `-ImportPrefix` | Name prefix for the run, such as `[smokeps] `; defaults to `[IHD] ` |
+| `-SettingsPath` | Use settings-file mode |
 | `-WhatIf` | Preview changes without applying them |
+| `-VerboseOutput` | Enable verbose logging output |
 | `-Verbose` | Emit verbose diagnostics |
 
 ### Preview First
@@ -82,7 +86,12 @@ Invoke-IntuneHydration `
 Invoke-IntuneHydration `
     -TenantId "your-tenant-id" `
     -Interactive `
+    -Create `
     -OpenIntuneBaseline `
+    -AppleUpdates `
+    -SecurityBaselines `
+    -EndpointPrivilegeManagement `
+    -MaintenanceWindows `
     -ComplianceTemplates `
     -AppProtection `
     -NotificationTemplates `
@@ -91,7 +100,9 @@ Invoke-IntuneHydration `
     -StaticGroups `
     -DeviceFilters `
     -ConditionalAccess `
-    -MobileApps
+    -MobileApps `
+    -Remediations `
+    -WindowsUpdates
 ```
 
 ### Service Principal Authentication
@@ -105,6 +116,16 @@ Invoke-IntuneHydration `
     -ClientSecret $secret `
     -Create `
     -All
+```
+
+### Access Token Authentication
+
+```powershell
+Invoke-IntuneHydration `
+    -TenantId "your-tenant-id" `
+    -AccessToken $token `
+    -Create `
+    -DeviceFilters
 ```
 
 ### Windows Mobile Apps Only
@@ -153,6 +174,7 @@ Supported authentication methods:
 | ------------- | -------------------- | ----------------------------------- |
 | Interactive   | Manual runs, testing | Global Administrator recommended    |
 | Client Secret | Automation, CI/CD    | App registration with client secret |
+| Access Token  | Pipelines with a federated credential | Token passed with `-AccessToken`; never stored in the settings file |
 
 For community support, run interactive hydration with a Global Administrator account. PIM-elevated or non-Global Administrator accounts can fail Intune Graph authorization even when Graph scopes are present because Intune performs its own service authorization after Graph authentication.
 
@@ -174,6 +196,19 @@ Client Secret (recommended for automation):
     "clientSecret": "your-client-secret-value",
     "environment": "Global"
 }
+```
+
+Access Token (token supplied on the command line, not in the file):
+
+```json
+"authentication": {
+    "mode": "accessToken",
+    "environment": "Global"
+}
+```
+
+```powershell
+Invoke-IntuneHydration -SettingsPath ./settings.json -AccessToken $token
 ```
 
 Store client secrets securely (for example, Azure Key Vault or environment-injected values).
@@ -270,20 +305,25 @@ Only bundled WinGet templates are supported. To add another app, open a request 
 
 **Affected resources:**
 
-- OpenIntuneBaseline policies
-- CIS baseline policies
-- Compliance policies
-- App Protection policies
-- Device Filters
-- Mobile Apps
-- Enrollment Profiles
-- Windows Remediations
-- Windows Updates
-
-**Cross-platform resources (not filtered):**
-
 - Dynamic Groups
 - Static Groups
+- Device Filters
+- OpenIntuneBaseline policies
+- CIS baseline policies
+- Apple software update policies
+- Security baselines
+- Endpoint Privilege Management policies
+- Maintenance windows
+- Compliance policies
+- App Protection policies
+- Enrollment Profiles
+- Mobile Apps
+- Windows Remediations
+- Windows Updates
+- Cloud PKI certificate profiles
+
+**Cross-platform resources (not filtered on create; skipped on a platform-scoped delete):**
+
 - Conditional Access policies
 - Notification Templates
 

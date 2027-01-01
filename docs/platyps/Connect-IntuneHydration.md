@@ -24,9 +24,19 @@ Connect-IntuneHydration -TenantId <String> -ClientId <String> -ClientSecret <Sec
  [-Environment <String>] [-ProgressAction <ActionPreference>] [<CommonParameters>]
 ```
 
+### AccessToken
+```
+Connect-IntuneHydration -TenantId <String> -AccessToken <SecureString> [-Environment <String>]
+ [-ProgressAction <ActionPreference>] [<CommonParameters>]
+```
+
 ## DESCRIPTION
-Establishes authentication to Microsoft Graph using interactive or client secret auth.
+Establishes authentication to Microsoft Graph using interactive, client secret or access token auth.
 Supports multiple cloud environments: Global (Commercial), USGov, USGovDoD, Germany, China.
+
+Access token auth connects with a token minted elsewhere, for example by a pipeline through a
+federated credential. The token's tenant (tid claim) must equal -TenantId; otherwise the command
+throws before it disconnects or connects anything.
 
 ## EXAMPLES
 
@@ -52,17 +62,25 @@ Connect-IntuneHydration -TenantId "00000000-0000-0000-0000-000000000000" -Client
 Connect-IntuneHydration -TenantId "00000000-0000-0000-0000-000000000000" -Interactive -Environment USGov
 ```
 
+### EXAMPLE 5
+```
+Connect-IntuneHydration -TenantId "00000000-0000-0000-0000-000000000000" -AccessToken $token
+```
+
+Connect with an access token (SecureString) minted outside the module.
+
 ## PARAMETERS
 
 ### -TenantId
-The Azure AD tenant ID (GUID format). Optional for interactive authentication; required for client secret authentication.
+The Azure AD tenant ID (GUID format). Optional for interactive authentication; required for client secret
+and access token authentication.
 
 ```yaml
 Type: String
-Parameter Sets: (All)
+Parameter Sets: Interactive, ClientSecret, AccessToken
 Aliases:
 
-Required: False for Interactive, True for ClientSecret
+Required: False for Interactive, True for ClientSecret and AccessToken
 Position: Named
 Default value: None
 Accept pipeline input: False
@@ -90,6 +108,23 @@ Client secret for authentication (use SecureString for production)
 ```yaml
 Type: SecureString
 Parameter Sets: ClientSecret
+Aliases:
+
+Required: True
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -AccessToken
+Microsoft Graph access token (SecureString) for access token authentication. The token is not refreshed,
+so it must stay valid for the whole run. App-only tokens (roles claim, no scp claim) skip delegated scope
+validation in Test-IntunePrerequisites.
+
+```yaml
+Type: SecureString
+Parameter Sets: AccessToken
 Aliases:
 
 Required: True
