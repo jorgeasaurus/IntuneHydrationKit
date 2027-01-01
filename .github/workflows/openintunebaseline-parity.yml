@@ -84,6 +84,9 @@ jobs:
             fi
             mkdir -p "$BASELINE_PATH/$folder"
             cp -R "$beta_upstream_path/$folder/IntuneManagement" "$BASELINE_PATH/$folder/IntuneManagement"
+            if [[ -f "$beta_upstream_path/$folder/PolicyManifest.json" ]]; then
+              cp "$beta_upstream_path/$folder/PolicyManifest.json" "$BASELINE_PATH/$folder/PolicyManifest.json"
+            fi
 
             # releases.json records bundled beta commits; upstream main does not carry that field.
             # Insert after this release's branch line so shared SHAs and slash branch names still restore.
@@ -130,23 +133,16 @@ jobs:
             | @tsv
           ' "$committed_releases")
 
-          # Restore PolicyManifest.json only when no cloned upstream source shipped that file.
+          # Restore kit-local PolicyManifest.json for overlaid beta platforms when that
+          # branch does not ship a manifest. Main-sourced platforms keep upstream deletions.
           while IFS= read -r -d '' manifest; do
             if [[ -f "$manifest" ]]; then
               continue
             fi
             relative_manifest="${manifest#"$BASELINE_PATH"/}"
-            shipped_by_upstream=false
-            if [[ -f "$upstream_path/$relative_manifest" ]]; then
-              shipped_by_upstream=true
-            fi
-            for beta_clone in build/openintunebaseline-upstream-*; do
-              if [[ -f "$beta_clone/$relative_manifest" ]]; then
-                shipped_by_upstream=true
-                break
-              fi
-            done
-            if [[ "$shipped_by_upstream" == false ]]; then
+            folder="${relative_manifest%%/*}"
+            beta_upstream_path="build/openintunebaseline-upstream-${folder}"
+            if [[ -d "$beta_upstream_path" && ! -f "$beta_upstream_path/$folder/PolicyManifest.json" ]]; then
               echo "Restoring kit-local $manifest"
               git checkout HEAD -- "$manifest"
             fi

@@ -68,7 +68,7 @@ Describe 'Build configuration' {
         $workflow | Should -Match 'openintunebaseline-releases\.committed\.json'
         $workflow | Should -Match 'jq -r --arg defaultBranch'
         $workflow | Should -Match 'Overlaying \$folder from pinned branch \$branch'
-        $workflow | Should -Match 'shipped_by_upstream'
+        $workflow | Should -Match 'beta_upstream_path/\$folder/PolicyManifest\.json'
         $workflow | Should -Match 'git checkout HEAD -- "\$manifest"'
         $workflow | Should -Not -Match 'sed -i'
         $workflow | Should -Not -Match 'UPSTREAM_MACOS_BRANCH'
