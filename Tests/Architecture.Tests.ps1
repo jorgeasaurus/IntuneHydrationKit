@@ -1328,6 +1328,14 @@ function Invoke-FakeWrapper {
     return Invoke-HydrationGraphRequest -Method GET -Uri $Uri
 }
 '@
+                Set-Content -Path (Join-Path $tempRepo 'Private/Invoke-AliasCaptureWrapper.ps1') -Value @'
+function Invoke-AliasCaptureWrapper {
+    param([string]$Uri)
+    $targetUri = $Uri
+    $result = Invoke-HydrationGraphRequest -Method GET -Uri $targetUri
+    return $result
+}
+'@
                 Set-Content -Path (Join-Path $tempRepo 'Private/Get-RealHelper.ps1') -Value @'
 function Get-RealHelper {
     param([string]$Name)
@@ -1365,12 +1373,13 @@ function Invoke-TernaryHelper {
                 Set-Content -Path (Join-Path $tempRepo 'Public/Invoke-CallerA.ps1') -Value @'
 function Invoke-CallerA {
     $a = Invoke-FakeWrapper -Uri 'users'
+    $a2 = Invoke-AliasCaptureWrapper -Uri 'groups'
     $b = Get-RealHelper -Name 'x'
     $c = Format-SharedHelper -Value 'y'
     $d = Convert-TransformedHelper -Value 'z'
     $e = Invoke-DoLoopHelper -Max 2
     $f = Invoke-TernaryHelper -Value 'w'
-    return "$a$b$c$d$e$f"
+    return "$a$a2$b$c$d$e$f"
 }
 '@
                 Set-Content -Path (Join-Path $tempRepo 'Public/Invoke-CallerB.ps1') -Value @'
@@ -1379,8 +1388,8 @@ function Invoke-CallerB {
 }
 '@
                 $found = @(Find-SingleCallerPassThroughWrappers -RepoRoot $tempRepo)
-                $found.Count | Should -Be 1
-                $found[0].FunctionName | Should -Be 'Invoke-FakeWrapper'
+                $found.Count | Should -Be 2
+                @($found.FunctionName | Sort-Object) | Should -Be @('Invoke-AliasCaptureWrapper', 'Invoke-FakeWrapper')
             } finally {
                 Remove-Item -Path $tempRepo -Recurse -Force -ErrorAction SilentlyContinue
             }
@@ -1462,14 +1471,15 @@ enum HydrationStep {
 function Invoke-Step {
     param([HydrationStep]$Step)
     switch ($Step) {
-        'Groups' { 1 }
-        'Baselines' { 2 }
+        ([HydrationStep]::Groups) { 1 }
+        ([HydrationStep]::Baselines) { 2 }
     }
 }
 '@
             $dotNetEnumRes = Invoke-AiLintRuleFixture -Source $badDotNetEnum -RuleName 'Measure-SwitchExhaustiveness'
             $dotNetEnumRes.Count | Should -Be 1
             $dotNetEnumRes[0].Message | Should -Match "enum 'ConsoleColor'"
+            $dotNetEnumRes[0].Message | Should -Not -Match '\bRed\b'
 
             $localEnumRes = Invoke-AiLintRuleFixture -Source $badLocalEnum -RuleName 'Measure-SwitchExhaustiveness'
             $localEnumRes.Count | Should -Be 1

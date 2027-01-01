@@ -828,15 +828,31 @@ function Measure-SwitchExhaustiveness {
             }
         }
 
-        # Collect handled literal or static enum member clause labels
+        # Collect handled literal or static enum member clause labels (unwrapping parenthesized expressions)
         $handledLabels = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         foreach ($clause in $sw.Clauses) {
-            if ($clause.Item1 -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
-                [void]$handledLabels.Add($clause.Item1.Value)
-            } elseif ($clause.Item1 -is [System.Management.Automation.Language.MemberExpressionAst] -and
-                      $clause.Item1.Static -and
-                      $clause.Item1.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
-                [void]$handledLabels.Add($clause.Item1.Member.Value)
+            $labelNode = $clause.Item1
+            while ($null -ne $labelNode) {
+                if ($labelNode -is [System.Management.Automation.Language.ParenExpressionAst]) {
+                    $labelNode = $labelNode.Pipeline
+                    continue
+                }
+                if ($labelNode -is [System.Management.Automation.Language.PipelineAst] -and $labelNode.PipelineElements.Count -eq 1) {
+                    $labelNode = $labelNode.PipelineElements[0]
+                    continue
+                }
+                if ($labelNode -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                    $labelNode = $labelNode.Expression
+                    continue
+                }
+                break
+            }
+            if ($labelNode -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+                [void]$handledLabels.Add($labelNode.Value)
+            } elseif ($labelNode -is [System.Management.Automation.Language.MemberExpressionAst] -and
+                      $labelNode.Static -and
+                      $labelNode.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+                [void]$handledLabels.Add($labelNode.Member.Value)
             }
         }
 
@@ -1553,8 +1569,20 @@ function Find-SingleCallerPassThroughWrappers {
                         param($n)
                         $n -is [System.Management.Automation.Language.AssignmentStatementAst]
                     }, $true))
-            $hasNonSplatAssignment = $false
+            $hasNonPassThroughAssignment = $false
             foreach ($assign in $assignments) {
+                $isDirectCommandCapture = (
+                    ($assign.Right -is [System.Management.Automation.Language.CommandAst]) -or
+                    (
+                        $assign.Right -is [System.Management.Automation.Language.PipelineAst] -and
+                        $assign.Right.PipelineElements.Count -eq 1 -and
+                        $assign.Right.PipelineElements[0] -is [System.Management.Automation.Language.CommandAst]
+                    )
+                )
+                if ($isDirectCommandCapture) {
+                    continue
+                }
+
                 $rhsExpr = $null
                 if ($assign.Right -is [System.Management.Automation.Language.CommandExpressionAst]) {
                     $rhsExpr = $assign.Right.Expression
@@ -1563,12 +1591,18 @@ function Find-SingleCallerPassThroughWrappers {
                           $assign.Right.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) {
                     $rhsExpr = $assign.Right.PipelineElements[0].Expression
                 }
-                if ($rhsExpr -isnot [System.Management.Automation.Language.HashtableAst]) {
-                    $hasNonSplatAssignment = $true
+
+                $isSplatTable = ($rhsExpr -is [System.Management.Automation.Language.HashtableAst])
+                $isParamAlias = (
+                    $rhsExpr -is [System.Management.Automation.Language.VariableExpressionAst] -and
+                    $rhsExpr.VariablePath.UserPath -in $declaredParams
+                )
+                if (-not ($isSplatTable -or $isParamAlias)) {
+                    $hasNonPassThroughAssignment = $true
                     break
                 }
             }
-            if ($hasNonSplatAssignment) { continue }
+            if ($hasNonPassThroughAssignment) { continue }
 
             $rawLines = $fn.Body.Extent.Text -split '\r?\n'
             $codeLines = @($rawLines | Where-Object {
