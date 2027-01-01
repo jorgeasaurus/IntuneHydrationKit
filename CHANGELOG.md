@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.3] - 2027-01-01
+
+### Security
+
+- **WinGet bootstrap lock file and path checks**: Replaced the named global mutex with an exclusive Program Files lock file restricted to SYSTEM and Administrators, and verify Program Files, hydration, and WinGet paths before SYSTEM executes machine winget.exe (#198, #201, #202).
+
+### Fixed
+
+- **Native ARM64 WinGet bootstrap**: WinGet install and uninstall scripts select native ARM64 App Installer and VC++ runtime on Windows on ARM with x64 fallback (#195).
+- **Cross-platform browser sign-in launcher**: Interactive sign-in uses the platform opener with a 2-second exit check (#197).
+- **Enrollment logging, docs, and test coverage**: Updated enrollment logs, WinGet sample scripts, README counts, and added paged Graph and 429 retry tests (#196, #199).
+
 ### Added
 
 - **Microsoft security baselines for Microsoft 365 Apps and Defender for Endpoint**: A new `securityBaselines` import (`-SecurityBaselines`) bundles 2 settings catalog policies in `Templates/SecurityBaselines/`: the Microsoft 365 Apps for Enterprise Security Baseline (Version 2512, 134 settings) and the Microsoft Defender for Endpoint Security Baseline (Version 24H1, 65 settings). They are imported with `Import-IntuneBaseline -TemplateSetName SecurityBaselines`, use the Microsoft default values, and keep their baseline template reference. The Defender for Endpoint baseline is skipped with a `Missing Microsoft Defender for Endpoint license` result when the tenant has no Defender for Endpoint Plan 1, Plan 2, or Defender for Business service plan. `scripts/ConvertFrom-SecurityBaselineTemplate.ps1` rebuilds the templates from a baseline template definition (#173).
