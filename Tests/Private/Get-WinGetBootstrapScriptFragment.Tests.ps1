@@ -19,6 +19,9 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
         $result | Should -Match 'System\.IO\.Compression\.ZipFile'
         $result.Contains('Global\IntuneHydrationKit-WinGetBootstrap') | Should -BeTrue
         $result | Should -Match 'System\.Security\.AccessControl\.MutexSecurity'
+        $result | Should -Match 'System\.Threading\.MutexAcl'
+        $result | Should -Match 'System\.Threading\.ThreadingAclExtensions'
+        $result | Should -Match 'GetConstructor'
         $result | Should -Match "S-1-5-18"
         $result | Should -Match "S-1-5-32-544"
         $result | Should -Match 'if \(\$mutexAcquired\) \{\r?\n\s+Remove-Item -Path \$stagingRoot'
@@ -364,6 +367,7 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             $content.Contains('@($env:PROCESSOR_ARCHITEW6432, $env:PROCESSOR_ARCHITECTURE)') | Should -BeTrue
             $content.Contains('Global\IntuneHydrationKit-WinGetBootstrap') | Should -BeTrue
             $content | Should -Match 'System\.Security\.AccessControl\.MutexSecurity'
+            $content | Should -Match 'System\.Threading\.MutexAcl'
             $content | Should -Match 'if \(\$mutexAcquired\) \{\r?\n\s+Remove-Item -Path \$stagingRoot'
             $content | Should -Match 'SecurityProtocol -bor \[Net.SecurityProtocolType\]::Tls12'
             $content | Should -Match "\`$ErrorActionPreference = 'Continue'"

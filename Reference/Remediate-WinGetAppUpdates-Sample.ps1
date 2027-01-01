@@ -236,6 +236,51 @@ function Get-WinGetExecutablePath {
             Set-Acl -Path $Path -AclObject $security
         }
 
+        function Get-WinGetBootstrapAccessControlType {
+            [CmdletBinding()]
+            param(
+                [Parameter(Mandatory)]
+                [string]$TypeName
+            )
+
+            $resolvedType = $TypeName -as [type]
+            if ($null -ne $resolvedType) {
+                return $resolvedType
+            }
+
+            try {
+                $null = Add-Type -AssemblyName System.Threading.AccessControl -ErrorAction Stop
+            } catch {
+                return $null
+            }
+
+            return ($TypeName -as [type])
+        }
+
+        function Set-WinGetBootstrapMutexAccess {
+            [CmdletBinding()]
+            param(
+                [Parameter(Mandatory)]
+                [System.Threading.Mutex]$Mutex,
+
+                [Parameter(Mandatory)]
+                [System.Security.AccessControl.MutexSecurity]$MutexSecurity
+            )
+
+            # Windows PowerShell 5.1 exposes SetAccessControl on the mutex. PowerShell 7 uses the extension method.
+            if ($null -ne $Mutex.PSObject.Methods['SetAccessControl']) {
+                $Mutex.SetAccessControl($MutexSecurity)
+                return
+            }
+
+            $aclExtensions = Get-WinGetBootstrapAccessControlType -TypeName 'System.Threading.ThreadingAclExtensions'
+            if ($null -eq $aclExtensions) {
+                throw 'The WinGet bootstrap mutex access control API is not available.'
+            }
+
+            $aclExtensions::SetAccessControl($Mutex, $MutexSecurity)
+        }
+
         function New-WinGetBootstrapMutex {
             [CmdletBinding()]
             param(
@@ -259,10 +304,29 @@ function Get-WinGetExecutablePath {
             }
 
             $createdNew = $false
-            $mutex = New-Object -TypeName System.Threading.Mutex -ArgumentList @($false, $Name, [ref]$createdNew, $mutexSecurity)
+            # Windows PowerShell 5.1 can pass MutexSecurity to the constructor. PowerShell 7 removed that overload.
+            $securityConstructor = [System.Threading.Mutex].GetConstructor(@(
+                    [bool],
+                    [string],
+                    [bool].MakeByRefType(),
+                    [System.Security.AccessControl.MutexSecurity]
+                ))
+            if ($null -ne $securityConstructor) {
+                $mutex = [System.Threading.Mutex]::new($false, $Name, [ref]$createdNew, $mutexSecurity)
+            } else {
+                $mutexAclType = Get-WinGetBootstrapAccessControlType -TypeName 'System.Threading.MutexAcl'
+                if ($null -ne $mutexAclType) {
+                    $mutex = $mutexAclType::Create($false, $Name, [ref]$createdNew, $mutexSecurity)
+                } else {
+                    $mutex = New-Object -TypeName System.Threading.Mutex -ArgumentList $false, $Name, ([ref]$createdNew)
+                    Set-WinGetBootstrapMutexAccess -Mutex $mutex -MutexSecurity $mutexSecurity
+                    return $mutex
+                }
+            }
+
             if (-not $createdNew) {
                 # Fail if this identity cannot restrict a mutex that another process created first.
-                $mutex.SetAccessControl($mutexSecurity)
+                Set-WinGetBootstrapMutexAccess -Mutex $mutex -MutexSecurity $mutexSecurity
             }
 
             return $mutex
