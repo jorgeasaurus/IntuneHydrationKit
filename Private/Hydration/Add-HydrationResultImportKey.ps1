@@ -4,7 +4,8 @@ function Add-HydrationResultImportKey {
         Stamps the settings import key of a step on its results and passes every input through.
     .DESCRIPTION
         A result that already has an ImportKey keeps it. Inputs that are not result objects pass
-        through unchanged, in the same order.
+        through unchanged, in the same order. Reconstructs stamped PSCustomObjects via an ordered
+        dictionary while preserving IntuneHydrationKit PSTypeNames so no dynamic Add-Member mutation occurs.
     .PARAMETER InputObject
         Results of one orchestration step.
     .PARAMETER ImportKey
@@ -25,9 +26,19 @@ function Add-HydrationResultImportKey {
 
     process {
         if ($InputObject -is [System.Management.Automation.PSCustomObject] -and -not $InputObject.PSObject.Properties['ImportKey']) {
-            $InputObject | Add-Member -NotePropertyName 'ImportKey' -NotePropertyValue $ImportKey
+            $properties = [ordered]@{}
+            foreach ($prop in $InputObject.PSObject.Properties) {
+                $properties[$prop.Name] = $prop.Value
+            }
+            $properties['ImportKey'] = $ImportKey
+            $stamped = [PSCustomObject]$properties
+            $customTypes = @($InputObject.PSObject.TypeNames | Where-Object { $_ -like 'IntuneHydrationKit.*' })
+            for ($idx = $customTypes.Count - 1; $idx -ge 0; $idx--) {
+                $stamped.PSObject.TypeNames.Insert(0, $customTypes[$idx])
+            }
+            return $stamped
         }
 
-        $InputObject
+        return $InputObject
     }
 }

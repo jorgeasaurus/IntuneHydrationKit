@@ -11,12 +11,13 @@
 $script:ModuleRoot = $PSScriptRoot
 $script:TemplatesPath = Join-Path -Path $script:ModuleRoot -ChildPath 'Templates'
 $script:HydrationState = @{
-    Connected          = $false
-    TenantId           = $null
-    Environment        = $null
-    AccessToken        = $false
-    AccessTokenAppOnly = $false
-    AccessTokenScopes  = @()
+    Connected              = $false
+    AuthSession            = $null
+    TenantId               = $null
+    Environment            = $null
+    AccessToken            = $false
+    AccessTokenAppOnly     = $false
+    AccessTokenScopes      = @()
     RefreshToken           = $null
     TokenExpiresAt         = $null
     TokenRefreshRetryAfter = $null
@@ -64,6 +65,8 @@ if (Test-Path -Path $privatePath) {
         }
     }
 }
+
+$script:HydrationState.AuthSession = New-HydrationAuthSession -Kind Disconnected
 
 # Import public functions
 $publicPath = Join-Path -Path $script:ModuleRoot -ChildPath 'Public'

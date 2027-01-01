@@ -3,6 +3,7 @@
 BeforeAll {
     . $PSScriptRoot/../../Private/Hydration/Get-HydrationMarkerSet.ps1
     . $PSScriptRoot/../../Private/Hydration/Test-HydrationKitObject.ps1
+    . $PSScriptRoot/../../Private/Hydration/New-HydrationLookupResult.ps1
     . $PSScriptRoot/../../Private/Hydration/Select-HydrationExistingMatch.ps1
     $script:HydrationMarker = 'Imported by Intune Hydration Kit'
     $script:HydrationMarkerAlt = 'Imported by Intune-Hydration-Kit'
@@ -43,5 +44,21 @@ Describe 'Select-HydrationExistingMatch' {
         $match = Select-HydrationExistingMatch -Candidates @($script:lookAlike, $script:untagged, $script:tagged) -Name '[IHD] Windows Devices' -CaseSensitive -RequireTagged
 
         $match.id | Should -Be 'tagged'
+    }
+
+    It 'Should preserve PowerShell -eq matching in non-strict mode while enforcing ordinal equality in strict mode' {
+        $softHyphenCandidate = [pscustomobject]@{
+            id          = 'soft-hyphen'
+            displayName = "[IHD] Windows`u{00AD} Devices"
+            description = 'Imported by Intune Hydration Kit'
+        }
+
+        $nonStrict = Select-HydrationExistingMatch -Candidates @($softHyphenCandidate) -Name '[IHD] Windows Devices' -AsLookupResult
+        $nonStrict.Kind | Should -BeExactly 'Found'
+        $nonStrict.Id | Should -BeExactly 'soft-hyphen'
+        $nonStrict.MatchType | Should -BeExactly 'Normalized'
+
+        $strict = Select-HydrationExistingMatch -Candidates @($softHyphenCandidate) -Name '[IHD] Windows Devices' -CaseSensitive -AsLookupResult
+        $strict.Kind | Should -BeExactly 'NotFound'
     }
 }

@@ -14,6 +14,7 @@ BeforeAll {
     . $PSScriptRoot/../../Private/Hydration/Get-HydrationMarkerSet.ps1
     . $PSScriptRoot/../../Private/Hydration/Test-HydrationKitObject.ps1
     . $PSScriptRoot/../../Private/Hydration/Test-HydrationTemplateNameMatch.ps1
+    . $PSScriptRoot/../../Private/Hydration/New-HydrationDeleteDecision.ps1
     . $PSScriptRoot/../../Private/Hydration/Resolve-HydrationDeleteDecision.ps1
     . $PSScriptRoot/../../Private/Hydration/Resolve-HydrationMarkedDeleteCandidate.ps1
     . $PSScriptRoot/../../Private/Hydration/Get-HydrationDeleteCandidates.ps1

@@ -44,12 +44,7 @@ function Update-HydrationGraphTokenIfNeeded {
     if (-not $mgContext -or
         [string]$mgContext.AuthType -ne 'UserProvidedAccessToken' -or
         -not [string]::Equals([string]$mgContext.TenantId, [string]$script:HydrationState.TenantId, [System.StringComparison]::OrdinalIgnoreCase)) {
-        $script:HydrationState.RefreshToken = $null
-        $script:HydrationState.TokenExpiresAt = $null
-        $script:HydrationState.TokenRefreshRetryAfter = $null
-        $script:HydrationState.TokenAuthorityHost = $null
-        $script:HydrationState.TokenClientId = $null
-        $script:HydrationState.TokenScopes = @()
+        $null = Set-HydrationConnectionState -TokenUpdateAction ClearRefreshState
         return $false
     }
 
@@ -93,7 +88,8 @@ function Update-HydrationGraphTokenIfNeeded {
 
         # Persist a rotated refresh token immediately so single-use refresh tokens are never lost
         if ($refreshedTokens.PSObject.Properties['refresh_token'] -and -not [string]::IsNullOrWhiteSpace([string]$refreshedTokens.refresh_token)) {
-            $script:HydrationState.RefreshToken = ConvertTo-SecureString -String ([string]$refreshedTokens.refresh_token) -AsPlainText -Force
+            $rotatedRefreshToken = ConvertTo-SecureString -String ([string]$refreshedTokens.refresh_token) -AsPlainText -Force
+            $null = Set-HydrationConnectionState -TokenUpdateAction RotateRefreshToken -RefreshToken $rotatedRefreshToken
         }
 
         $newExpiresAt = $null
@@ -122,8 +118,7 @@ function Update-HydrationGraphTokenIfNeeded {
 
         Connect-MgGraph -AccessToken $newSecureToken -Environment $environment -NoWelcome -ErrorAction Stop
 
-        $script:HydrationState.TokenExpiresAt = $newExpiresAt
-        $script:HydrationState.TokenRefreshRetryAfter = $null
+        $null = Set-HydrationConnectionState -TokenUpdateAction UpdateExpiresAt -TokenExpiresAt $newExpiresAt
         Write-Verbose "Refreshed Microsoft Graph access token (expires at $($newExpiresAt.ToString('u')))."
         return $true
     } catch {
@@ -131,12 +126,11 @@ function Update-HydrationGraphTokenIfNeeded {
         $errorDetailsMessage = if ($_.ErrorDetails -and $_.ErrorDetails.Message) { [string]$_.ErrorDetails.Message } else { '' }
         $combinedErrorText = "$exceptionMessage $errorDetailsMessage"
         if ($combinedErrorText -match '\binvalid_grant\b') {
-            $script:HydrationState.RefreshToken = $null
-            $script:HydrationState.TokenRefreshRetryAfter = $null
+            $null = Set-HydrationConnectionState -TokenUpdateAction ClearRefreshToken
             $reauthenticationHint = " The sign-in can no longer be renewed. Requests fail with HTTP 401 after the current access token expires at $($expiresAt.ToString('u')). Sign in again and rerun to finish the remaining items."
         } else {
             $reauthenticationHint = ''
-            $script:HydrationState.TokenRefreshRetryAfter = [DateTimeOffset]::UtcNow.AddSeconds(60)
+            $null = Set-HydrationConnectionState -TokenUpdateAction SetRetryAfter -TokenRefreshRetryAfter ([DateTimeOffset]::UtcNow.AddSeconds(60))
         }
 
         $detailSuffix = if (-not [string]::IsNullOrWhiteSpace($errorDetailsMessage) -and $exceptionMessage -notlike "*$errorDetailsMessage*") {

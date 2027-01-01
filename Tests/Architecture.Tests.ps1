@@ -273,6 +273,30 @@ BeforeAll {
 
         return $found
     }
+
+    function Get-NullConditionalOperatorViolation {
+        param(
+            [Parameter(Mandatory)]
+            [System.Management.Automation.Language.Ast]$Ast,
+
+            [Parameter(Mandatory)]
+            [string]$RelativePath
+        )
+
+        $found = [System.Collections.Generic.List[string]]::new()
+        $nodes = $Ast.FindAll({
+                param($n)
+                ($n -is [System.Management.Automation.Language.MemberExpressionAst] -or
+                 $n -is [System.Management.Automation.Language.IndexExpressionAst]) -and
+                $n.NullConditional
+            }, $true)
+
+        foreach ($node in $nodes) {
+            $found.Add("$($RelativePath):$($node.Extent.StartLineNumber) uses PowerShell 7.1+ null-conditional operator '$($node.Extent.Text)' (experimental in PS 7.0)")
+        }
+
+        return $found
+    }
 }
 
 Describe 'Architecture Contracts' {
@@ -578,6 +602,13 @@ Describe 'Architecture Contracts' {
                     }, $true)
 
                 foreach ($switchNode in $switchNodes) {
+                    $isLookupResultUnionSwitch = @(
+                        $switchNode.Clauses | Where-Object {
+                            $_.Item1 -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                            $_.Item1.Value -ceq 'Found'
+                        }
+                    ).Count -gt 0
+
                     foreach ($clause in $switchNode.Clauses) {
                         $cond = $clause.Item1
                         $has404 = Test-OperandContains404 -Operand $cond
@@ -589,7 +620,12 @@ Describe 'Architecture Contracts' {
                                 $violations.Add("$($file.Name):$($cond.Extent.StartLineNumber): switch clause $($cond.Extent.Text)")
                             }
                         } elseif ($hasNotFoundPattern -and -not $allowSwitchLabel) {
-                            $violations.Add("$($file.Name):$($cond.Extent.StartLineNumber): switch clause $($cond.Extent.Text)")
+                            $isLookupNotFoundVariant = $isLookupResultUnionSwitch -and
+                                $cond -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+                                $cond.Value -ceq 'NotFound'
+                            if (-not $isLookupNotFoundVariant) {
+                                $violations.Add("$($file.Name):$($cond.Extent.StartLineNumber): switch clause $($cond.Extent.Text)")
+                            }
                         }
                     }
                 }
@@ -700,6 +736,26 @@ Describe 'Architecture Contracts' {
             }
 
             $violations | Should -BeNullOrEmpty
+        }
+
+        It 'Should not use PowerShell 7.1+ null-conditional operators (?./?[) in module source files to preserve PowerShell 7.0 compatibility' {
+            $sourceFiles = @(
+                Get-ChildItem -Path (Join-Path $script:RepoRoot 'Public') -Filter '*.ps1' -File -Recurse
+                Get-ChildItem -Path (Join-Path $script:RepoRoot 'Private') -Filter '*.ps1' -File -Recurse
+                Get-Item -Path (Join-Path $script:RepoRoot 'IntuneHydrationKit.psm1')
+                Get-Item -Path (Join-Path $script:RepoRoot 'Invoke-IntuneHydration.ps1')
+            )
+
+            $violations = [System.Collections.Generic.List[string]]::new()
+            foreach ($file in $sourceFiles) {
+                $ast = Get-ParsedFileAst -Path $file.FullName
+                $relPath = [System.IO.Path]::GetRelativePath($script:RepoRoot, $file.FullName).Replace('\', '/')
+                foreach ($v in @(Get-NullConditionalOperatorViolation -Ast $ast -RelativePath $relPath)) {
+                    $violations.Add($v)
+                }
+            }
+
+            $violations | Should -BeNullOrEmpty -Because ($violations -join "`n")
         }
 
         It 'Should not leak uncaptured Graph request responses to pipeline output in Public/ or Private/' {
@@ -1099,6 +1155,7 @@ Describe 'Architecture Contracts' {
             @{ RuleName = 'Measure-UntypedParameter' }
             @{ RuleName = 'Measure-NoEmptyCatchBlock' }
             @{ RuleName = 'Measure-SwitchExhaustiveness' }
+            @{ RuleName = 'Measure-UnionSwitchExhaustiveness' }
             @{ RuleName = 'Measure-RetryTimeoutMagicNumber' }
             @{ RuleName = 'Measure-GraphTransportBoundary' }
         ) {
@@ -1486,6 +1543,237 @@ function Invoke-Step {
             $localEnumRes[0].Message | Should -Match 'Apps'
 
             (Invoke-AiLintRuleFixture -Source $goodLocalEnum -RuleName 'Measure-SwitchExhaustiveness').Count | Should -Be 0
+        }
+
+        It 'Measure-UnionSwitchExhaustiveness: accepts complete switches and flags missing, unknown, duplicate, dynamic, swallowed-by-default, and auto-detected union switches' {
+            $completeAnnotated = @'
+function Invoke-CompleteSwitch {
+    param([PSCustomObject]$Decision)
+    # exhaustive: DeleteDecision
+    switch ($Decision.Kind) {
+        'Delete'                  { 'delete' }
+        'NeedsMarkerVerification' { 'verify' }
+        'Skip'                    { 'skip' }
+        'VerificationFailed'      { 'fail' }
+        default                   { throw "Unexpected: $($Decision.Kind)" }
+    }
+}
+'@
+            $completeAutoDetected = @'
+function Invoke-AutoDetected {
+    param(
+        [PSTypeName('IntuneHydrationKit.AuthSession')]
+        [PSCustomObject]$Session
+    )
+    switch ($Session.Kind) {
+        'Disconnected'   { 0 }
+        'Interactive'    { 1 }
+        'AppOnly'        { 2 }
+        'DelegatedToken' { 3 }
+    }
+}
+'@
+            $missingAutoFromFactory = @'
+function Invoke-MissingAuto {
+    param([string]$Name)
+    $decision = Resolve-HydrationDeleteDecision -Name $Name
+    switch ($decision.Kind) {
+        'Delete'                  { 'delete' }
+        'NeedsMarkerVerification' { 'verify' }
+        'Skip'                    { 'skip' }
+    }
+}
+'@
+            $typoAndDuplicate = @'
+function Invoke-TypoAndDup {
+    param([PSCustomObject]$Outcome)
+    # exhaustive: HydrationOutcome
+    switch ($Outcome.outcome) {
+        'created'        { 1 }
+        'created'        { 2 }
+        'updated'        { 3 }
+        'deleted'        { 4 }
+        'would-create'   { 5 }
+        'would-delete'   { 6 }
+        'skipped-exists' { 7 }
+        'skipped-gated'  { 8 }
+        'skipped-in-use' { 9 }
+        'skipped-other'  { 10 }
+        'failed'         { 11 }
+    }
+}
+'@
+            $swallowedByDefault = @'
+function Invoke-SwallowedByDefault {
+    param([PSCustomObject]$Lookup)
+    # exhaustive: LookupResult
+    switch ($Lookup.Kind) {
+        'Found'    { 'ok' }
+        'NotFound' { 'miss' }
+        default    { 'swallowed Failed!' }
+    }
+}
+'@
+            $dynamicAndUnknownUnion = @'
+function Invoke-DynamicAndUnknown {
+    param([PSCustomObject]$Lookup, [string]$DynamicVariant)
+    # exhaustive: LookupResult
+    switch ($Lookup.Kind) {
+        $DynamicVariant { 'dyn' }
+        'Found'         { 'ok' }
+        'NotFound'      { 'miss' }
+        'Failed'        { 'fail' }
+    }
+    # exhaustive: NonExistentUnion
+    switch ($Lookup.Kind) {
+        'Found' { 'ok' }
+    }
+}
+'@
+            (Invoke-AiLintRuleFixture -Source $completeAnnotated -RuleName 'Measure-UnionSwitchExhaustiveness').Count | Should -Be 0
+            (Invoke-AiLintRuleFixture -Source $completeAutoDetected -RuleName 'Measure-UnionSwitchExhaustiveness').Count | Should -Be 0
+
+            $autoMissingRes = Invoke-AiLintRuleFixture -Source $missingAutoFromFactory -RuleName 'Measure-UnionSwitchExhaustiveness'
+            $autoMissingRes.Count | Should -Be 1
+            $autoMissingRes[0].Message | Should -Match 'VerificationFailed'
+
+            $typoDupRes = Invoke-AiLintRuleFixture -Source $typoAndDuplicate -RuleName 'Measure-UnionSwitchExhaustiveness'
+            $typoDupRes.Count | Should -Be 3
+            ($typoDupRes.Message -join "`n") | Should -Match "Duplicate variant 'created'"
+            ($typoDupRes.Message -join "`n") | Should -Match "Unknown variant 'skipped-in-use'"
+            ($typoDupRes.Message -join "`n") | Should -Match 'skipped-inuse'
+
+            $swallowedRes = Invoke-AiLintRuleFixture -Source $swallowedByDefault -RuleName 'Measure-UnionSwitchExhaustiveness'
+            $swallowedRes.Count | Should -Be 1
+            $swallowedRes[0].Message | Should -Match 'Failed'
+            $swallowedRes[0].Message | Should -Match 'hasDefault=True'
+
+            $dynUnknownRes = Invoke-AiLintRuleFixture -Source $dynamicAndUnknownUnion -RuleName 'Measure-UnionSwitchExhaustiveness'
+            $dynUnknownRes.Count | Should -Be 2
+            ($dynUnknownRes.Message -join "`n") | Should -Match 'Non-literal clause'
+            ($dynUnknownRes.Message -join "`n") | Should -Match "Unknown closed union 'NonExistentUnion'"
+
+            # Auto-detect Select-HydrationExistingMatch -AsLookupResult, but NOT without -AsLookupResult or nested inside arguments
+            $selectAsLookupMissing = @'
+function Invoke-SelectLookup {
+    param([object[]]$Items)
+    $r = Select-HydrationExistingMatch -Candidates $Items -Name 'Test' -AsLookupResult
+    switch ($r.Kind) {
+        'Found' { $r.Item }
+    }
+}
+'@
+            $selectPlainAndNested = @'
+function Invoke-NestedFactoryNonUnion {
+    param([object[]]$Items)
+    $plain = Select-HydrationExistingMatch -Candidates $Items -Name 'Test'
+    switch ($plain.Kind) {
+        'RootCA' { 1 }
+    }
+    $nested = Get-Foo -Seed (New-HydrationLookupResult -Kind NotFound).Kind
+    switch ($nested.Kind) {
+        'RootCA' { 2 }
+    }
+}
+'@
+            $orphanedAnnotation = @'
+function Invoke-OrphanedAnnotation {
+    param([string]$Value)
+    # exhaustive: DeleteDecision
+    Write-Verbose $Value
+}
+'@
+            $selectRes = Invoke-AiLintRuleFixture -Source $selectAsLookupMissing -RuleName 'Measure-UnionSwitchExhaustiveness'
+            $selectRes.Count | Should -Be 1
+            $selectRes[0].Message | Should -Match 'NotFound, Failed'
+
+            (Invoke-AiLintRuleFixture -Source $selectPlainAndNested -RuleName 'Measure-UnionSwitchExhaustiveness').Count | Should -Be 0
+
+            $orphanRes = Invoke-AiLintRuleFixture -Source $orphanedAnnotation -RuleName 'Measure-UnionSwitchExhaustiveness'
+            $orphanRes.Count | Should -Be 1
+            $orphanRes[0].Message | Should -Match "Orphaned '# exhaustive:' annotation"
+
+            # Nested function assignments must not overwrite outer function variable union mappings
+            $nestedFnIsolation = @'
+function Invoke-OuterDelete {
+    param([string]$Name)
+    $decision = Resolve-HydrationDeleteDecision -Name $Name
+    function Get-InnerLookup {
+        $decision = New-HydrationLookupResult -Kind NotFound -QueriedName $Name
+        return $decision
+    }
+    switch ($decision.Kind) {
+        'Delete'                  { 'delete' }
+        'NeedsMarkerVerification' { 'verify' }
+        'Skip'                    { 'skip' }
+        'VerificationFailed'      { 'fail' }
+    }
+}
+'@
+            (Invoke-AiLintRuleFixture -Source $nestedFnIsolation -RuleName 'Measure-UnionSwitchExhaustiveness').Count | Should -Be 0
+
+            # Auto-detect IntuneHydrationKit.HydrationResult / New-HydrationResult on .Action without annotation
+            $hydrationResultAutoMissing = @'
+function Invoke-ResultActionSwitch {
+    param(
+        [PSTypeName('IntuneHydrationKit.HydrationResult')]
+        [PSCustomObject]$Result
+    )
+    switch ($Result.Action) {
+        'Created' { 'ok' }
+        'Failed'  { 'err' }
+    }
+}
+function Invoke-ResultFromFactoryMissing {
+    $res = New-HydrationResult -Name 'Test' -Action 'Created' -Status 'OK'
+    switch ($res.Action) {
+        'Created' { 'ok' }
+    }
+}
+'@
+            $resultAutoRes = Invoke-AiLintRuleFixture -Source $hydrationResultAutoMissing -RuleName 'Measure-UnionSwitchExhaustiveness'
+            $resultAutoRes.Count | Should -Be 2
+            ($resultAutoRes[0].Message) | Should -Match "closed union 'HydrationResultAction'"
+            ($resultAutoRes[1].Message) | Should -Match "closed union 'HydrationResultAction'"
+
+            # Boolean comparison condition like ($Decision.Kind -eq 'Delete') must NOT trigger union variant checking
+            $booleanConditionSwitch = @'
+function Invoke-BooleanCondition {
+    param(
+        [PSTypeName('IntuneHydrationKit.DeleteDecision')]
+        [PSCustomObject]$Decision
+    )
+    switch ($Decision.Kind -eq 'Delete') {
+        $true  { 'yes' }
+        $false { 'no' }
+    }
+}
+'@
+            (Invoke-AiLintRuleFixture -Source $booleanConditionSwitch -RuleName 'Measure-UnionSwitchExhaustiveness').Count | Should -Be 0
+        }
+
+        It 'Get-NullConditionalOperatorViolation: flags ?. and ?[ operators and accepts explicit null checks' {
+            $badAst = [System.Management.Automation.Language.Parser]::ParseInput(@'
+function Test-Ps71Only {
+    param([object]$Item, [object[]]$Items)
+    $a = ${Item}?.id
+    $b = ${Items}?[0]
+    return @($a, $b)
+}
+'@, 'Private/Sample/Test-Ps71Only.ps1', [ref]$null, [ref]$null)
+            $goodAst = [System.Management.Automation.Language.Parser]::ParseInput(@'
+function Test-Ps70Safe {
+    param([object]$Item, [object[]]$Items)
+    $a = if ($null -ne $Item) { $Item.id } else { $null }
+    $b = if ($null -ne $Items -and $Items.Count -gt 0) { $Items[0] } else { $null }
+    return @($a, $b)
+}
+'@, 'Private/Sample/Test-Ps70Safe.ps1', [ref]$null, [ref]$null)
+
+            $badHits = @(Get-NullConditionalOperatorViolation -Ast $badAst -RelativePath 'Private/Sample/Test-Ps71Only.ps1')
+            $badHits.Count | Should -Be 2
+            ($badHits -join "`n") | Should -Match 'null-conditional operator'
+            (Get-NullConditionalOperatorViolation -Ast $goodAst -RelativePath 'Private/Sample/Test-Ps70Safe.ps1').Count | Should -Be 0
         }
 
         It 'Measure-UntypedParameter and Measure-DynamicDomainAddMember: flag violations and accept typed explicit schemas' {

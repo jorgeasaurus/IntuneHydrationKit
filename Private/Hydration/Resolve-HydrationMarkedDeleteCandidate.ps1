@@ -30,7 +30,7 @@ function Resolve-HydrationMarkedDeleteCandidate {
         -KnownTemplateNames $KnownTemplateNames `
         -MobileAppName:$MobileAppName
 
-    if (-not $deleteDecision.NeedsFullObject -or [string]::IsNullOrWhiteSpace($FullObjectUri)) {
+    if ($deleteDecision.Kind -ne 'NeedsMarkerVerification' -or [string]::IsNullOrWhiteSpace($FullObjectUri)) {
         return $deleteDecision
     }
 
@@ -49,20 +49,23 @@ function Resolve-HydrationMarkedDeleteCandidate {
             return $deleteDecision
         }
 
-        $errorMessage = if (Get-Command -Name 'Get-GraphErrorMessage' -ErrorAction SilentlyContinue) {
-            Get-GraphErrorMessage -ErrorRecord $_
+        $errorDetail = if (Get-Command -Name 'Get-GraphErrorDetail' -ErrorAction SilentlyContinue) {
+            Get-GraphErrorDetail -ErrorRecord $_
         } else {
-            $_.Exception.Message
+            $fallbackMessage = if (Get-Command -Name 'Get-GraphErrorMessage' -ErrorAction SilentlyContinue) {
+                Get-GraphErrorMessage -ErrorRecord $_
+            } else {
+                $_.Exception.Message
+            }
+            [pscustomobject]@{ Message = $fallbackMessage; HttpStatus = $null; ErrorCode = $null }
         }
-        Write-Warning "Could not verify hydration marker for '$Name' from $FullObjectUri`: $errorMessage"
-        return [pscustomobject]@{
-            IsMatch             = $false
-            NeedsFullObject     = $true
-            Reason              = 'MarkerVerificationFailed'
-            Message             = "Could not verify ownership; not deleted: $errorMessage"
-            MatchesTemplateName = $deleteDecision.MatchesTemplateName
-            VerificationFailed  = $true
-            ErrorRecord         = $_
-        }
+        Write-Warning "Could not verify hydration marker for '$Name' from $FullObjectUri`: $($errorDetail.Message)"
+        return New-HydrationDeleteDecision `
+            -Kind VerificationFailed `
+            -Message "Could not verify ownership; not deleted: $($errorDetail.Message)" `
+            -MatchesTemplateName $deleteDecision.MatchesTemplateName `
+            -ErrorRecord $_ `
+            -HttpStatus $errorDetail.HttpStatus `
+            -ErrorCode $errorDetail.ErrorCode
     }
 }

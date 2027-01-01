@@ -30,6 +30,39 @@ $script:AiLintConfig = @{
     FlagSilentSwallowCatch    = $true
 }
 
+$script:ClosedUnionRegistry = [ordered]@{
+    AuthSession           = @('Disconnected', 'Interactive', 'AppOnly', 'DelegatedToken')
+    DeleteDecision        = @('Delete', 'NeedsMarkerVerification', 'Skip', 'VerificationFailed')
+    LookupResult          = @('Found', 'NotFound', 'Failed')
+    HydrationOutcome      = @('created', 'updated', 'deleted', 'would-create', 'would-delete', 'skipped-exists', 'skipped-gated', 'skipped-inuse', 'skipped-other', 'failed')
+    HydrationResultAction = @('Created', 'Updated', 'Deleted', 'Skipped', 'WouldCreate', 'WouldUpdate', 'WouldDelete', 'Failed')
+}
+
+$script:ClosedUnionPSTypeMap = @{
+    'IntuneHydrationKit.AuthSession'      = 'AuthSession'
+    'IntuneHydrationKit.DeleteDecision'   = 'DeleteDecision'
+    'IntuneHydrationKit.LookupResult'     = 'LookupResult'
+    'IntuneHydrationKit.HydrationOutcome' = 'HydrationOutcome'
+    'IntuneHydrationKit.HydrationResult'  = 'HydrationResultAction'
+}
+
+$script:ClosedUnionFactoryMap = @{
+    'New-HydrationAuthSession'             = 'AuthSession'
+    'New-HydrationDeleteDecision'          = 'DeleteDecision'
+    'Resolve-HydrationDeleteDecision'      = 'DeleteDecision'
+    'Resolve-HydrationMarkedDeleteCandidate' = 'DeleteDecision'
+    'New-HydrationLookupResult'            = 'LookupResult'
+    'New-HydrationResult'                  = 'HydrationResultAction'
+}
+
+$script:ClosedUnionDiscriminatorMap = @{
+    AuthSession           = 'Kind'
+    DeleteDecision        = 'Kind'
+    LookupResult          = 'Kind'
+    HydrationOutcome      = 'outcome'
+    HydrationResultAction = 'Action'
+}
+
 function ConvertTo-AiLintRelativePath {
     param(
         [Parameter()]
@@ -871,6 +904,323 @@ function Measure-SwitchExhaustiveness {
                         -Extent $sw.Extent `
                         -RuleName 'Measure-SwitchExhaustiveness' `
                         -Severity 'Warning'))
+        }
+    }
+
+    return $violations.ToArray()
+}
+
+function Measure-UnionSwitchExhaustiveness {
+    <#
+    .SYNOPSIS
+        Enforces strict exhaustiveness on switch statements over IntuneHydrationKit closed discriminated unions.
+    .DESCRIPTION
+        Scans switch statements targeting closed unions (AuthSession, DeleteDecision, LookupResult,
+        HydrationOutcome, HydrationResultAction), identified either via an explicit `# exhaustive: <UnionName>`
+        comment on the same or preceding line, or automatically from [PSTypeName('IntuneHydrationKit.<Union>')]
+        parameters and assignments from known union factories/resolvers.
+        Flags:
+          - Unknown union names in `# exhaustive:` annotations
+          - Non-literal / dynamic switch clauses that cannot be statically verified
+          - Unknown / misspelled variant labels (case-sensitive ordinal match)
+          - Duplicate variant labels
+          - Missing closed-union variants (even when a default branch is present, preventing swallowed-by-default regressions)
+    .INPUTS
+        [System.Management.Automation.Language.ScriptBlockAst]
+    .OUTPUTS
+        [Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord[]]
+    #>
+    [CmdletBinding()]
+    [OutputType([Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord[]])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [System.Management.Automation.Language.ScriptBlockAst]$ScriptBlockAst
+    )
+
+    if ($null -ne $ScriptBlockAst.Parent) { return @() }
+    $violations = [System.Collections.Generic.List[Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord]]::new()
+
+    $tokens = $null
+    $parseErrors = $null
+    $fullText = $ScriptBlockAst.Extent.StartScriptPosition.GetFullScript()
+    $null = [System.Management.Automation.Language.Parser]::ParseInput($fullText, [ref]$tokens, [ref]$parseErrors)
+    $commentTokens = @($tokens | Where-Object { $_.Kind -eq [System.Management.Automation.Language.TokenKind]::Comment })
+
+    $unwrapClauseAst = {
+        param([System.Management.Automation.Language.Ast]$ClauseAst)
+        $current = $ClauseAst
+        while ($null -ne $current) {
+            if ($current -is [System.Management.Automation.Language.ParenExpressionAst]) {
+                $current = $current.Pipeline
+                continue
+            }
+            if ($current -is [System.Management.Automation.Language.PipelineAst] -and $current.PipelineElements.Count -eq 1) {
+                $current = $current.PipelineElements[0]
+                continue
+            }
+            if ($current -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                $current = $current.Expression
+                continue
+            }
+            break
+        }
+        return $current
+    }
+
+    $resolveTopLevelRhsCommand = {
+        param([System.Management.Automation.Language.Ast]$RhsAst)
+        $cursor = $RhsAst
+        while ($null -ne $cursor) {
+            if ($cursor -is [System.Management.Automation.Language.PipelineAst] -and $cursor.PipelineElements.Count -gt 0) {
+                $cursor = $cursor.PipelineElements[-1]
+                continue
+            }
+            if ($cursor -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                $cursor = $cursor.Expression
+                continue
+            }
+            if ($cursor -is [System.Management.Automation.Language.ParenExpressionAst]) {
+                $cursor = $cursor.Pipeline
+                continue
+            }
+            break
+        }
+        if ($cursor -is [System.Management.Automation.Language.CommandAst]) {
+            return $cursor
+        }
+        return $null
+    }
+
+    $testSwitchParamEnabled = {
+        param(
+            [System.Management.Automation.Language.CommandAst]$CmdAst,
+            [string]$ParamName
+        )
+        foreach ($elem in $CmdAst.CommandElements) {
+            if ($elem -is [System.Management.Automation.Language.CommandParameterAst] -and
+                $elem.ParameterName -ieq $ParamName) {
+                if ($null -eq $elem.Argument) { return $true }
+                return ($elem.Argument.Extent.Text.Trim() -ine '$false')
+            }
+        }
+        return $false
+    }
+
+    $resolveVarUnionMap = {
+        param([System.Management.Automation.Language.FunctionDefinitionAst]$FnAst)
+        $map = @{}
+        if ($null -eq $FnAst) { return $map }
+
+        $params = @()
+        if ($FnAst.Body.ParamBlock) {
+            $params = @($FnAst.Body.ParamBlock.Parameters)
+        } elseif ($FnAst.Parameters) {
+            $params = @($FnAst.Parameters)
+        }
+        foreach ($p in $params) {
+            foreach ($attr in $p.Attributes) {
+                if ($attr -is [System.Management.Automation.Language.AttributeAst] -and
+                    $attr.TypeName.Name -eq 'PSTypeName' -and
+                    $attr.PositionalArguments.Count -gt 0 -and
+                    $attr.PositionalArguments[0] -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+                    $typeName = $attr.PositionalArguments[0].Value
+                    if ($script:ClosedUnionPSTypeMap.ContainsKey($typeName)) {
+                        $map[$p.Name.VariablePath.UserPath] = $script:ClosedUnionPSTypeMap[$typeName]
+                    }
+                }
+            }
+        }
+
+        $assignments = $FnAst.Body.FindAll({
+                param($n)
+                if ($n -isnot [System.Management.Automation.Language.AssignmentStatementAst] -or
+                    $n.Left -isnot [System.Management.Automation.Language.VariableExpressionAst]) {
+                    return $false
+                }
+                $ownerFn = $n.Parent
+                while ($null -ne $ownerFn -and $ownerFn -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                    $ownerFn = $ownerFn.Parent
+                }
+                return ($ownerFn -eq $FnAst)
+            }, $true)
+        foreach ($assign in $assignments) {
+            $topCmd = & $resolveTopLevelRhsCommand $assign.Right
+            if ($null -eq $topCmd) { continue }
+            $cmdName = Get-NormalizedCommandName -CommandAst $topCmd
+            if (-not $cmdName) { continue }
+            if ($script:ClosedUnionFactoryMap.ContainsKey($cmdName)) {
+                $map[$assign.Left.VariablePath.UserPath] = $script:ClosedUnionFactoryMap[$cmdName]
+            } elseif ($cmdName -ieq 'Select-HydrationExistingMatch' -and (& $testSwitchParamEnabled $topCmd 'AsLookupResult')) {
+                $map[$assign.Left.VariablePath.UserPath] = 'LookupResult'
+            }
+        }
+
+        return $map
+    }
+
+    $resolveConditionMember = {
+        param([System.Management.Automation.Language.Ast]$CondAst)
+        $cursor = $CondAst
+        while ($null -ne $cursor) {
+            if ($cursor -is [System.Management.Automation.Language.PipelineAst] -and $cursor.PipelineElements.Count -eq 1) {
+                $cursor = $cursor.PipelineElements[0]
+                continue
+            }
+            if ($cursor -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                $cursor = $cursor.Expression
+                continue
+            }
+            if ($cursor -is [System.Management.Automation.Language.ParenExpressionAst]) {
+                $cursor = $cursor.Pipeline
+                continue
+            }
+            if ($cursor -is [System.Management.Automation.Language.ConvertExpressionAst]) {
+                $cursor = $cursor.Child
+                continue
+            }
+            if ($cursor -is [System.Management.Automation.Language.SubExpressionAst] -and $cursor.SubExpression.Statements.Count -eq 1) {
+                $cursor = $cursor.SubExpression.Statements[0]
+                continue
+            }
+            if ($cursor -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and
+                $cursor.NestedExpressions.Count -eq 1 -and
+                $cursor.Extent.Text -match '^"\$\(.+\)"$') {
+                $cursor = $cursor.NestedExpressions[0]
+                continue
+            }
+            break
+        }
+        if ($cursor -is [System.Management.Automation.Language.MemberExpressionAst] -and
+            $cursor.Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and
+            $cursor.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+            return $cursor
+        }
+        return $null
+    }
+
+    $consumedAnnotationOffsets = [System.Collections.Generic.HashSet[int]]::new()
+
+    $switches = $ScriptBlockAst.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.SwitchStatementAst]
+        }, $true)
+
+    foreach ($sw in $switches) {
+        $unionName = $null
+        $switchLine = $sw.Extent.StartLineNumber
+
+        # 1. Explicit `# exhaustive: <UnionName>` annotation on same or preceding line
+        foreach ($tok in $commentTokens) {
+            if ($tok.Extent.StartLineNumber -eq $switchLine -or $tok.Extent.StartLineNumber -eq ($switchLine - 1)) {
+                if ($tok.Text -match '#\s*exhaustive:\s*([A-Za-z0-9_]+)') {
+                    [void]$consumedAnnotationOffsets.Add($tok.Extent.StartOffset)
+                    $requested = $Matches[1]
+                    if (-not $script:ClosedUnionRegistry.Contains($requested)) {
+                        $violations.Add((New-AiLintDiagnostic `
+                                    -Message "Unknown closed union '$requested' in '# exhaustive:' annotation. Known unions: [$($script:ClosedUnionRegistry.Keys -join ', ')]." `
+                                    -Extent $sw.Extent `
+                                    -RuleName 'Measure-UnionSwitchExhaustiveness' `
+                                    -Severity 'Error'))
+                        $unionName = '__INVALID__'
+                    } else {
+                        $unionName = $requested
+                    }
+                    break
+                }
+            }
+        }
+
+        if ($unionName -eq '__INVALID__') {
+            continue
+        }
+
+        # 2. Automatic detection from [PSTypeName] parameter or known union factory/resolver assignment
+        if (-not $unionName) {
+            $enclosingFn = $sw.Parent
+            while ($null -ne $enclosingFn -and $enclosingFn -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                $enclosingFn = $enclosingFn.Parent
+            }
+            if ($null -ne $enclosingFn) {
+                $varUnionMap = & $resolveVarUnionMap $enclosingFn
+                $memberNode = & $resolveConditionMember $sw.Condition
+                if ($null -ne $memberNode) {
+                    $targetVar = $memberNode.Expression.VariablePath.UserPath
+                    if ($varUnionMap.ContainsKey($targetVar)) {
+                        $candidateUnion = $varUnionMap[$targetVar]
+                        $expectedProp = $script:ClosedUnionDiscriminatorMap[$candidateUnion]
+                        if ($expectedProp -and $memberNode.Member.Value -ieq $expectedProp) {
+                            $unionName = $candidateUnion
+                        }
+                    }
+                }
+            }
+        }
+
+        if (-not $unionName) {
+            continue
+        }
+
+        $expectedVariants = $script:ClosedUnionRegistry[$unionName]
+        $expectedSet = [System.Collections.Generic.HashSet[string]]::new([string[]]$expectedVariants, [System.StringComparer]::Ordinal)
+        $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+
+        foreach ($clause in $sw.Clauses) {
+            $labelNode = & $unwrapClauseAst $clause.Item1
+            $label = $null
+            if ($labelNode -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+                $label = $labelNode.Value
+            } elseif ($labelNode -is [System.Management.Automation.Language.MemberExpressionAst] -and
+                      $labelNode.Static -and
+                      $labelNode.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+                $label = $labelNode.Member.Value
+            }
+
+            if ($null -eq $label) {
+                $violations.Add((New-AiLintDiagnostic `
+                            -Message "Non-literal clause '$($clause.Item1.Extent.Text)' cannot be statically verified for closed union '$unionName'." `
+                            -Extent $clause.Item1.Extent `
+                            -RuleName 'Measure-UnionSwitchExhaustiveness' `
+                            -Severity 'Error'))
+                continue
+            }
+
+            if (-not $expectedSet.Contains($label)) {
+                $violations.Add((New-AiLintDiagnostic `
+                            -Message "Unknown variant '$label' for closed union '$unionName'. Allowed variants: [$($expectedVariants -join ', ')]." `
+                            -Extent $clause.Item1.Extent `
+                            -RuleName 'Measure-UnionSwitchExhaustiveness' `
+                            -Severity 'Error'))
+                continue
+            }
+
+            if (-not $seen.Add($label)) {
+                $violations.Add((New-AiLintDiagnostic `
+                            -Message "Duplicate variant '$label' in switch for closed union '$unionName'." `
+                            -Extent $clause.Item1.Extent `
+                            -RuleName 'Measure-UnionSwitchExhaustiveness' `
+                            -Severity 'Error'))
+            }
+        }
+
+        $missing = @($expectedVariants | Where-Object { -not $seen.Contains($_) })
+        if ($missing.Count -gt 0) {
+            $hasDefault = ($null -ne $sw.Default)
+            $violations.Add((New-AiLintDiagnostic `
+                        -Message "Non-exhaustive switch on closed union '$unionName': missing variant(s) [$($missing -join ', ')] (hasDefault=$hasDefault; default cannot swallow unhandled union variants)." `
+                        -Extent $sw.Extent `
+                        -RuleName 'Measure-UnionSwitchExhaustiveness' `
+                        -Severity 'Error'))
+        }
+    }
+
+    foreach ($tok in $commentTokens) {
+        if ($tok.Text -match '#\s*exhaustive:' -and -not $consumedAnnotationOffsets.Contains($tok.Extent.StartOffset)) {
+            $violations.Add((New-AiLintDiagnostic `
+                        -Message "Orphaned '# exhaustive:' annotation '$($tok.Text.Trim())' is not attached to a switch statement on the same or next line." `
+                        -Extent $tok.Extent `
+                        -RuleName 'Measure-UnionSwitchExhaustiveness' `
+                        -Severity 'Error'))
         }
     }
 
@@ -1974,6 +2324,7 @@ Export-ModuleMember -Function @(
     'Measure-MaxNestingDepth'
     'Measure-MaxFunctionLines'
     'Measure-SwitchExhaustiveness'
+    'Measure-UnionSwitchExhaustiveness'
     'Measure-UntypedParameter'
     'Measure-DynamicDomainAddMember'
     'Measure-NoEmptyCatchBlock'

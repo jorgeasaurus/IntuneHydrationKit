@@ -95,21 +95,21 @@ function Get-HydrationDeleteCandidates {
             -KnownTemplateNames $TemplateNames `
             -FullObjectUri $fullObjectUri
 
-        if (-not $deleteDecision.IsMatch) {
-            if ($deleteDecision.PSObject.Properties['VerificationFailed'] -and $deleteDecision.VerificationFailed) {
+        # exhaustive: DeleteDecision
+        switch ($deleteDecision.Kind) {
+            'Delete' { }
+            'VerificationFailed' {
                 if ($null -ne $ListFailures) {
                     $null = $ListFailures.Add([pscustomobject]@{
-                            Endpoint              = $objectName
-                            Id                    = $GraphObject.id
-                            ErrorRecord           = $deleteDecision.ErrorRecord
-                            IsVerificationFailure = $true
-                            Message               = $deleteDecision.Message
+                            Endpoint = $objectName; Id = $GraphObject.id; ErrorRecord = $deleteDecision.ErrorRecord
+                            IsVerificationFailure = $true; Message = $deleteDecision.Message
                         })
                 }
-            } else {
-                Write-Verbose "Skipping '$objectName' - $($deleteDecision.Message)"
+                return $null
             }
-            return $null
+            'NeedsMarkerVerification' { Write-Verbose "Skipping '$objectName' - $($deleteDecision.Message)"; return $null }
+            'Skip' { Write-Verbose "Skipping '$objectName' - $($deleteDecision.Message)"; return $null }
+            default { throw "Unsupported DeleteDecision kind: '$($deleteDecision.Kind)'." }
         }
 
         $deleteUrl = if ($GraphObject.DeleteUrl) {
