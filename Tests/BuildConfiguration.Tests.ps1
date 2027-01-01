@@ -31,6 +31,50 @@ Describe 'Build configuration' {
         $workflow | Should -Match '\./build\.ps1 -NoBuild'
     }
 
+    It 'Should fail Analyze on PSScriptAnalyzer errors and warnings outside the singular-noun allowlist' {
+        $buildScript = Get-Content -Path (Join-Path $script:RepoRoot 'IntuneHydrationKit.build.ps1') -Raw
+
+        $buildScript | Should -Match "allowedWarningRules"
+        $buildScript | Should -Match "PSUseSingularNouns"
+        $buildScript | Should -Match '\$blockingWarnings\.Count -gt 0'
+        $buildScript | Should -Not -Match '%0A'
+        $buildScript | Should -Match 'release_notes<<\$delimiter'
+    }
+
+    It 'Should keep CI contents write on the release job and pass tag values through env' {
+        $workflow = Get-Content -Path (Join-Path $script:RepoRoot '.github/workflows/ci.yml') -Raw
+
+        $workflow | Should -Match '(?ms)^permissions:\s+contents: read'
+        $workflow | Should -Match '(?ms)release:.*?permissions:\s+contents: write'
+        $workflow | Should -Match 'GITHUB_REF_NAME: \$\{\{ github\.ref_name \}\}'
+        $workflow | Should -Match '\$env:GITHUB_REF_NAME'
+        $workflow | Should -Match 'MODULE_VERSION: \$\{\{ steps\.module_info\.outputs\.version \}\}'
+        $workflow | Should -Match '\$env:MODULE_VERSION'
+        $workflow | Should -Not -Match "\`$tagVersion = '\$\{\{ github\.ref_name \}\}'"
+        $workflow | Should -Not -Match "\`$version = '\$\{\{ steps\.module_info\.outputs\.version \}\}'"
+    }
+
+    It 'Should point module LicenseUri and IconUri at jorgeasaurus/IntuneHydrationKit' {
+        $manifest = Import-PowerShellDataFile -Path (Join-Path $script:RepoRoot 'IntuneHydrationKit.psd1')
+
+        $manifest.PrivateData.PSData.LicenseUri | Should -Be 'https://github.com/jorgeasaurus/IntuneHydrationKit/blob/main/LICENSE'
+        $manifest.PrivateData.PSData.ProjectUri | Should -Be 'https://intunehydrationkit.com'
+        $manifest.PrivateData.PSData.IconUri | Should -Be 'https://raw.githubusercontent.com/jorgeasaurus/IntuneHydrationKit/main/media/IHTLogoClearLight.png'
+    }
+
+    It 'Should overlay every pinned OpenIntuneBaseline beta from releases.json' {
+        $workflow = Get-Content -Path (Join-Path $script:RepoRoot '.github/workflows/openintunebaseline-parity.yml') -Raw
+
+        $workflow | Should -Match 'openintunebaseline-releases\.committed\.json'
+        $workflow | Should -Match 'jq -r --arg defaultBranch'
+        $workflow | Should -Match 'Overlaying \$folder from pinned branch \$branch'
+        $workflow | Should -Match 'beta_upstream_path/\$folder/PolicyManifest\.json'
+        $workflow | Should -Match 'git checkout HEAD -- "\$manifest"'
+        $workflow | Should -Not -Match 'sed -i'
+        $workflow | Should -Not -Match 'UPSTREAM_MACOS_BRANCH'
+        $workflow | Should -Not -Match 'UPSTREAM_MACOS_COMMIT'
+    }
+
     It 'Should notify the web app when Templates/ changes on main' {
         $workflow = Get-Content -Path (Join-Path $script:RepoRoot '.github/workflows/notify-webapp.yml') -Raw
 

@@ -23,6 +23,12 @@ Creates Intune Win32 apps that wrap WinGet install and uninstall commands,
 publishes the generated .intunewin content, and tags created apps with both
 the hydration marker and WinGet ownership metadata so future deletes are safe.
 
+The bundled catalog has 29 apps. When WinGet is missing on a device, the generated
+scripts bootstrap it under `%ProgramFiles%\IntuneHydrationKit\WinGet`. On ARM64 they
+prefer native ARM64 App Installer and VC++ runtime packages, with x64 as fallback.
+Concurrent SYSTEM runs serialize on `%ProgramFiles%\IntuneHydrationKit\WinGetBootstrap.lock`.
+Downloaded installers are used only when they have a valid Microsoft Corporation Authenticode signature.
+
 ## EXAMPLES
 
 ### EXAMPLE 1

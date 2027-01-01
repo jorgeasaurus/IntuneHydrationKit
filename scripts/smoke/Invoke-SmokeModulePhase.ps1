@@ -33,6 +33,7 @@
 .EXAMPLE
     ./scripts/smoke/Invoke-SmokeModulePhase.ps1 -Slice core -Phase create -Mode live -OutDir ./smoke-out -AccessToken $token -TenantId $env:EXPECTED_TENANT_ID -ToolSha $env:GITHUB_SHA
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI and GitHub Actions scripts write operator progress and workflow commands to the console.')]
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
@@ -143,6 +144,9 @@ if ($Phase -eq 'create') {
         'mobileApps|MobileApp'                          = 'deviceAppManagement/mobileApps'
         'mobileApps|WinGetWin32App'                     = 'deviceAppManagement/mobileApps'
         'mobileApps|WinGetRemediation'                  = 'deviceManagement/deviceHealthScripts'
+        'remediations|Remediation'                      = 'deviceManagement/deviceHealthScripts'
+        'windowsUpdates|WindowsFeatureUpdateProfile'    = 'deviceManagement/windowsFeatureUpdateProfiles'
+        'windowsUpdates|WindowsQualityUpdatePolicy'     = 'deviceManagement/windowsQualityUpdatePolicies'
     }
     $created = @((Read-SmokeJson -Path $resultsPath)['items'] | Where-Object { $_['outcome'] -eq 'created' -and $_['id'] } | ForEach-Object {
             [ordered]@{ category = $_['category']; objectType = $collectionOfType["$($_['category'])|$($_['objectType'])"]; id = $_['id']; rawName = $_['rawName']; url = $null }

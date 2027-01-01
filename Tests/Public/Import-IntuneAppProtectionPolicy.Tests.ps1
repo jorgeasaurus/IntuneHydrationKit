@@ -365,4 +365,76 @@ Describe 'Import-IntuneAppProtectionPolicy' {
             $failed[0].Status | Should -BeLike '*Missing displayName*'
         }
     }
+
+    Context 'Pagination and throttle retry' {
+        BeforeEach {
+            Mock Start-Sleep -ModuleName IntuneHydrationKit
+            Mock Get-FilteredTemplates {
+                @([PSCustomObject]@{
+                        FullName = 'TestPath\Android-AppProtection.json'
+                        Name     = 'Android-AppProtection.json'
+                    })
+            } -ModuleName IntuneHydrationKit
+
+            Mock Get-Content {
+                '{"@odata.type": "#microsoft.graph.androidManagedAppProtection", "displayName": "Android MAM Policy", "description": "Test Android app protection"}'
+            } -ModuleName IntuneHydrationKit
+        }
+
+        It 'Should skip a tagged policy that appears on a later page' {
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*androidManagedAppProtections*' -and $Uri -notlike '*page=2*') {
+                    return @{
+                        value             = @()
+                        '@odata.nextLink' = 'https://graph.microsoft.com/beta/deviceAppManagement/androidManagedAppProtections?page=2'
+                    }
+                }
+                if ($Method -eq 'GET') {
+                    return @{
+                        value             = @(@{ id = 'page-2-id'; displayName = '[IHD] Android MAM Policy'; description = 'Imported by Intune Hydration Kit' })
+                        '@odata.nextLink' = $null
+                    }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = Import-IntuneAppProtectionPolicy -Platform Android
+
+            $skipped = @($result | Where-Object { $_.Action -eq 'Skipped' })
+            $skipped | Should -HaveCount 1
+            $skipped[0].Id | Should -Be 'page-2-id'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 2 -Exactly -ParameterFilter {
+                $Method -eq 'GET' -and $Uri -like '*androidManagedAppProtections*'
+            }
+        }
+
+        It 'Should retry the existing-policy list after HTTP 429' {
+            $script:listAttempts = 0
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -like '*androidManagedAppProtections*') {
+                    $script:listAttempts++
+                    if ($script:listAttempts -eq 1) {
+                        $exception = [System.Exception]::new('Too many requests')
+                        $exception | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 429 -Force
+                        throw [System.Management.Automation.ErrorRecord]::new($exception, 'Throttle', [System.Management.Automation.ErrorCategory]::LimitsExceeded, $null)
+                    }
+                    return @{
+                        value             = @(@{ id = 'existing-id'; displayName = '[IHD] Android MAM Policy'; description = 'Imported by Intune Hydration Kit' })
+                        '@odata.nextLink' = $null
+                    }
+                }
+                if ($Method -eq 'GET') {
+                    return @{ value = @(); '@odata.nextLink' = $null }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = Import-IntuneAppProtectionPolicy -Platform Android
+
+            $skipped = @($result | Where-Object { $_.Action -eq 'Skipped' })
+            $skipped | Should -HaveCount 1
+            $script:listAttempts | Should -Be 2
+            Should -Invoke Start-Sleep -ModuleName IntuneHydrationKit -Times 1 -Exactly
+        }
+    }
 }

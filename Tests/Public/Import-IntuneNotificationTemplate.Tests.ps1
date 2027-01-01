@@ -2,6 +2,7 @@
 
 BeforeAll {
     $modulePath = Join-Path $PSScriptRoot '..\..\'
+    $script:BundledTemplatesPath = (Resolve-Path (Join-Path $modulePath 'Templates')).Path
     Import-Module (Join-Path $modulePath 'IntuneHydrationKit.psd1') -Force
 }
 
@@ -429,6 +430,130 @@ Describe 'Import-IntuneNotificationTemplate' {
             $failed = @($result | Where-Object { $_.Action -eq 'Failed' })
             $failed.Count | Should -Be 1
             $failed[0].Status | Should -BeLike '*Missing displayName*'
+        }
+    }
+
+    Context 'Bundled Notification Templates' {
+        BeforeAll {
+            $script:PreviousTemplatesPath = InModuleScope IntuneHydrationKit { $script:TemplatesPath }
+            InModuleScope IntuneHydrationKit -Parameters @{ Value = $script:BundledTemplatesPath } {
+                $script:TemplatesPath = $Value
+                $script:ImportPrefix = '[IHD] '
+                $script:StrictImportPrefix = $false
+            }
+        }
+
+        AfterAll {
+            InModuleScope IntuneHydrationKit -Parameters @{ Value = $script:PreviousTemplatesPath } {
+                $script:TemplatesPath = $Value
+            }
+        }
+
+        It 'Should preview all bundled notification templates with -WhatIf and make no tenant writes' {
+            Mock Get-GraphPagedResults -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneNotificationTemplate -WhatIf)
+
+            $result | Should -HaveCount 3
+            @($result | Where-Object { $_.Action -eq 'WouldCreate' -and $_.Status -eq 'DryRun' -and $_.Type -eq 'NotificationTemplate' }) | Should -HaveCount 3
+            @($result.Name | Sort-Object) | Should -Be @('[IHD] Final Alert', '[IHD] First Alert', '[IHD] Second Alert')
+            @($result.TemplatePath | Sort-Object) | Should -Be @(
+                'Notifications/Final-Warning.json',
+                'Notifications/First-Warning.json',
+                'Notifications/Second-Warning.json'
+            )
+
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter {
+                $Method -in @('POST', 'PATCH', 'PUT', 'DELETE')
+            } -Times 0
+        }
+
+        It 'Should create all bundled notification templates and localized messages' {
+            $script:CreatedTemplates = [System.Collections.Generic.List[object]]::new()
+            $script:CreatedLocalizedMessages = [System.Collections.Generic.List[object]]::new()
+            $script:NextTemplateIndex = 0
+
+            Mock Get-GraphPagedResults -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri, $Body)
+                if ($Method -eq 'POST' -and $Uri -eq 'beta/deviceManagement/notificationMessageTemplates') {
+                    $script:NextTemplateIndex++
+                    $parsed = $Body | ConvertFrom-Json
+                    $script:CreatedTemplates.Add($parsed)
+                    return @{ id = "tmpl-$($script:NextTemplateIndex)"; displayName = $parsed.displayName }
+                }
+                if ($Method -eq 'POST' -and $Uri -like 'beta/deviceManagement/notificationMessageTemplates/*/localizedNotificationMessages') {
+                    $parsed = $Body | ConvertFrom-Json
+                    $script:CreatedLocalizedMessages.Add($parsed)
+                    return @{ id = "loc-$($parsed.locale)" }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneNotificationTemplate -Confirm:$false)
+
+            $result | Should -HaveCount 3
+            @($result | Where-Object { $_.Action -eq 'Created' -and $_.Status -eq 'Success' }) | Should -HaveCount 3
+            @($result.Name | Sort-Object) | Should -Be @('[IHD] Final Alert', '[IHD] First Alert', '[IHD] Second Alert')
+
+            $script:CreatedTemplates | Should -HaveCount 3
+            foreach ($tmpl in $script:CreatedTemplates) {
+                $tmpl.PSObject.Properties['localizedMessages'] | Should -BeNullOrEmpty
+                @($tmpl.roleScopeTagIds) | Should -Be @('0')
+                $tmpl.brandingOptions | Should -BeExactly 'includeCompanyLogo,includeCompanyName,includeContactInformation'
+            }
+
+            $script:CreatedLocalizedMessages | Should -HaveCount 3
+            foreach ($msg in $script:CreatedLocalizedMessages) {
+                $msg.isDefault | Should -BeTrue
+                $msg.locale | Should -BeExactly 'en-US'
+                [string]::IsNullOrWhiteSpace([string]$msg.messageTemplate) | Should -BeFalse
+            }
+            @($script:CreatedLocalizedMessages.subject | Sort-Object) | Should -Be @('Final Warning', 'First Warning', 'Second Warning')
+        }
+
+        It 'Should delete only prefixed bundled notification templates in -RemoveExisting mode' {
+            Mock Get-GraphPagedResults {
+                param($ProcessItems)
+                if ($ProcessItems) {
+                    & $ProcessItems @(
+                        @{ id = 'id-1'; displayName = '[IHD] First Alert' }
+                        @{ id = 'id-2'; displayName = '[IHD] Second Alert' }
+                        @{ id = 'id-3'; displayName = '[IHD] Final Alert' }
+                        @{ id = 'id-4'; displayName = 'Second Alert' }
+                        @{ id = 'id-5'; displayName = 'Final Alert' }
+                        @{ id = 'id-6'; displayName = '[IHD] Custom Notification' }
+                    )
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $script:DeletedUris = [System.Collections.Generic.List[string]]::new()
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'DELETE') {
+                    $script:DeletedUris.Add($Uri)
+                    return $null
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneNotificationTemplate -RemoveExisting -Confirm:$false)
+
+            $deleted = @($result | Where-Object { $_.Action -eq 'Deleted' })
+            $deleted | Should -HaveCount 3
+            @($deleted.Name | Sort-Object) | Should -Be @('[IHD] Final Alert', '[IHD] First Alert', '[IHD] Second Alert')
+
+            $skipped = @($result | Where-Object { $_.Action -eq 'Skipped' })
+            $skipped | Should -HaveCount 2
+            @($skipped.Name | Sort-Object) | Should -Be @('Final Alert', 'Second Alert')
+            foreach ($entry in $skipped) {
+                $entry.Status | Should -BeLike 'Not deleted: name does not carry the import prefix*'
+            }
+
+            @($script:DeletedUris | Sort-Object) | Should -Be @(
+                'beta/deviceManagement/notificationMessageTemplates/id-1',
+                'beta/deviceManagement/notificationMessageTemplates/id-2',
+                'beta/deviceManagement/notificationMessageTemplates/id-3'
+            )
         }
     }
 }

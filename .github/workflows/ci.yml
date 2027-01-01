@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   actions: read
   checks: read
 
@@ -80,6 +80,8 @@ jobs:
     needs: build
     runs-on: windows-latest
     if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -113,16 +115,23 @@ jobs:
           $manifest = Import-PowerShellDataFile -Path ./IntuneHydrationKit.psd1
           "version=$($manifest.ModuleVersion)" >> $env:GITHUB_OUTPUT
           # Use heredoc-style multiline output for proper newline handling
-          "release_notes<<EOF" >> $env:GITHUB_OUTPUT
-          $manifest.PrivateData.PSData.ReleaseNotes >> $env:GITHUB_OUTPUT
-          "EOF" >> $env:GITHUB_OUTPUT
+          $releaseNotes = [string]$manifest.PrivateData.PSData.ReleaseNotes
+          $delimiter = 'EOF_{0}' -f [guid]::NewGuid().ToString('N')
+          while ($releaseNotes.Contains($delimiter)) {
+            $delimiter = 'EOF_{0}' -f [guid]::NewGuid().ToString('N')
+          }
+          "release_notes<<$delimiter" >> $env:GITHUB_OUTPUT
+          $releaseNotes >> $env:GITHUB_OUTPUT
+          $delimiter >> $env:GITHUB_OUTPUT
 
       - name: Validate Tag Matches Module Version
         shell: pwsh
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
         run: |
           $manifest = Import-PowerShellDataFile -Path ./IntuneHydrationKit.psd1
           $moduleVersion = $manifest.ModuleVersion
-          $tagVersion = '${{ github.ref_name }}' -replace '^v', ''
+          $tagVersion = $env:GITHUB_REF_NAME -replace '^v', ''
           if ($moduleVersion -ne $tagVersion) {
             throw "Tag version ($tagVersion) does not match module version ($moduleVersion). Please update the module manifest."
           }
@@ -140,8 +149,10 @@ jobs:
 
       - name: Create Release Archive
         shell: pwsh
+        env:
+          MODULE_VERSION: ${{ steps.module_info.outputs.version }}
         run: |
-          $version = '${{ steps.module_info.outputs.version }}'
+          $version = $env:MODULE_VERSION
           $zipName = "IntuneHydrationKit-v$version.zip"
           Compress-Archive -Path ./build/IntuneHydrationKit/* -DestinationPath "./build/$zipName" -Force
           Write-Host "Created release archive: $zipName"

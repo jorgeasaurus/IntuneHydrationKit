@@ -932,7 +932,9 @@ Describe 'Test-IntunePrerequisites' {
             @{ ServicePlanName = 'ATA' }
         ) {
             Mock Invoke-MgGraphRequest {
+                [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Stub matches the Invoke-MgGraphRequest signature.')]
                 param($Method, $Uri)
+                $null = $Method
 
                 if ($Uri -like '*organization*') {
                     return @{ value = @(@{ displayName = 'Test' }) }
@@ -961,6 +963,66 @@ Describe 'Test-IntunePrerequisites' {
 
             $messageData = $messages | ForEach-Object { $_.MessageData }
             $messageData | Should -Contain '  • Azure AD Premium P2 not detected. Risk-based Conditional Access templates will be skipped:'
+        }
+
+        It 'Should emit a Windows Autopatch note when windowsUpdates is selected without a qualifying license' {
+            Mock Invoke-MgGraphRequest {
+                param($Uri)
+
+                if ($Uri -like '*organization*') {
+                    return @{ value = @(@{ displayName = 'Test' }) }
+                } elseif ($Uri -like '*subscribedSkus*') {
+                    return @{
+                        value = @(@{
+                                capabilityStatus = 'Enabled'
+                                skuPartNumber    = 'INTUNE_A'
+                                servicePlans     = @(@{
+                                        servicePlanName    = 'INTUNE_A'
+                                        provisioningStatus = 'Success'
+                                    })
+                            })
+                    }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $messages = @()
+            Test-IntunePrerequisites -Imports @{ windowsUpdates = $true } -InformationVariable messages -InformationAction Continue | Out-Null
+
+            $messageData = $messages | ForEach-Object { $_.MessageData }
+            @($messageData | Where-Object { $_ -like '*Windows Autopatch license not detected*Windows feature and quality update templates will be skipped*' }).Count | Should -Be 1
+        }
+
+        It 'Should not emit a Windows Autopatch note when a qualifying license is active' {
+            Mock Invoke-MgGraphRequest {
+                param($Uri)
+
+                if ($Uri -like '*organization*') {
+                    return @{ value = @(@{ displayName = 'Test' }) }
+                } elseif ($Uri -like '*subscribedSkus*') {
+                    return @{
+                        value = @(@{
+                                capabilityStatus = 'Enabled'
+                                skuPartNumber    = 'SPB'
+                                servicePlans     = @(
+                                    @{
+                                        servicePlanName    = 'INTUNE_A'
+                                        provisioningStatus = 'Success'
+                                    },
+                                    @{
+                                        servicePlanName    = 'WINDOWSUPDATEFORBUSINESS_DEPLOYMENTSERVICE'
+                                        provisioningStatus = 'Success'
+                                    }
+                                )
+                            })
+                    }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $messages = @()
+            Test-IntunePrerequisites -Imports @{ windowsUpdates = $true } -InformationVariable messages -InformationAction Continue | Out-Null
+
+            $messageData = $messages | ForEach-Object { $_.MessageData }
+            @($messageData | Where-Object { $_ -like '*Windows Autopatch license not detected*' }).Count | Should -Be 0
         }
     }
 

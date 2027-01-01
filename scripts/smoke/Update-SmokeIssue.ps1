@@ -73,11 +73,13 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+$ghExecutable = $GhCommand
+
 function Invoke-SmokeGh {
     param([string[]]$Arguments)
 
     $global:LASTEXITCODE = 0
-    $output = & $GhCommand @Arguments
+    $output = & $ghExecutable @Arguments
     if ($LASTEXITCODE -ne 0) {
         throw "gh $($Arguments[0]) $($Arguments[1]) failed with exit code $LASTEXITCODE."
     }

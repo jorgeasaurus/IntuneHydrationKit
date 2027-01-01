@@ -48,7 +48,7 @@
 .PARAMETER NotificationTemplates
     Process notification templates
 .PARAMETER EnrollmentProfiles
-    Process enrollment profiles (Autopilot, ESP)
+    Process enrollment profiles (Windows Autopilot, ESP, Device Preparation, and Apple ADE for iOS/iPadOS and macOS)
 .PARAMETER DynamicGroups
     Process dynamic groups
 .PARAMETER StaticGroups
@@ -61,6 +61,21 @@
     Process mobile app templates
 .PARAMETER CISBaselines
     Process bundled CIS baseline policies
+.PARAMETER AppleUpdates
+    Process Apple declarative device management (DDM) software update policies
+.PARAMETER SecurityBaselines
+    Process the Microsoft 365 Apps for Enterprise and Microsoft Defender for Endpoint security baselines (Windows).
+    The Defender for Endpoint baseline is skipped when the tenant has no Defender for Endpoint license.
+.PARAMETER CloudPki
+    Process the Microsoft Cloud PKI root and issuing CA with trusted certificate and SCEP certificate profiles
+.PARAMETER MaintenanceWindows
+    Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later)
+.PARAMETER Remediations
+    Process Windows remediation script packages (device health scripts)
+.PARAMETER EndpointPrivilegeManagement
+    Process Windows Endpoint Privilege Management (EPM) elevation settings and elevation rules policies
+.PARAMETER WindowsUpdates
+    Process Windows update policies (feature updates and quality updates, including hotpatch)
 .PARAMETER All
     Enable all targets
 .PARAMETER Platform
@@ -72,7 +87,8 @@
 .PARAMETER ImportPrefix
     Name prefix for the run, a bracketed tag and one space such as '[smokeps] '. Overrides options.importPrefix
     of a settings file. With a prefix other than the default '[IHD] ', only objects whose name starts with it count
-    as already created or as delete candidates.
+    as already created or as delete candidates. Mobile apps and WinGet apps are the exception: they use the tag as a
+    suffix, such as 'App name - [smokeps]', and match only that exact suffixed name.
 .PARAMETER WhatIf
     Run in dry-run mode without making changes to Intune
 .EXAMPLE
@@ -205,6 +221,41 @@ param(
     [Parameter(ParameterSetName = 'ServicePrincipal')]
     [Parameter(ParameterSetName = 'AccessToken')]
     [switch]$CISBaselines,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$AppleUpdates,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$SecurityBaselines,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$CloudPki,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$MaintenanceWindows,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$Remediations,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$EndpointPrivilegeManagement,
+
+    [Parameter(ParameterSetName = 'Interactive')]
+    [Parameter(ParameterSetName = 'ServicePrincipal')]
+    [Parameter(ParameterSetName = 'AccessToken')]
+    [switch]$WindowsUpdates,
 
     [Parameter(ParameterSetName = 'Interactive')]
     [Parameter(ParameterSetName = 'ServicePrincipal')]

@@ -268,6 +268,7 @@ Describe 'Bundled template contracts' {
         $releasesPath = Join-Path $modulePath 'Templates/OpenIntuneBaseline/releases.json'
         $releases = Get-Content -Path $releasesPath -Raw | ConvertFrom-Json -Depth 20
         $windows = @($releases.platforms | Where-Object { $_.id -eq 'windows' })
+        $ios = @($releases.platforms | Where-Object { $_.id -eq 'ios' })
 
         $releases.manifestVersion | Should -Be '1.0'
         $windows | Should -HaveCount 1
@@ -275,6 +276,99 @@ Describe 'Bundled template contracts' {
         $windows[0].releases[0].version | Should -Be '4.0.1'
         $windows[0].releases[0].tag | Should -Be 'windows-v4.0.1'
         $windows[0].releases[0].channel | Should -Be 'stable'
+
+        $ios | Should -HaveCount 1
+        $ios[0].status | Should -Be 'available'
+        $ios[0].folder | Should -Be 'IOS'
+        $ios[0].releases[0].version | Should -Be '1.0'
+        $ios[0].releases[0].channel | Should -Be 'beta'
+        $ios[0].releases[0].branch | Should -Be 'ios-v1.0-beta'
+        $ios[0].releases[0].commit | Should -Be '1cca2509f5d50ae9fcaa651c0aaf27dd82b827cb'
+        $ios[0].releases[0].prerelease | Should -BeTrue
+    }
+
+    It 'Should bundle all 9 OpenIntuneBaseline iOS v1.0 beta policies with pinned manifest and upstream license' {
+        $iosRoot = Join-Path $modulePath 'Templates/OpenIntuneBaseline/IOS'
+        $iosComplianceFiles = @(Get-ChildItem -LiteralPath (Join-Path $iosRoot 'IntuneManagement/CompliancePolicies') -Filter '*.json' -File)
+        $iosSettingsFiles = @(Get-ChildItem -LiteralPath (Join-Path $iosRoot 'IntuneManagement/SettingsCatalog') -Filter '*.json' -File)
+        $iosPolicyFiles = @($iosComplianceFiles + $iosSettingsFiles)
+
+        $iosComplianceFiles | Should -HaveCount 1
+        $iosSettingsFiles | Should -HaveCount 8
+        $iosPolicyFiles | Should -HaveCount 9
+
+        $manifestPath = Join-Path $iosRoot 'PolicyManifest.json'
+        Test-Path -LiteralPath $manifestPath -PathType Leaf | Should -BeTrue
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -Depth 20
+        $manifest.manifestVersion | Should -Be '1.0'
+        $manifest.oibVersion | Should -Be '1.0'
+        $manifest.channel | Should -Be 'beta'
+        $manifest.platform | Should -Be 'iOS'
+        $manifest.source.repository | Should -Be 'https://github.com/SkipToTheEndpoint/OpenIntuneBaseline'
+        $manifest.source.branch | Should -Be 'ios-v1.0-beta'
+        $manifest.source.commit | Should -Be '1cca2509f5d50ae9fcaa651c0aaf27dd82b827cb'
+        $manifest.source.license | Should -Be 'GPL-3.0-or-later'
+        $manifest.policies | Should -HaveCount 9
+
+        $manifestNames = @($manifest.policies | ForEach-Object { [string]$_.name } | Sort-Object)
+        $fileNames = @($iosPolicyFiles | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension($_.Name) } | Sort-Object)
+        $manifestNames | Should -Be $fileNames
+
+        $licensePath = Join-Path $iosRoot 'LICENSE.txt'
+        Test-Path -LiteralPath $licensePath -PathType Leaf | Should -BeTrue
+        $licenseText = Get-Content -LiteralPath $licensePath -Raw
+        $licenseText | Should -Match 'GNU GENERAL PUBLIC LICENSE'
+        $licenseText | Should -Match 'Version 3, 29 June 2007'
+
+        & $script:HydrationModule {
+            param($Files)
+
+            $metadata = Get-BaselineImportMetadata -Kind 'OpenIntune'
+            foreach ($file in $Files) {
+                $policy = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 100
+                $endpoint = $metadata.ODataTypeToEndpoint[$policy.'@odata.type']
+                $endpoint | Should -BeIn @('deviceManagement/configurationPolicies', 'deviceManagement/deviceCompliancePolicies') -Because $file.Name
+
+                $baseName = if ($policy.displayName) { [string]$policy.displayName } else { [System.IO.Path]::GetFileNameWithoutExtension($file.Name) }
+                $payload = ConvertTo-HydrationBaselinePayload -PolicyContent $policy -DisplayName "[IHD] $baseName" -Endpoint $endpoint
+                $payloadJson = $payload | ConvertTo-Json -Depth 100 -Compress
+
+                $payload.description | Should -Match 'Imported by Intune Hydration Kit' -Because $file.Name
+                $payload.roleScopeTagIds | Should -Be @('0') -Because $file.Name
+                $payloadJson | Should -Not -Match '@odata\.(associationLink|navigationLink|editLink|context)' -Because $file.Name
+                $payloadJson | Should -Not -Match '"settingDefinitions"' -Because $file.Name
+            }
+        } $iosPolicyFiles
+    }
+
+    It 'Should bundle the pinned OpenIntuneBaseline macOS v2.0-beta release' {
+        $releasesPath = Join-Path $modulePath 'Templates/OpenIntuneBaseline/releases.json'
+        $releases = Get-Content -Path $releasesPath -Raw | ConvertFrom-Json -Depth 20
+        $macBeta = @(($releases.platforms | Where-Object { $_.id -eq 'macos' }).releases | Where-Object { $_.version -eq '2.0' })
+
+        $macBeta | Should -HaveCount 1
+        $macBeta[0].branch | Should -Be 'macos-v2.0-beta'
+        $macBeta[0].commit | Should -Be '2825a66e6936db8689596bd90596654d381ebe8c'
+
+        $macRoot = Join-Path $modulePath 'Templates/OpenIntuneBaseline/MACOS/IntuneManagement'
+        $settingsCatalog = @(Get-ChildItem -Path (Join-Path $macRoot 'SettingsCatalog') -Filter '*.json' -File)
+        $compliance = @(Get-ChildItem -Path (Join-Path $macRoot 'CompliancePolicies') -Filter '*.json' -File)
+
+        $settingsCatalog | Should -HaveCount 16
+        $compliance | Should -HaveCount 3
+        @($settingsCatalog | Where-Object { $_.BaseName -notlike 'MacOS - OIB - SC - * - v2.0' }) | Should -BeNullOrEmpty
+
+        foreach ($templateFile in $settingsCatalog) {
+            $template = Get-Content -Path $templateFile.FullName -Raw | ConvertFrom-Json -Depth 100
+            $template.name | Should -Be $templateFile.BaseName
+            $template.platforms | Should -Be 'macOS'
+        }
+
+        foreach ($templateFile in $compliance) {
+            $template = Get-Content -Path $templateFile.FullName -Raw | ConvertFrom-Json -Depth 100
+            $template.displayName | Should -Be $templateFile.BaseName
+            $template.'@odata.type' | Should -Be '#microsoft.graph.macOSCompliancePolicy'
+        }
     }
 
     It 'Should keep CIS templates routable by shared metadata or importer fallback rules' {
@@ -515,6 +609,88 @@ Describe 'Bundled template contracts' {
             $scriptText | Should -Match ([regex]::Escape([string]$rule.SettingName))
         }
     }
+
+    It 'Should keep macOS Custom Compliance hardware-agnostic with valid Bash discovery script and rules' {
+        $customPath = Join-Path $modulePath 'Templates/Compliance/macOS-Custom-Compliance.json'
+        Test-Path -LiteralPath $customPath -PathType Leaf | Should -BeTrue
+        $template = Get-Content -LiteralPath $customPath -Raw | ConvertFrom-Json -Depth 100
+
+        [string]$template.'@odata.type' | Should -BeExactly '#microsoft.graph.macOSCompliancePolicy'
+        [string]$template.displayName | Should -BeExactly 'macOS Custom Compliance'
+        @($template.roleScopeTagIds) | Should -Be @('0')
+        [string]$template.deviceCompliancePolicyScript.deviceComplianceScriptId | Should -BeExactly 'REPLACE_SCRIPT_ID'
+        [string]$template.deviceCompliancePolicyScript.rulesContent | Should -BeExactly 'REPLACE_RULES_BASE64'
+
+        $definition = $template.deviceCompliancePolicyScriptDefinition
+        [string]$definition.displayName | Should -BeExactly 'macOS Custom Compliance Script'
+        [string]$definition.platform | Should -BeExactly 'macOS'
+        [string]$definition.runAsAccount | Should -BeExactly 'system'
+        $definition.runAs32Bit | Should -BeFalse
+        $definition.enforceSignatureCheck | Should -BeFalse
+
+        $rules = @($definition.rules.Rules)
+        $rules.Count | Should -BeGreaterThan 0
+        @($rules | Where-Object { $_.MoreInfoUrl -match '(?i)(google\.com|bing\.com|example\.com)' }) | Should -BeNullOrEmpty
+
+        $validOperators = @('IsEquals', 'NotEquals', 'GreaterThan', 'GreaterEquals', 'LessThan', 'LessEquals')
+        $validDataTypes = @('Boolean', 'Int64', 'Double', 'String', 'DateTime', 'Version')
+        foreach ($rule in $rules) {
+            [string]$rule.Operator | Should -BeIn $validOperators -Because $rule.SettingName
+            [string]$rule.DataType | Should -BeIn $validDataTypes -Because $rule.SettingName
+            [string]$rule.MoreInfoUrl | Should -BeLike 'https://*' -Because $rule.SettingName
+            $enUs = @($rule.RemediationStrings | Where-Object { $_.Language -eq 'en_US' })
+            $enUs | Should -HaveCount 1 -Because $rule.SettingName
+            [string]::IsNullOrWhiteSpace([string]$enUs[0].Title) | Should -BeFalse -Because $rule.SettingName
+            [string]::IsNullOrWhiteSpace([string]$enUs[0].Description) | Should -BeFalse -Because $rule.SettingName
+        }
+
+        # Decode and validate the embedded Bash discovery script (UTF-8 without BOM, LF endings, valid shebang)
+        $scriptBytes = [System.Convert]::FromBase64String([string]$definition.detectionScriptContentBase64)
+        $hasUtf8Bom = $scriptBytes.Length -ge 3 -and $scriptBytes[0] -eq 0xEF -and $scriptBytes[1] -eq 0xBB -and $scriptBytes[2] -eq 0xBF
+        $hasUtf8Bom | Should -BeFalse
+        $scriptText = [System.Text.Encoding]::UTF8.GetString($scriptBytes)
+        $scriptText | Should -Not -Match "`r`n"
+        $scriptText | Should -Match '^#!/bin/bash\n'
+
+        foreach ($rule in $rules) {
+            $scriptText | Should -Match ([regex]::Escape([string]$rule.SettingName))
+        }
+
+        if (($IsMacOS -or $IsLinux) -and (Get-Command bash -ErrorAction SilentlyContinue)) {
+            $tempScriptPath = Join-Path $TestDrive 'macos-custom-compliance.sh'
+            [System.IO.File]::WriteAllBytes($tempScriptPath, $scriptBytes)
+            $null = & bash -n $tempScriptPath 2>&1
+            $LASTEXITCODE | Should -Be 0
+        }
+    }
+
+    It 'Should include compliance warning notification templates matching the notification schema' {
+        $notifRoot = Join-Path $modulePath 'Templates/Notifications'
+        $notifFiles = @(Get-ChildItem -LiteralPath $notifRoot -Filter '*.json' -File | Sort-Object Name)
+        $expectedTemplates = [ordered]@{
+            'Final-Warning.json'  = @{ DisplayName = 'Final Alert'; Subject = 'Final Warning' }
+            'First-Warning.json'  = @{ DisplayName = 'First Alert'; Subject = 'First Warning' }
+            'Second-Warning.json' = @{ DisplayName = 'Second Alert'; Subject = 'Second Warning' }
+        }
+
+        $notifFiles.Name | Should -Be @($expectedTemplates.Keys)
+
+        foreach ($file in $notifFiles) {
+            $expected = $expectedTemplates[$file.Name]
+            $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 20
+
+            [string]$json.displayName | Should -BeExactly $expected.DisplayName -Because $file.Name
+            [string]$json.brandingOptions | Should -BeExactly 'includeCompanyLogo,includeCompanyName,includeContactInformation' -Because $file.Name
+            @($json.roleScopeTagIds) | Should -Be @('0') -Because $file.Name
+
+            $messages = @($json.localizedMessages)
+            $messages | Should -HaveCount 1 -Because $file.Name
+            $messages[0].isDefault | Should -BeTrue -Because $file.Name
+            [string]$messages[0].locale | Should -BeExactly 'en-US' -Because $file.Name
+            [string]$messages[0].subject | Should -BeExactly $expected.Subject -Because $file.Name
+            [string]::IsNullOrWhiteSpace([string]$messages[0].messageTemplate) | Should -BeFalse -Because $file.Name
+        }
+    }
 }
 
 Describe 'Bundled template @odata.bind contract' {
@@ -696,8 +872,17 @@ Describe 'Bundled template @odata.bind contract' {
         foreach ($file in $notifFiles) {
             $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 100
             [string]::IsNullOrWhiteSpace([string]$json.displayName) | Should -BeFalse -Because $file.FullName
+            [string]::IsNullOrWhiteSpace([string]$json.brandingOptions) | Should -BeFalse -Because $file.FullName
+            if ($json.PSObject.Properties['roleScopeTagIds']) {
+                @($json.roleScopeTagIds | Where-Object { [string]$_ -ne '0' }) | Should -BeNullOrEmpty -Because $file.FullName
+            }
             @($json.localizedMessages).Count | Should -BeGreaterThan 0 -Because $file.FullName
             @($json.localizedMessages | Where-Object { $_.isDefault -eq $true }).Count | Should -BeGreaterThan 0 -Because $file.FullName
+            foreach ($msg in @($json.localizedMessages)) {
+                [string]::IsNullOrWhiteSpace([string]$msg.locale) | Should -BeFalse -Because $file.FullName
+                [string]::IsNullOrWhiteSpace([string]$msg.subject) | Should -BeFalse -Because $file.FullName
+                [string]::IsNullOrWhiteSpace([string]$msg.messageTemplate) | Should -BeFalse -Because $file.FullName
+            }
             $notifNames.Add([string]$json.displayName) | Should -BeTrue -Because "Duplicate Notification template name: $($json.displayName)"
         }
 
@@ -710,6 +895,50 @@ Describe 'Bundled template @odata.bind contract' {
             $name = if ($json.displayName) { [string]$json.displayName } else { [string]$json.name }
             [string]::IsNullOrWhiteSpace($name) | Should -BeFalse -Because $file.FullName
             $enrollmentNames.Add($name) | Should -BeTrue -Because "Duplicate Enrollment template name: $name"
+        }
+
+        # Apple ADE enrollment profiles (iOS/iPadOS and macOS) - resolved against ABM token at runtime
+        $expectedAdeTemplates = [ordered]@{
+            'iOS-ADE-Enrollment-Profile.json'   = '#microsoft.graph.depIOSEnrollmentProfile'
+            'macOS-ADE-Enrollment-Profile.json' = '#microsoft.graph.depMacOSEnrollmentProfile'
+        }
+        foreach ($fileName in $expectedAdeTemplates.Keys) {
+            $adePath = Join-Path $templatesRoot "Enrollment/$fileName"
+            Test-Path -LiteralPath $adePath -PathType Leaf | Should -BeTrue -Because $fileName
+            $ade = Get-Content -LiteralPath $adePath -Raw | ConvertFrom-Json -Depth 20
+
+            [string]$ade.'@odata.type' | Should -BeExactly $expectedAdeTemplates[$fileName] -Because $fileName
+            [string]::IsNullOrWhiteSpace([string]$ade.displayName) | Should -BeFalse -Because $fileName
+            [string]::IsNullOrWhiteSpace([string]$ade.description) | Should -BeFalse -Because $fileName
+            $ade.isDefault | Should -BeFalse -Because "$fileName should not override an existing tenant default ADE profile"
+            $ade.isMandatory | Should -BeTrue -Because $fileName
+            $ade.supervisedModeEnabled | Should -BeTrue -Because $fileName
+            $ade.profileRemovalDisabled | Should -BeTrue -Because $fileName
+            $ade.requiresUserAuthentication | Should -BeTrue -Because $fileName
+            $ade.configurationWebUrl | Should -BeTrue -Because "$fileName should use Setup Assistant with modern authentication"
+            $ade.enableAuthenticationViaCompanyPortal | Should -BeFalse -Because $fileName
+
+            # Must not embed ABM tokens, VPP tokens, or hardcoded local admin credentials
+            foreach ($forbiddenProp in 'id', 'depOnboardingSettingId', 'companyPortalVppTokenId', 'adminAccountPassword') {
+                $ade.PSObject.Properties[$forbiddenProp] | Should -BeNullOrEmpty -Because "$fileName must not hardcode $forbiddenProp"
+            }
+
+            $skipKeys = @($ade.enabledSkipKeys)
+            $skipKeys.Count | Should -BeGreaterThan 0 -Because $fileName
+            @($skipKeys | Select-Object -Unique).Count | Should -Be $skipKeys.Count -Because "$fileName enabledSkipKeys must not contain duplicates"
+
+            $adePlaceholders = @(& $script:HydrationModule { param($Policy) Get-HydrationTemplatePlaceholder -PolicyContent $Policy } $ade)
+            $adePlaceholders | Should -BeNullOrEmpty -Because "$fileName must not ship unfilled placeholders"
+
+            if ($fileName -eq 'iOS-ADE-Enrollment-Profile.json') {
+                [string]$ade.iTunesPairingMode | Should -BeExactly 'disallow'
+                $ade.enableSharedIPad | Should -BeFalse
+            } else {
+                # Without a provisioned local admin password, Apple MDM requires primary account creation to stay enabled and admin-capable
+                $ade.skipPrimarySetupAccountCreation | Should -BeFalse
+                $ade.setPrimarySetupAccountAsRegularUser | Should -BeFalse
+                $ade.usePlatformSSODuringSetupAssistant | Should -BeFalse -Because 'configurationWebUrl and usePlatformSSODuringSetupAssistant are mutually exclusive'
+            }
         }
 
         # Conditional Access starter pack - NEVER enabled in bundled templates
@@ -761,5 +990,67 @@ Describe 'Bundled template @odata.bind contract' {
             [string]::IsNullOrWhiteSpace([string]$json.displayName) | Should -BeFalse -Because $file.FullName
             [string]::IsNullOrWhiteSpace([string]$json.'@odata.type') | Should -BeFalse -Because $file.FullName
         }
+
+        # Windows Remediations starter pack
+        $remediationFiles = @(Get-ChildItem -LiteralPath (Join-Path $templatesRoot 'Remediations') -Filter '*.json' -File -Recurse | Sort-Object FullName)
+        $remediationFiles | Should -HaveCount 2
+        $remediationNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($file in $remediationFiles) {
+            $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 50
+            [string]$json.'@odata.type' | Should -BeExactly '#microsoft.graph.deviceHealthScript' -Because $file.FullName
+            [string]::IsNullOrWhiteSpace([string]$json.displayName) | Should -BeFalse -Because $file.FullName
+            [string]::IsNullOrWhiteSpace([string]$json.description) | Should -BeFalse -Because $file.FullName
+            [string]$json.runAsAccount | Should -BeIn @('system', 'user') -Because $file.FullName
+            $json.runAs32Bit | Should -BeOfType [bool] -Because $file.FullName
+            $json.enforceSignatureCheck | Should -BeOfType [bool] -Because $file.FullName
+            $json.isGlobalScript | Should -BeFalse -Because $file.FullName
+            @($json.roleScopeTagIds) | Should -Be @('0') -Because $file.FullName
+            $json.PSObject.Properties['assignments'] | Should -BeNullOrEmpty -Because $file.FullName
+            $remediationNames.Add([string]$json.displayName) | Should -BeTrue -Because "Duplicate Remediation template name: $($json.displayName)"
+
+            foreach ($scriptProp in @('detectionScriptFile', 'remediationScriptFile')) {
+                $relativeScript = [string]$json.$scriptProp
+                [string]::IsNullOrWhiteSpace($relativeScript) | Should -BeFalse -Because "$($file.FullName) missing $scriptProp"
+                $scriptPath = Join-Path -Path $file.DirectoryName -ChildPath $relativeScript
+                Test-Path -LiteralPath $scriptPath -PathType Leaf | Should -BeTrue -Because $scriptPath
+                $scriptText = Get-Content -LiteralPath $scriptPath -Raw -Encoding utf8
+                [string]::IsNullOrWhiteSpace($scriptText) | Should -BeFalse -Because $scriptPath
+                $tokens = $null
+                $parseErrors = $null
+                $null = [System.Management.Automation.Language.Parser]::ParseInput($scriptText, [ref]$tokens, [ref]$parseErrors)
+                @($parseErrors) | Should -BeNullOrEmpty -Because $scriptPath
+            }
+        }
+
+        # Windows update policies
+        $windowsUpdateFiles = @(Get-ChildItem -LiteralPath (Join-Path $templatesRoot 'WindowsUpdates') -Filter '*.json' -File)
+        $windowsUpdateFiles.Count | Should -BeGreaterThan 0
+        $windowsUpdateNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $expectedFeatureVersions = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        $qualityHotpatchStates = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+        foreach ($file in $windowsUpdateFiles) {
+            $json = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json -Depth 100
+            [string]::IsNullOrWhiteSpace([string]$json.displayName) | Should -BeFalse -Because $file.FullName
+            [string]::IsNullOrWhiteSpace([string]$json.description) | Should -BeFalse -Because $file.FullName
+            $odataType = [string]$json.'@odata.type'
+            $odataType | Should -BeIn @('#microsoft.graph.windowsFeatureUpdateProfile', '#microsoft.graph.windowsQualityUpdatePolicy') -Because $file.FullName
+            if ($odataType -eq '#microsoft.graph.windowsFeatureUpdateProfile') {
+                [string]::IsNullOrWhiteSpace([string]$json.featureUpdateVersion) | Should -BeFalse -Because $file.FullName
+                [void]$expectedFeatureVersions.Add([string]$json.featureUpdateVersion)
+            } else {
+                $json.hotpatchEnabled | Should -BeOfType [bool] -Because $file.FullName
+                @($json.approvalSettings).Count | Should -BeGreaterThan 0 -Because $file.FullName
+                [void]$qualityHotpatchStates.Add([string]$json.hotpatchEnabled)
+            }
+            $json.PSObject.Properties['assignments'] | Should -BeNullOrEmpty -Because "Template '$($file.Name)' must be unassigned"
+            if ($json.PSObject.Properties['roleScopeTagIds']) {
+                @($json.roleScopeTagIds | Where-Object { [string]$_ -ne '0' }) | Should -BeNullOrEmpty -Because $file.FullName
+            }
+            $windowsUpdateNames.Add([string]$json.displayName) | Should -BeTrue -Because "Duplicate WindowsUpdates template name: $($json.displayName)"
+        }
+        $expectedFeatureVersions.Contains('Windows 11, version 25H2') | Should -BeTrue
+        $expectedFeatureVersions.Contains('Windows 11, version 26H2') | Should -BeTrue
+        $qualityHotpatchStates.Contains('True') | Should -BeTrue -Because 'a hotpatch quality update policy is bundled'
+        $qualityHotpatchStates.Contains('False') | Should -BeTrue -Because 'a standard quality update policy is bundled'
     }
 }

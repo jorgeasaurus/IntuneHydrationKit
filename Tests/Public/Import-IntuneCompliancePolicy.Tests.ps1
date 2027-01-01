@@ -441,6 +441,196 @@ Describe 'Import-IntuneCompliancePolicy' {
         }
     }
 
+    Context 'Create Mode - macOS Custom Compliance Policy' {
+        BeforeAll {
+            $script:macCustomTemplateDir = Join-Path ([System.IO.Path]::GetTempPath()) "IHK-macOSCustomCompliance-$([guid]::NewGuid().ToString('N'))"
+            New-Item -Path $script:macCustomTemplateDir -ItemType Directory -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path $modulePath 'Templates/Compliance/macOS-Custom-Compliance.json') -Destination $script:macCustomTemplateDir
+        }
+
+        AfterAll {
+            Remove-Item -Path $script:macCustomTemplateDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+
+        It 'Should create macOS compliance script with platform macOS and resolve script reference on policy' {
+            $script:capturedScriptBody = $null
+            $script:capturedPolicyBody = $null
+
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri, $Body)
+                if ($Method -eq 'GET') {
+                    return @{ value = @() }
+                }
+                if ($Method -eq 'POST' -and $Uri -eq 'beta/deviceManagement/deviceComplianceScripts') {
+                    $script:capturedScriptBody = $Body | ConvertFrom-Json -Depth 10
+                    return @{ id = 'macos-script-id'; displayName = $script:capturedScriptBody.displayName }
+                }
+                if ($Method -eq 'POST' -and $Uri -eq 'beta/deviceManagement/deviceCompliancePolicies') {
+                    $script:capturedPolicyBody = $Body | ConvertFrom-Json -Depth 100
+                    return @{ id = 'macos-policy-id'; displayName = $script:capturedPolicyBody.displayName }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneCompliancePolicy -TemplatePath $script:macCustomTemplateDir -Platform macOS)
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Created'
+            $result[0].Name | Should -Be '[IHD] macOS Custom Compliance'
+
+            $script:capturedScriptBody | Should -Not -BeNullOrEmpty
+            $script:capturedScriptBody.displayName | Should -Be 'macOS Custom Compliance Script'
+            $script:capturedScriptBody.platform | Should -Be 'macOS'
+            $script:capturedScriptBody.runAsAccount | Should -Be 'system'
+            $script:capturedScriptBody.enforceSignatureCheck | Should -BeFalse
+            $script:capturedScriptBody.runAs32Bit | Should -BeFalse
+            $decodedScript = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($script:capturedScriptBody.detectionScriptContent))
+            $decodedScript | Should -Match '^#!/bin/bash'
+
+            $script:capturedPolicyBody | Should -Not -BeNullOrEmpty
+            $script:capturedPolicyBody.'@odata.type' | Should -Be '#microsoft.graph.macOSCompliancePolicy'
+            $script:capturedPolicyBody.displayName | Should -Be '[IHD] macOS Custom Compliance'
+            $script:capturedPolicyBody.description | Should -BeLike '*Imported by Intune Hydration Kit*'
+            $script:capturedPolicyBody.PSObject.Properties['deviceCompliancePolicyScriptDefinition'] | Should -BeNullOrEmpty
+            $script:capturedPolicyBody.deviceCompliancePolicyScript.deviceComplianceScriptId | Should -Be 'macos-script-id'
+            $decodedRules = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($script:capturedPolicyBody.deviceCompliancePolicyScript.rulesContent)) | ConvertFrom-Json -Depth 20
+            @($decodedRules.Rules).Count | Should -Be 4
+        }
+
+        It 'Should forward optional runIntervalInMinutes on deviceCompliancePolicyScript when specified' {
+            $intervalDir = Join-Path ([System.IO.Path]::GetTempPath()) "IHK-macOSCustomInterval-$([guid]::NewGuid().ToString('N'))"
+            New-Item -Path $intervalDir -ItemType Directory -Force | Out-Null
+            try {
+                $templateObj = Get-Content -LiteralPath (Join-Path $script:macCustomTemplateDir 'macOS-Custom-Compliance.json') -Raw | ConvertFrom-Json -Depth 100
+                $templateObj.deviceCompliancePolicyScript | Add-Member -NotePropertyName 'runIntervalInMinutes' -NotePropertyValue 60 -Force
+                $templateObj | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath (Join-Path $intervalDir 'macOS-Custom-Compliance.json') -Encoding utf8
+
+                $script:capturedIntervalPolicy = $null
+                Mock Invoke-MgGraphRequest {
+                    param($Method, $Uri, $Body)
+                    if ($Method -eq 'GET') {
+                        return @{ value = @() }
+                    }
+                    if ($Method -eq 'POST' -and $Uri -eq 'beta/deviceManagement/deviceComplianceScripts') {
+                        return @{ id = 'macos-script-interval-id' }
+                    }
+                    if ($Method -eq 'POST' -and $Uri -eq 'beta/deviceManagement/deviceCompliancePolicies') {
+                        $script:capturedIntervalPolicy = $Body | ConvertFrom-Json -Depth 100
+                        return @{ id = 'macos-policy-interval-id' }
+                    }
+                } -ModuleName IntuneHydrationKit
+
+                $result = @(Import-IntuneCompliancePolicy -TemplatePath $intervalDir -Platform macOS)
+
+                $result | Should -HaveCount 1
+                $result[0].Action | Should -Be 'Created'
+                $script:capturedIntervalPolicy.deviceCompliancePolicyScript.runIntervalInMinutes | Should -Be 60
+            } finally {
+                Remove-Item -Path $intervalDir -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+
+        It 'Should support WhatIf for bundled macOS compliance templates with zero writes' {
+            Mock Invoke-MgGraphRequest {
+                param($Method)
+                if ($Method -eq 'GET') {
+                    return @{ value = @() }
+                }
+                throw "Unexpected write call in WhatIf mode: $Method"
+            } -ModuleName IntuneHydrationKit
+
+            $result = @(Import-IntuneCompliancePolicy -Platform macOS -WhatIf)
+
+            $result.Name | Should -Contain '[IHD] macOS Custom Compliance'
+            @($result | Where-Object { $_.Name -eq '[IHD] macOS Custom Compliance' })[0].Action | Should -Be 'WouldCreate'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -ParameterFilter {
+                $Method -ne 'GET'
+            } -Times 0
+        }
+
+        It 'Should clean up the macOS discovery script after deleting the policy in strict prefix mode' {
+            $script:deleteOrder = [System.Collections.Generic.List[string]]::new()
+
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri, $Body)
+                if ($Method -eq 'GET' -and $Uri -like 'beta/deviceManagement/deviceCompliancePolicies`?*') {
+                    return @{
+                        value = @(
+                            @{
+                                id          = 'macos-policy-1'
+                                displayName = '[smokeps] macOS Custom Compliance'
+                                description = 'Checks FileVault, Firewall, Gatekeeper, and System Integrity Protection - Imported by Intune Hydration Kit'
+                            }
+                        )
+                    }
+                }
+                if ($Method -eq 'GET' -and $Uri -eq 'beta/deviceManagement/deviceCompliancePolicies/macos-policy-1') {
+                    return @{
+                        id                           = 'macos-policy-1'
+                        displayName                  = '[smokeps] macOS Custom Compliance'
+                        deviceCompliancePolicyScript = @{ deviceComplianceScriptId = 'macos-script-1' }
+                    }
+                }
+                if ($Method -eq 'POST' -and $Uri -like '*$batch*') {
+                    $batch = if ($Body -is [string]) { $Body | ConvertFrom-Json -Depth 20 } else { $Body }
+                    foreach ($req in $batch.requests) {
+                        $script:deleteOrder.Add("$($req.method) $($req.url)")
+                    }
+                    return @{
+                        responses = @(
+                            @{ id = '1'; status = 204 }
+                        )
+                    }
+                }
+                if ($Method -eq 'GET' -and $Uri -like 'beta/deviceManagement/deviceComplianceScripts`?*') {
+                    return @{
+                        value = @(
+                            @{
+                                id          = 'macos-script-1'
+                                displayName = '[smokeps] macOS Custom Compliance Script'
+                                description = 'Returns FileVault, Firewall, Gatekeeper, and System Integrity Protection state - Imported by Intune Hydration Kit'
+                            }
+                        )
+                    }
+                }
+                if ($Method -eq 'DELETE' -and $Uri -eq 'beta/deviceManagement/deviceComplianceScripts/macos-script-1') {
+                    $script:deleteOrder.Add("DELETE /$Uri")
+                    return $null
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $priorPrefix = InModuleScope IntuneHydrationKit { $script:ImportPrefix }
+            $priorStrict = InModuleScope IntuneHydrationKit { $script:StrictImportPrefix }
+            try {
+                InModuleScope IntuneHydrationKit {
+                    $script:ImportPrefix = '[smokeps] '
+                    $script:StrictImportPrefix = $true
+                }
+
+                $result = @(Import-IntuneCompliancePolicy -TemplatePath $script:macCustomTemplateDir -Platform macOS -RemoveExisting -Confirm:$false)
+
+                $policyResult = @($result | Where-Object { $_.Type -eq 'CompliancePolicy' })
+                $scriptResult = @($result | Where-Object { $_.Type -eq 'ComplianceScript' })
+
+                $policyResult | Should -HaveCount 1
+                $policyResult[0].Action | Should -Be 'Deleted'
+                $policyResult[0].Name | Should -Be '[smokeps] macOS Custom Compliance'
+
+                $scriptResult | Should -HaveCount 1
+                $scriptResult[0].Action | Should -Be 'Deleted'
+                $scriptResult[0].Name | Should -Be '[smokeps] macOS Custom Compliance Script'
+
+                $script:deleteOrder | Should -HaveCount 2
+                $script:deleteOrder[0] | Should -Be 'DELETE /deviceManagement/deviceCompliancePolicies/macos-policy-1'
+                $script:deleteOrder[1] | Should -Be 'DELETE /beta/deviceManagement/deviceComplianceScripts/macos-script-1'
+            } finally {
+                InModuleScope IntuneHydrationKit -Parameters @{ Prefix = $priorPrefix; Strict = $priorStrict } {
+                    $script:ImportPrefix = $Prefix
+                    $script:StrictImportPrefix = $Strict
+                }
+            }
+        }
+    }
+
     Context 'WhatIf Support' {
         BeforeEach {
             Mock Get-FilteredTemplates {
@@ -715,6 +905,83 @@ Describe 'Import-IntuneCompliancePolicy' {
             $result[0].Name | Should -Be '[IHD] Test Policy'
             $result[0].Type | Should -Be 'CompliancePolicy'
             $result[0].Action | Should -Be 'Created'
+        }
+    }
+
+    Context 'Pagination and throttle retry' {
+        BeforeEach {
+            Mock Start-Sleep -ModuleName IntuneHydrationKit
+            Mock Get-FilteredTemplates {
+                @([PSCustomObject]@{ FullName = 'TestPath\Windows-Compliance.json'; Name = 'Windows-Compliance.json' })
+            } -ModuleName IntuneHydrationKit
+
+            Mock Get-Content {
+                '{"@odata.type": "#microsoft.graph.windows10CompliancePolicy", "displayName": "Windows 10 Compliance Policy", "description": "Standard Windows compliance policy"}'
+            } -ModuleName IntuneHydrationKit
+        }
+
+        It 'Should skip a tagged policy that appears on a later page' {
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and [string]$Uri -eq 'beta/deviceManagement/deviceCompliancePolicies/page-2-id') {
+                    return @{ id = 'page-2-id'; displayName = '[IHD] Windows 10 Compliance Policy'; description = 'Imported by Intune Hydration Kit' }
+                }
+                if ($Method -eq 'GET' -and [string]$Uri -match 'deviceCompliancePolicies\?' -and [string]$Uri -notmatch 'page=2') {
+                    return @{
+                        value             = @()
+                        '@odata.nextLink' = 'https://graph.microsoft.com/beta/deviceManagement/deviceCompliancePolicies?page=2'
+                    }
+                }
+                if ($Method -eq 'GET' -and [string]$Uri -match 'deviceCompliancePolicies') {
+                    return @{
+                        value             = @(@{ id = 'page-2-id'; displayName = '[IHD] Windows 10 Compliance Policy'; description = 'Imported by Intune Hydration Kit' })
+                        '@odata.nextLink' = $null
+                    }
+                }
+                if ($Method -eq 'GET') {
+                    return @{ value = @(); '@odata.nextLink' = $null }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = Import-IntuneCompliancePolicy -Platform Windows
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Skipped'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 2 -Exactly -ParameterFilter {
+                $Method -eq 'GET' -and [string]$Uri -match 'deviceCompliancePolicies\?'
+            }
+        }
+
+        It 'Should retry the existing-policy list after HTTP 429' {
+            $script:listAttempts = 0
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and [string]$Uri -match 'deviceCompliancePolicies\?') {
+                    $script:listAttempts++
+                    if ($script:listAttempts -eq 1) {
+                        $exception = [System.Exception]::new('Too many requests')
+                        $exception | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 429 -Force
+                        throw [System.Management.Automation.ErrorRecord]::new($exception, 'Throttle', [System.Management.Automation.ErrorCategory]::LimitsExceeded, $null)
+                    }
+                    return @{
+                        value             = @(@{ id = 'existing-id'; displayName = '[IHD] Windows 10 Compliance Policy'; description = 'Imported by Intune Hydration Kit' })
+                        '@odata.nextLink' = $null
+                    }
+                }
+                if ($Method -eq 'GET' -and [string]$Uri -eq 'beta/deviceManagement/deviceCompliancePolicies/existing-id') {
+                    return @{ id = 'existing-id'; displayName = '[IHD] Windows 10 Compliance Policy'; description = 'Imported by Intune Hydration Kit' }
+                }
+                if ($Method -eq 'GET') {
+                    return @{ value = @(); '@odata.nextLink' = $null }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = Import-IntuneCompliancePolicy -Platform Windows
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Skipped'
+            $script:listAttempts | Should -Be 2
+            Should -Invoke Start-Sleep -ModuleName IntuneHydrationKit -Times 1 -Exactly
         }
     }
 }

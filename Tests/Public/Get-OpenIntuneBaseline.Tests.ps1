@@ -319,8 +319,13 @@ Describe 'Get-OpenIntuneBaseline' {
                             param($Zip, $Marker)
                             $script:StopTestZip = $Zip
                             $script:StopTestMarker = $Marker
-                            function script:Invoke-WebRequest { param($Uri, $OutFile) Copy-Item -LiteralPath $script:StopTestZip -Destination $OutFile }
+                            function script:Invoke-WebRequest {
+                                [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Stub matches the Invoke-WebRequest signature.')]
+                                param($Uri, $OutFile)
+                                Copy-Item -LiteralPath $script:StopTestZip -Destination $OutFile
+                            }
                             function script:Move-HydrationDirectory {
+                                [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Stub matches the Move-HydrationDirectory signature.')]
                                 param($SourcePath, $DestinationPath)
                                 $null = New-Item -Path $DestinationPath -ItemType Directory
                                 Set-Content -LiteralPath $script:StopTestMarker -Value 'started'

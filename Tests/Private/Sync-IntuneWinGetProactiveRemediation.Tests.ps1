@@ -125,7 +125,7 @@ Describe 'Sync-IntuneWinGetProactiveRemediation' {
 
         $systemDetection | Should -Match "Contoso\.Machine"
         $systemDetection | Should -Match "\$scope = 'machine'"
-        $systemDetection | Should -Match 'upgrade --scope \$scope'
+        $systemDetection | Should -Match 'list --id \$PackageIdentifier --exact --upgrade-available --scope \$scope'
         $userRemediation | Should -Match "Contoso\.User"
         $userRemediation | Should -Match "\$scope = 'user'"
         $userRemediation | Should -Match 'upgrade --id "\$packageIdentifier".*--scope \$scope'
@@ -521,7 +521,9 @@ Describe 'Sync-IntuneWinGetProactiveRemediation' {
 
     It 'Should record a failed result and continue syncing the remaining scope when POST fails' {
         Mock Invoke-HydrationGraphRequest {
+            [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Stub matches the Invoke-HydrationGraphRequest signature.')]
             param($Method, $Uri, $Body)
+            $null = $Uri
 
             switch ($Method) {
                 'GET' { return @{ value = @() } }

@@ -28,6 +28,7 @@
 .EXAMPLE
     ./scripts/smoke/Assert-SmokeTenant.ps1 -AccessToken $token -ExpectedTenantId $env:EXPECTED_TENANT_ID -ConfiguredTenantId $env:SMOKE_TENANT_ID -ClientId $env:SMOKE_CLIENT_ID
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI and GitHub Actions scripts write operator progress and workflow commands to the console.')]
 [CmdletBinding()]
 param(
     [Parameter()]

@@ -543,6 +543,71 @@ Describe 'Import-IntuneDeviceFilter' {
         }
     }
 
+    Context 'Pagination and throttle retry' {
+        BeforeEach {
+            Mock Get-FilteredTemplates {
+                @([PSCustomObject]@{ FullName = 'TestPath\Windows-Filters.json'; Name = 'Windows-Filters.json' })
+            } -ModuleName IntuneHydrationKit
+
+            Mock Get-Content {
+                '{"filters": [{"displayName": "Windows 11 Devices", "platform": "windows10AndLater", "rule": "(device.osVersion -eq \"10.0\")"}]}'
+            } -ModuleName IntuneHydrationKit
+        }
+
+        It 'Should skip a tagged filter that appears on a later page' {
+            Mock Invoke-MgGraphRequest {
+                param($Method, $Uri)
+                if ($Method -eq 'GET' -and $Uri -notlike '*page=2*') {
+                    return @{
+                        value             = @()
+                        '@odata.nextLink' = 'https://graph.microsoft.com/beta/deviceManagement/assignmentFilters?page=2'
+                    }
+                }
+                if ($Method -eq 'GET') {
+                    return @{
+                        value             = @(@{ id = 'page-2-id'; displayName = '[IHD] Windows 11 Devices'; description = 'Imported by Intune Hydration Kit' })
+                        '@odata.nextLink' = $null
+                    }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = Import-IntuneDeviceFilter -Platform Windows
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Skipped'
+            $result[0].Id | Should -Be 'page-2-id'
+            Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 2 -Exactly -ParameterFilter {
+                $Method -eq 'GET' -and $Uri -like '*assignmentFilters*'
+            }
+        }
+
+        It 'Should retry the existing-filter list after HTTP 429' {
+            $script:listAttempts = 0
+            Mock Invoke-MgGraphRequest {
+                param($Method)
+                if ($Method -eq 'GET') {
+                    $script:listAttempts++
+                    if ($script:listAttempts -eq 1) {
+                        $exception = [System.Exception]::new('Too many requests')
+                        $exception | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 429 -Force
+                        throw [System.Management.Automation.ErrorRecord]::new($exception, 'Throttle', [System.Management.Automation.ErrorCategory]::LimitsExceeded, $null)
+                    }
+                    return @{
+                        value             = @(@{ id = 'existing-id'; displayName = '[IHD] Windows 11 Devices'; description = 'Imported by Intune Hydration Kit' })
+                        '@odata.nextLink' = $null
+                    }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $result = Import-IntuneDeviceFilter -Platform Windows
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Skipped'
+            $script:listAttempts | Should -Be 2
+            Should -Invoke Start-Sleep -ModuleName IntuneHydrationKit -Times 1 -Exactly
+        }
+    }
+
     Context 'Retry Logic' {
         BeforeEach {
             Mock Get-FilteredTemplates {

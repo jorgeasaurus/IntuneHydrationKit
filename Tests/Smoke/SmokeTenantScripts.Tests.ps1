@@ -152,6 +152,7 @@ Describe 'Get-SmokeInventory' {
         $tenant.PageSize = 2
         $tenant.Rules.Add({
                 param($Tenant, $Method, $Path)
+                $null = $Tenant
                 if ($Method -eq 'GET' -and $Path -eq 'deviceManagement/deviceHealthScripts') {
                     return @{ Status = 403; Body = @{ error = @{ code = 'Forbidden'; message = 'No licence' } } }
                 }
@@ -208,6 +209,7 @@ Describe 'Get-SmokeInventory' {
         $tenant = New-TestTenant
         $tenant.Rules.Add({
                 param($Tenant, $Method, $Path)
+                $null = $Tenant
                 if ($Method -eq 'GET' -and $Path -eq $Collection) {
                     return @{ Status = $Status; Body = @{ error = @{ code = 'BadRequest'; message = 'Feature not enabled' } } }
                 }
@@ -228,6 +230,7 @@ Describe 'Get-SmokeInventory' {
         $tenant = New-TestTenant
         $tenant.Rules.Add({
                 param($Tenant, $Method, $Path)
+                $null = $Tenant
                 if ($Method -eq 'GET' -and $Path -eq $Collection) {
                     return @{ Status = $Status; Body = @{ error = @{ code = 'Failure'; message = 'Failure' } } }
                 }
@@ -251,6 +254,8 @@ Describe 'Get-SmokeInventory' {
         $tenant = New-TestTenant
         $tenant.Rules.Add({
                 param($Tenant, $Method, $Path)
+                $null = $Tenant
+                $null = $Method
                 if ($Path -eq 'groups') {
                     return @{ Status = 200; Body = @{ value = @(); '@odata.nextLink' = 'https://attacker.example/groups?page=2' } }
                 }
@@ -265,6 +270,7 @@ Describe 'Get-SmokeInventory' {
         $policyId = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/configurationPolicies' -Name '[smokeweb] Stale Policy'
         $tenant.Rules.Add({
                 param($Tenant, $Method, $Path)
+                $null = $Tenant
                 if ($Method -eq 'GET' -and $Path -eq "deviceManagement/deviceComplianceScripts/$scriptId") {
                     return @{ Status = 404; Body = @{ error = @{ code = 'NotFound'; message = 'Resource not found' } } }
                 }
@@ -331,6 +337,7 @@ Describe 'Get-SmokeInventory' {
         $id = Add-TestObject -Tenant $tenant -Collection $Collection -Name '[smokeps] Probe Object'
         $tenant.Rules.Add({
                 param($Tenant, $Method, $Path)
+                $null = $Tenant
                 if ($Method -eq 'GET' -and $Path -eq "$Collection/$id") {
                     return @{ Status = $Status; Body = @{ error = @{ code = $Code; message = 'Failure' } } }
                 }
@@ -548,6 +555,7 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
         $null = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/configurationPolicies' -Name '[smokeps] Not listed'
         $tenant.Rules.Add({
                 param($Tenant, $Method, $Path)
+                $null = $Tenant
                 if ($Method -eq 'GET' -and $Path -eq 'deviceManagement/configurationPolicies') {
                     return @{ Status = 401; Body = @{ error = @{ code = 'InvalidAuthenticationToken'; message = 'Expired' } } }
                 }
@@ -584,6 +592,7 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
         $filterId = Add-TestObject -Tenant $tenant -Collection 'deviceManagement/assignmentFilters' -Name '[smokeps] Just created'
         $tenant.Rules.Add({
                 param($Tenant, $Method, $Path)
+                $null = $Tenant
                 if ($Method -eq 'GET' -and $Path -eq 'deviceManagement/assignmentFilters') {
                     return @{ Status = 200; Body = @{ value = @() } }
                 }
@@ -614,6 +623,7 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
         $tenant = New-TestTenant
         $goneRule = {
             param($Tenant, $Method, $Path)
+            $null = $Tenant
             if ($Method -eq 'GET' -and $Path -eq "$Collection/deleted-0001") {
                 return @{ Status = $Status; Body = @{ error = @{ code = $Code; message = 'An error has occurred' } } }
             }
@@ -687,6 +697,7 @@ Describe 'Remove-SmokeObject against a hostile tenant' {
         $id = Add-TestObject -Tenant $tenant -Collection $Collection -Name $Name
         $tenant.Rules.Add({
                 param($Tenant, $Method, $Path)
+                $null = $Tenant
                 if ($Method -eq 'GET' -and $Path -eq "$Collection/$id") {
                     return @{ Status = $Status; Body = @{ error = @{ code = $Code; message = 'Resource is gone' } } }
                 }

@@ -12,7 +12,7 @@ IntuneHydrationKit is a PowerShell 7+ module (`IntuneHydrationKit.psd1` / `Intun
 ```
 Invoke-IntuneHydration.ps1 (Repo root compatibility wrapper)
   -> Public/Orchestration/ (Run orchestrator)
-  -> Public/{Authentication,Baselines,Groups,Imports,Logging}/ (20 public cmdlets)
+  -> Public/{Authentication,Baselines,Configuration,Groups,Imports,Logging,Orchestration}/ (23 public functions; 28 exported commands)
   -> Private/
        Private/Baselines/, Private/Groups/, Private/Imports/, Private/MobileApps/, Private/WinGet/, Private/Tui/
        Private/Hydration/ (Run results, markers, naming, delete resolution, summaries)

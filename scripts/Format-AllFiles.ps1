@@ -5,6 +5,7 @@
     Uses Invoke-Formatter with OTBS (One True Brace Style) settings to format
     all .ps1 and .psm1 files, excluding the build directory.
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI and GitHub Actions scripts write operator progress and workflow commands to the console.')]
 [CmdletBinding()]
 param()
 

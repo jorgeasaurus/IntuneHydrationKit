@@ -29,6 +29,7 @@
 .EXAMPLE
     ./scripts/smoke/Invoke-SmokeCompare.ps1 -ResultsDir ./artifacts -OutDir ./smoke-out -Tools both
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI and GitHub Actions scripts write operator progress and workflow commands to the console.')]
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]

@@ -8,18 +8,29 @@ schema: 2.0.0
 # Import-IntuneBaseline
 
 ## SYNOPSIS
-Imports OpenIntuneBaseline policies from bundled templates
+Imports OpenIntuneBaseline, Apple software update, Microsoft security baseline, Endpoint Privilege Management, or Windows maintenance window policies from bundled templates
 
 ## SYNTAX
 
 ```
 Import-IntuneBaseline [[-BaselinePath] <String>] [[-TenantId] <String>] [[-Platform] <String[]>]
- [[-ImportMode] <String>] [-RemoveExisting] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm]
+ [[-ImportMode] <String>] [-RemoveExisting] [[-TemplateSetName] <String>] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm]
  [<CommonParameters>]
 ```
 
 ## DESCRIPTION
-Imports OpenIntuneBaseline policies from the Templates/OpenIntuneBaseline directory.
+Imports OpenIntuneBaseline policies from the Templates/OpenIntuneBaseline directory,
+Apple declarative device management (DDM) software update policies from Templates/AppleUpdates,
+the Microsoft 365 Apps for Enterprise and Microsoft Defender for Endpoint security baselines from
+Templates/SecurityBaselines, Windows Endpoint Privilege Management (EPM) policies from
+Templates/EndpointPrivilegeManagement, or Windows update maintenance window policies from
+Templates/MaintenanceWindows.
+Security baselines keep their baseline template reference.
+Templates with unfilled placeholders (such as REPLACE_TARGET_OS_VERSION) are skipped.
+The Defender for Endpoint security baseline is skipped when the tenant has no
+Defender for Endpoint license (WINDEFATP, MDE_LITE, or MDE_SMB service plan).
+EPM templates are skipped when the tenant has no Endpoint Privilege Management add-on,
+Microsoft Intune Suite, or Microsoft 365 E5 license.
 Supports Settings Catalog, Device Configuration, Compliance, and Update policies.
 
 ## EXAMPLES
@@ -42,7 +53,7 @@ Import-IntuneBaseline -Platform Windows,macOS
 ## PARAMETERS
 
 ### -BaselinePath
-Path to the OpenIntuneBaseline directory (defaults to Templates/OpenIntuneBaseline)
+Path to the template directory (defaults to Templates/<TemplateSetName>)
 
 ```yaml
 Type: String
@@ -77,7 +88,8 @@ Valid values: Windows, macOS, iOS, Android, All.
 Defaults to 'All' which imports all baseline policies regardless of platform.
 - Windows: Imports from WINDOWS/ and WINDOWS365/ folders
 - macOS: Imports from MACOS/ folder
-- iOS/Android: Imports from BYOD/ folder (app protection policies)
+- iOS: Imports from IOS/ and BYOD/ folders
+- Android: Imports from BYOD/ folder (app protection policies)
 
 ```yaml
 Type: String[]
@@ -117,6 +129,23 @@ Aliases:
 Required: False
 Position: Named
 Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -TemplateSetName
+Bundled template set to import: OpenIntuneBaseline (default), AppleUpdates, SecurityBaselines, EndpointPrivilegeManagement, or MaintenanceWindows.
+Sets the default BaselinePath and the names used in logs and results.
+Sets other than OpenIntuneBaseline use the result type '<TemplateSetName>/<OS>/<folder>' and '<TemplateSetName>Policy', such as 'AppleUpdatesPolicy' or 'SecurityBaselinesPolicy'.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: 5
+Default value: OpenIntuneBaseline
 Accept pipeline input: False
 Accept wildcard characters: False
 ```

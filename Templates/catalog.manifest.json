@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "moduleVersion": "1.6.2",
+  "moduleVersion": "1.6.3",
   "hashAlgorithm": "sha256 of the text as UTF-8 without BOM and with LF line endings; .png files as raw bytes",
-  "importKeys": ["appProtection", "cisBaselines", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "enrollmentProfiles", "mobileApps", "notificationTemplates", "openIntuneBaseline", "staticGroups"],
+  "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "cloudPki", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "endpointPrivilegeManagement", "enrollmentProfiles", "maintenanceWindows", "mobileApps", "notificationTemplates", "openIntuneBaseline", "remediations", "securityBaselines", "staticGroups", "windowsUpdates"],
   "graphScopes": ["Application.Read.All", "DeviceManagementApps.ReadWrite.All", "DeviceManagementConfiguration.ReadWrite.All", "DeviceManagementManagedDevices.ReadWrite.All", "DeviceManagementScripts.ReadWrite.All", "DeviceManagementServiceConfig.ReadWrite.All", "Directory.ReadWrite.All", "Group.ReadWrite.All", "LicenseAssignment.Read.All", "Organization.Read.All", "Policy.Read.All", "Policy.ReadWrite.ConditionalAccess"],
   "win32Upload": {"terminalStateSuffixes":["Failed","TimedOut"],"sameUrlAuthRetryDelaysMs":[2000,4000,8000,16000,16000],"appAttempts":3,"appRemovalWaitDelaysMs":[2000,4000,8000,16000,30000],"renewalRefusedMessage":"SAS renewal can not be started","contentNotCommittedMessage":"cannot be updated before the first content version is committed"},
   "categories": {
@@ -17,6 +17,15 @@
         "level-2-enterprise-enhanced-data-protection-iOS.json": "0773b708c898fbdf908b79137287f7aafa9e965dd68ce1bb4324bd517dbb91d0",
         "level-3-enterprise-high-data-protection-Android.json": "c075cb3ba87626898957e9b78f3b8e21b05061a647d7e68ff85c7a3e070ff83c",
         "level-3-enterprise-high-data-protection-iOS.json": "977606ba27b50b72fdd04fb17a740f877fec115fe80065d1dae1ad743eeedc64"
+      }
+    },
+    "AppleUpdates": {
+      "count": 4,
+      "files": {
+        "IOS/IntuneManagement/SettingsCatalog/iOS - Software Update - DDM Enforce Latest Version.json": "e3ec3f16ef05310b4a05e2f1cf174b2ca701e8fc6467646821e311f2cfb7b1ff",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - Software Update - DDM Enforce Targeted Version.json": "7466b919f44d167c781fc65c56c4c35fddef4036712e27405e1aa9974cb007b9",
+        "MACOS/IntuneManagement/SettingsCatalog/macOS - Software Update - DDM Enforce Latest Version.json": "983790da8f285a7d005e79b77f8c99aa25d90aad09f02d74ea1ea4249c9f8444",
+        "MACOS/IntuneManagement/SettingsCatalog/macOS - Software Update - DDM Enforce Targeted Version.json": "81d8f78c99ea2482ecf33636ee5f3b7782ad5c5cc26ef27ad1b1391fe1505202"
       }
     },
     "CISBaselines": {
@@ -758,8 +767,27 @@
         "9.0 - Windows Cloud PC and AVD/Windows 365 Cloud PC/Baseline - Win365 - Enable watermarking.json": "ee7f84d61ba6647df087ad9dbbbeed7a8a7d9ef3078db3948acb2bd2fe7bf12b"
       }
     },
+    "Certificates": {
+      "count": 14,
+      "files": {
+        "Android/Android-Enterprise-Fully-Managed-Cloud-PKI-SCEP-User-Certificate.json": "c24d19adce0690473bc122770ad444a57b872054487db8b95b5fb65d34a1af1c",
+        "Android/Android-Enterprise-Fully-Managed-Cloud-PKI-Trusted-Issuing-CA.json": "b4650bcb23dad26b7f018e70f36396740d8f71a69e10f933579a9e86e278ea91",
+        "Android/Android-Enterprise-Fully-Managed-Cloud-PKI-Trusted-Root.json": "f68d62635399040b1877bd7ffa7371d3822aff0a3b95bbb7c132d8f51f2e089f",
+        "CloudPKI/Cloud-PKI-Issuing-CA.json": "3b888d87f7b707ec6323934a64fa00b3298c23f0a9680fa8793df0fe3025fa00",
+        "CloudPKI/Cloud-PKI-Root-CA.json": "7ec04929934b923381d838e9f995cbdb29563c835b47a2bbc98c13bac1675103",
+        "Windows/Windows-Cloud-PKI-SCEP-User-Certificate.json": "33d6cf550f553638a0f3977257fc8faae6a4e4d4fb0da19841b06ac4f4387c0a",
+        "Windows/Windows-Cloud-PKI-Trusted-Issuing-CA.json": "a157821b7003368fb1a91095594e0118866155ea3c6aa01bd656fd66b50038b5",
+        "Windows/Windows-Cloud-PKI-Trusted-Root.json": "5368af06fd813a64f0d25b6748afe8328e08ddfb314b97ff7205385c1a3d354a",
+        "iOS/iOS-Cloud-PKI-SCEP-User-Certificate.json": "1e546bfe550db806c6de948df0475c5766433f22678815209b36b5d0bb9467b2",
+        "iOS/iOS-Cloud-PKI-Trusted-Issuing-CA.json": "9d2e65a78977b867bb2250313ad0a75ea0a37756b1a536cb0992fd6e8fe4f0f7",
+        "iOS/iOS-Cloud-PKI-Trusted-Root.json": "39212db465356dbb78a88bf8c14f21648efdba21c57bc54596ed36a2ccc9472f",
+        "macOS/macOS-Cloud-PKI-SCEP-User-Certificate.json": "31afad06707d4ed89e8a4b22acf00cf3645ece91f70de25816e4af4760307a99",
+        "macOS/macOS-Cloud-PKI-Trusted-Issuing-CA.json": "4826a4472e7457c2e589b73c77fc6af365d77b4a970aee696fea29d06761a9da",
+        "macOS/macOS-Cloud-PKI-Trusted-Root.json": "b9fe1e03d39353d80c0efb05f1948941435b4299e04bb0b3c2cbb97249d746a4"
+      }
+    },
     "Compliance": {
-      "count": 10,
+      "count": 11,
       "files": {
         "Android-Compliance-FullyManaged-Basic.json": "64c6009e2a6a8511e65ecf03e0f165568c54bcc57cc047973dd46f75ee45cc2b",
         "Android-Compliance-FullyManaged-Strict.json": "d17e48d5f7de23892396ba49110d89a14548c6e1c3e66254c85c38879977864d",
@@ -770,11 +798,12 @@
         "iOS-Compliance-Basic.json": "6b4e906c2bd05018ace9ccb6d88f0100c77c91213c56f076ba65ba24cc44d61d",
         "iOS-Compliance-Strict.json": "519bd1d2d4a2a6bfee3f1e6e0571b5ad3607c3c2360c0a0a71379b1cca24dd46",
         "macOS-Compliance-Basic.json": "1a052ea8d05f3cbb0d4bd7b44eb85db4caf00542811915bd14a4c3e8defb3e99",
-        "macOS-Compliance-Strict.json": "58f115ce14392a2444cbb451056cdd5f735eaf4206bd758131a33211c391a415"
+        "macOS-Compliance-Strict.json": "58f115ce14392a2444cbb451056cdd5f735eaf4206bd758131a33211c391a415",
+        "macOS-Custom-Compliance.json": "409595cd46ff432f5d8f11ef4381f937d3bc007ee6751e255c6aae7201c8f349"
       }
     },
     "ConditionalAccess": {
-      "count": 21,
+      "count": 23,
       "files": {
         "Block access for unknown or unsupported device platform.json": "2d28a3a7409a9cffe036dfbfb28a8f2a9a2e91bbfbfb580ead5cdcae3ccb3dc2",
         "Block access to Office365 apps for users with insider risk.json": "d3fadc1aee727f8bf2bfa7a8213b071fe36501f814d8250c5c5c7b7413963931",
@@ -784,6 +813,8 @@
         "Block legacy authentication.json": "ec6a382b1c50acfd12a9cced1975619deed1d5de731db856266fd395171c0107",
         "No persistent browser session.json": "4fc3213b9616e3389a9f69013aceccaedd697095d69413143a107b58eb3bdea2",
         "Require MDM-enrolled and compliant device to access cloud apps for all users (Preview).json": "f2c2f22b1347d870412586610816f2ef06d5b4b0396df09976a3493ce6c4a3da",
+        "Require app protection policy.json": "b20a761b6aaf9aaa3626d797a00badbe909868c7d086a04b105a652478bd0228",
+        "Require compliant device.json": "046e2dac68eca86c1e460703e6e8b2197d8f4f14f4ed80d5ad12f3da0f8ef090",
         "Require compliant or hybrid Azure AD joined device for admins.json": "243c873fd535284e7cb631b304fa1e9673127a75f9886d2fc0b689520ae507fd",
         "Require compliant or hybrid Azure AD joined device or multifactor authentication for all users.json": "73740aa5839e82607006e091fad46463e0a6e8b4791fdfdfcb3cd6574e7c2265",
         "Require multifactor authentication for Azure management.json": "5d8d2b35ec8d2475d00821ef641e13a3ad5dbf3072b7c026c708f7db2f1cc83d",
@@ -811,13 +842,22 @@
         "VM-Groups.json": "07e1734574c1d1e1b3e978d9eac348ede15aecd5f17be61e66bb6edf4bfc6ede"
       }
     },
+    "EndpointPrivilegeManagement": {
+      "count": 2,
+      "files": {
+        "WINDOWS/IntuneManagement/SettingsCatalog/Win - EPM - Elevation Rules - User Confirmed Elevation.json": "561be9c1797c5c77036549946581b51f4b4bd259b6120b3964c90afdb7b0a982",
+        "WINDOWS/IntuneManagement/SettingsCatalog/Win - EPM - Elevation Settings - Deny Unmanaged Elevations.json": "f2125977d1e941d094192f3e189eb29119d06b0cd6c35a7c31abf08af82f9f00"
+      }
+    },
     "Enrollment": {
-      "count": 4,
+      "count": 6,
       "files": {
         "Windows-Autopilot-Device-Preparation-UserDriven.json": "7f434ee084c3155ef825d7a38e5d327a123cd445710753f6365266c165672bd9",
         "Windows-Autopilot-Profile.json": "bb15da2f53173b946ea0843aceae5386a90858c68abcfc94e5f9a31878d0c703",
         "Windows-ESP-Profile.json": "6eeeab3ee57158776943180dd1298446c5488f79e8ba767493d88ebe706e0095",
-        "Windows-Self-Deploy-Autopilot-Profile.json": "a9756de094c2e594f22f80974f5d588f23ec1a420e7746278cb15bdeaea9a31e"
+        "Windows-Self-Deploy-Autopilot-Profile.json": "a9756de094c2e594f22f80974f5d588f23ec1a420e7746278cb15bdeaea9a31e",
+        "iOS-ADE-Enrollment-Profile.json": "0a3949ca4b3d519e4f8775fbd811cf81365d7d8997a41758245a087f1e221e9b",
+        "macOS-ADE-Enrollment-Profile.json": "f182facfda2c7b3deb55fca16dcd0827d7d6516da9b168882fac341184d13a19"
       }
     },
     "Filters": {
@@ -834,6 +874,13 @@
         "macOS-Architecture-Filters.json": "4725a119e6b3e8d96490f2addc6d8ea39718b31f70d18681f920b4cb41bd6a29",
         "macOS-Filters.json": "4039df7e2987894066534e4ac21646d8d0ce8a332fec83d32f141df7cae5c475",
         "macOS-OSVersion-Filters.json": "4bc5961f79028dfedd9d0d0b3d4ba70b086a7ab1cb684175ee1d37bb5f25b243"
+      }
+    },
+    "MaintenanceWindows": {
+      "count": 2,
+      "files": {
+        "WINDOWS/IntuneManagement/SettingsCatalog/Win - Maintenance Window - Monthly Fourth Saturday.json": "a62a0b9e7a853d8e818e4521d65f52ce67908e524a1dd91ed88d22394e618689",
+        "WINDOWS/IntuneManagement/SettingsCatalog/Win - Maintenance Window - Weekly Sunday Overnight.json": "c2eb3fc59384432a14a4a5209ebd08ec78c613df95456b6606d99ec55af717b2"
       }
     },
     "MobileApps": {
@@ -920,37 +967,49 @@
       }
     },
     "Notifications": {
-      "count": 1,
+      "count": 3,
       "files": {
-        "First-Warning.json": "8b38fa8786cdb111ed85f6a015ab336578900882cabd261d74cc95e0061b1631"
+        "Final-Warning.json": "fcaa095c8d3f51cb71555fcac71cd0428c5a62c35a3fd922a4fdfc139233e1b5",
+        "First-Warning.json": "8b38fa8786cdb111ed85f6a015ab336578900882cabd261d74cc95e0061b1631",
+        "Second-Warning.json": "e91581a693284e71e88ca122a08da0ffc79a58cc0a0bb364265222f79adbea72"
       }
     },
     "OpenIntuneBaseline": {
-      "count": 105,
+      "count": 115,
       "files": {
         "BYOD/IntuneManagement/AppProtection/Android - OIB - App Protection - U - BYOD L2+ - v2.0.json": "f12c02435632891fe2bb4355b620214b71b982f6c32b0c7d2242e0bd7b26c95e",
         "BYOD/IntuneManagement/AppProtection/iOS - OIB - App Protection - U - BYOD L2+ - v2.0.json": "f5ea06eff631dcfaf8a30a092593c37abcfe47c58f2fa8602fdd600780561878",
         "BYOD/PolicyManifest.json": "ff61ff537020ac0cb6d887027b6b8dc855b6f6f9e978da24df73bbaab4e57694",
+        "IOS/IntuneManagement/CompliancePolicies/iOS - OIB - CP - Device Health - U - Block Jailbroken - v1.0.json": "6315a2dcfd87385f9d05a0fc91f437a925526c2c0df52b1591ae75af15c565d7",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - OIB - SC - Authentication - D - Enterprise SSO - v1.0.json": "dba86e5076359b9cea345fed80bf42d75af6f3024b6e5b679831082f7087e9ec",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - OIB - SC - Device Security - D - App Store - v1.0.json": "0d5012e807a7a82b8d7edbb539562bb2582a4109499c6023b0adb12284f0c1d1",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - OIB - SC - Device Security - D - Apple Intelligence - v1.0.json": "1a0f7cab49bf722ff15cf533f9942bf6cc12c52dc2d1077d9793f69eccd12cb0",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - OIB - SC - Device Security - D - Cloud and Storage - v1.0.json": "5edbf5a4c0cf0c87a6efc0a1a94c3e1c75647465dfa6297cef2c973f33fae440",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - OIB - SC - Device Security - D - Lock Screen - v1.0.json": "e7405c66cb3b2365d61b562a21614e6c746be2f2fd4d8a3586c761a4bde1e9fc",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - OIB - SC - Device Security - D - Password - v1.0.json": "b9d0474d45d2d35fbabf4faa477abe3d7e90af1ae4829a1e1784ebeff98a1ebf",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - OIB - SC - Device Security - D - Security Hardening - v1.0.json": "ec8c6fb416a1e5508b5ed550a28f575e38b599cce9a8c259d2ad8e5e066b9c10",
+        "IOS/IntuneManagement/SettingsCatalog/iOS - OIB - SC - Updates - D - Update Configuration - v1.0.json": "233dbdfe4ab35e150580379ee921c97e8403914618ce8551bba1313f8d373b24",
+        "IOS/LICENSE.txt": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "IOS/PolicyManifest.json": "0ab262123d905332602c2c6bc41ff4eb593fc68879c0d3ad7a8e2ef9bb6a5bf3",
         "MACOS/IntuneManagement/CompliancePolicies/MacOS - OIB - Compliance - U - Device Health - v1.0.json": "7d333c90aa66d479667297c37a4d2b39721f14393910a1db304bce65df490b3c",
         "MACOS/IntuneManagement/CompliancePolicies/MacOS - OIB - Compliance - U - Device Security - v1.0.json": "277eadc5cf4028a3add9a72205be9669c8a90e972a27c19e68f8ff56e4b37661",
         "MACOS/IntuneManagement/CompliancePolicies/MacOS - OIB - Compliance - U - Password - v1.0.json": "400412ca23f6807cd60aa5fdf27806625e63a92c5ef569639c60f97c7e5492b4",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Authentication - D - Platform SSO - v1.0.json": "71413954e064107cb332904d7a22b7f2fcabba9d9c0fe6c23ea0f67880a84653",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Defender Antivirus - D - Antivirus Configuration - v1.0.json": "561f4e51162c3f88f25f60a1553b2556c145aac3d6e26a1316b7fafb6a8fd5c0",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Defender Antivirus - D - MDE Configuration - v1.0.json": "5bcaf83f47aa854e0734faea5371bb91205c04b7fdf3a0b9bb242a763b269e4b",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Device Security - D - Accounts and Login - v1.0.json": "3bf1152b7fa57ae1fc873756684c5eb1834bac01033ea9811d2d87e683d5c227",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Device Security - D - Restrictions - v1.0.json": "1942f7471c23fea6a1ff7be880a6e778c1284d243258754b57df233e0b251ec7",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Disk Encryption - D - FileVault - v1.0.json": "5c509ae15d47aa842c89aa3fabf0face8885c4ca1a5044362e6e4b2d74c4b3e5",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Firewall - D - Gatekeeper - v1.0.json": "b6d944d4494a5cedeadedc2ee45a349dec8d96e97f54e90e32fd3e3b9c1452f7",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Microsoft AutoUpdate - D - MAU Configuration - v1.0.json": "0593572e82c18e18bcf857c89824ed3b29bbd6d871849368d3f089e2771037d9",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Microsoft Edge - D - Password Management - v1.0.json": "a90898511480eff7ce79002041c136a8f756791447d13132183c5f374ec2ffd6",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Microsoft Edge - D - Security - v1.0.json": "9c390bb6b36cce22eb9e916ab77d9bbcbd819160ce8416ec44d634d1e885d925",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Microsoft Edge - U - Extensions - v1.0.json": "57143edd3b83912e3f23bf5124aec66226d432df816b91c3469246d4ef9b2845",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Microsoft Edge - U - Profiles, Sign-In and Sync - v1.0.json": "9befd1f47594a11ce2d4c096940fccccaae81808b71f66743a34225ccaac4a2d",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Microsoft Edge - U - Updates - v1.0.json": "7eda4a5240514549094887f10542337b61964d61bb83ac67ac5a50343a128c17",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Microsoft Office - D - Office Configuration - v1.0.json": "4ef4a1b8be41724271a05f9bf5a0ec9399ff82bb7ed37d67f7f8dff27e860a74",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Microsoft OneDrive - D - Service and Access - v1.0.json": "d5dee8facd1de9fb922f624d00b9fcd9a5da2a31e352e6607eaebe654fb9bde0",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Microsoft OneDrive - U - Known Folder Move - v1.0.json": "a319eb1eeff80fb55574fa07dae088c98d44bab9701cfbf57bb452a0decfff05",
-        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - Updates - D - Update Configuration - v1.0.json": "e7193d8a86f8f7e7b154328341b790a1d36826ae05662155d08f094f826e3786",
+        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - SC - Authentication - D - Platform SSO - v2.0.json": "aaa20516ee0165df7debdf1bec0bdf523e977df8028bbde5722536d4fb7e6f42",
+        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - SC - Defender Antivirus - D - MDE Configuration - v2.0.json": "6ff0287380a98e58302e17eb6cd9a683ded9104588d1ed81189b70f1b72f84d1",
+        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - SC - Device Security - D - Firewall - v2.0.json": "50d7ed8135dbc7b6a5fe7a22658ace7670b466b5e8ab83eb3f72f62ac9a70782",
+        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - SC - Device Security - D - Gatekeeper - v2.0.json": "56365b48e76db20bcbf30ab1d84aa0bb0b16e9b51f13c72d1ab2ba6a87d5f725",
+        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - SC - Device Security - D - Restrictions - v2.0.json": "5df8fc716ffeb9f06208d733603cf3b63f3a3a30a8f5862fa00b079f93aaf248",
+        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - SC - Device Security - D - Screensaver - v2.0.json": "eb2db50adfbe7ba55ebc9aeaf83169d615b20cd4b36ac8fcfb18d261eeda2072",
+        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - SC - Device Security - Passcode - v2.0.json": "c43d0a4e731a4992b5177617a318992bd4b053c9a49146dc0bb8d9d6ae82cca8",
+        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - SC - Disk Encryption - D - FileVault - v2.0.json": "b6ec864a3867925cd90ce9ac08be0aa579b611ce8d1a8a49755d3a6fd3c8b443",
+        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - SC - Microsoft Edge - D - Security - v2.0.json": "c9f416563440e41ba7576759dae6120b6027e04690f8d1a6ebc5c299f9d77426",
+        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - SC - Microsoft Edge - U - Extensions - v2.0.json": "e61c8b5ba21d4346512f3619d689c66eb96cd667e2c0ad26b698377b669c9f4f",
+        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - SC - Microsoft Edge - U - Profiles, Sign-In and Sync - v2.0.json": "d181b4aac5043d492e8db36400d8483bc56f66a32b8a3e05e21e9d6c9baa6cf1",
+        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - SC - Microsoft Edge - U - Updates - v2.0.json": "fc35171ea776400f24ae32b2876669db45095d73432003cb9b7a93a873c082ca",
+        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - SC - Microsoft Edge - U - User Experience - v2.0.json": "d6dd840fba0ef1c70a56d9db5e5383f1be8a9eef31c4ba239004d39344e8c91b",
+        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - SC - Microsoft Office - D - Office Configuration - v2.0.json": "3cc77ac5ff9b73976851f106186d54832e76cbce587497edd0efbcd25a287127",
+        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - SC - Microsoft OneDrive - U - Known Folder Move - v2.0.json": "07454fbe6974a7dde808f2bd4bbdb353171b796b3f8d9089e2e96e9e6dddfc82",
+        "MACOS/IntuneManagement/SettingsCatalog/MacOS - OIB - SC - Updates - D - Update Configuration - v2.0.json": "d2cbd435ac41f805542c8ec4b3b74a9059e1538ecbe1e590f7aee079c622b288",
         "WINDOWS/IntuneManagement/CompliancePolicies/Win - OIB - CP - Defender - U - Real-Time Protection - v4.0.json": "e923983f4cf84da534ecb5548b51969308849e884176beeffc2fac5ce69d1a33",
         "WINDOWS/IntuneManagement/CompliancePolicies/Win - OIB - CP - Defender - U - Security Intelligence - v4.0.json": "4abd039a0af9de31f6a9a3396b8423892a51a54e1041685bd01683564d3cb510",
         "WINDOWS/IntuneManagement/CompliancePolicies/Win - OIB - CP - Device Health - U - BitLocker - v4.0.json": "d07e8243a92b38765285025cc28615f1a6787fff0ec6ae4e489a481aac42b6ea",
@@ -1032,13 +1091,40 @@
         "WINDOWS365/IntuneManagement/CompliancePolicies/Win365 - OIB - Compliance - U - Device Health - v1.0.json": "d2016fa4cafa65a1f9396a7cf0467273fad80385aaa45197db2274d3a5e1edf4",
         "WINDOWS365/IntuneManagement/SettingsCatalog/Win365 - OIB - Device Security - D - Connectivity Settings - v1.0.json": "e27b4a786f33eb129cff785403569392c30f0edff805e16939517b5313c08261",
         "WINDOWS365/IntuneManagement/SettingsCatalog/Win365 - OIB - Device Security - D - Resource Redirection - v1.0.json": "5a2bdb4c0b7ddb2b3d0821f1e96b924e4d24638d3b69599080a3cc9c17ece63e",
-        "releases.json": "e54d2cfdea8b60c24b8f48a76623665490cfc24b34683ba5e5b9bbeb932dffca"
+        "releases.json": "eed1384023506c4c0fd2d94e8364c7dc38f0c4f5aa8a8022e559de7b0906ec03"
+      }
+    },
+    "Remediations": {
+      "count": 6,
+      "files": {
+        "Windows-Disk-Cleanup/Windows-Disk-Cleanup.json": "f1e8ae7c8a7200d39cededc4f344cdf63d95d083966ed121201ac5a905ce3bab",
+        "Windows-Disk-Cleanup/detect.ps1": "a1b83f44333417c5526955155db38d3801e5e518921a52f4dbb18af8eca74ea8",
+        "Windows-Disk-Cleanup/remediate.ps1": "fbbe84153bf1329f5eeaeb8c13b9abc098c2634ddf41e18d9aa9cf0df59e17d3",
+        "Windows-Time-Sync/Windows-Time-Sync.json": "a5b79d6724ba6fdd3d654b3801b4f0117473750268b9ac4227e690d67258d97f",
+        "Windows-Time-Sync/detect.ps1": "f65de66b1be79c649bec668d2393ecca44bab47c69baf03e84ef6aa62b134784",
+        "Windows-Time-Sync/remediate.ps1": "e1a0790046064cc3f478f60bb2f9a9749d0b9dbd663a77e773f917c92827eb8f"
+      }
+    },
+    "SecurityBaselines": {
+      "count": 2,
+      "files": {
+        "WINDOWS/IntuneManagement/SettingsCatalog/Win - Security Baseline - Microsoft 365 Apps for Enterprise - Version 2512.json": "a6bfd488fa6d77b4d0075ba62505d75c7b84c37b9e42c72bb3e323978edcc3c8",
+        "WINDOWS/IntuneManagement/SettingsCatalog/Win - Security Baseline - Microsoft Defender for Endpoint - Version 24H1.json": "1e595c47e9b17e595a79a263261d6577cf26a77578d576c7cd91b6442ce7cfcf"
       }
     },
     "StaticGroups": {
       "count": 1,
       "files": {
         "Static-Groups.json": "b4d750764a26850186c71ef659a83e94679b38373cd273aba98e40ec624ef15f"
+      }
+    },
+    "WindowsUpdates": {
+      "count": 4,
+      "files": {
+        "Windows-Feature-Update-25H2.json": "bb71c09655ea84be380479e9b5f7ccb8833646614ad4b309c6f2de48ff55079c",
+        "Windows-Feature-Update-26H2.json": "e7cf0cf46ddad34dd8ecf4ef2de5510b93a169c19b646cedd067a7f87783effd",
+        "Windows-Quality-Update-Hotpatch.json": "b422a0512744c7504a8e5c431954543f1e53e5757f264860e599f7e592e9deea",
+        "Windows-Quality-Update-Standard.json": "cf2e413660b1fefe3d248de2d65d105ad698b38fe9d58be84188e0bfc5d6236e"
       }
     }
   }

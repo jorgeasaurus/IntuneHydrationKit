@@ -13,12 +13,18 @@ Use `Get-Help Invoke-IntuneHydration -Detailed` for the live source of truth. Th
 | `-Interactive` | Use interactive browser-based authentication |
 | `-ClientId` | Service principal application ID |
 | `-ClientSecret` | Service principal client secret |
+| `-AccessToken` | Microsoft Graph access token (`SecureString`); required with a settings file whose `authentication.mode` is `accessToken` |
 | `-Environment` | Cloud environment (`Global`, `USGov`, `USGovDoD`, `Germany`, `China`) |
 | `-Create` | Create configurations |
 | `-Delete` | Delete kit-created configurations |
 | `-Force` | Skip delete confirmation prompts |
 | `-OpenIntuneBaseline` | Process OpenIntuneBaseline policies |
 | `-CISBaselines` | Process bundled CIS baseline policies |
+| `-AppleUpdates` | Process Apple DDM software update policies (macOS, iOS/iPadOS) |
+| `-SecurityBaselines` | Process Microsoft 365 Apps and Defender for Endpoint security baselines (Windows) |
+| `-EndpointPrivilegeManagement` | Process Windows Endpoint Privilege Management elevation settings and elevation rules policies |
+| `-CloudPki` | Process the Cloud PKI root and issuing CA with trusted certificate and SCEP profiles (requires the Cloud PKI license) |
+| `-MaintenanceWindows` | Process Windows update maintenance window policies (Windows 11 24H2 with KB5077181 or later) |
 | `-ComplianceTemplates` | Process compliance templates |
 | `-AppProtection` | Process app protection policies |
 | `-NotificationTemplates` | Process notification templates |
@@ -28,11 +34,16 @@ Use `Get-Help Invoke-IntuneHydration -Detailed` for the live source of truth. Th
 | `-DeviceFilters` | Process device filters |
 | `-ConditionalAccess` | Process Conditional Access starter pack |
 | `-MobileApps` | Process mobile apps |
+| `-Remediations` | Process Windows remediation script packages (device health scripts) |
+| `-WindowsUpdates` | Process Windows update policies (feature updates and quality updates, including hotpatch) |
 | `-All` | Enable all targets |
 | `-Platform` | Filter supported resource types by platform |
 | `-ReportOutputPath` | Write reports to a custom folder |
 | `-ReportFormats` | Select report formats (`markdown`, `json`) |
+| `-ImportPrefix` | Name prefix for the run, such as `[smokeps] `; defaults to `[IHD] ` |
+| `-SettingsPath` | Use settings-file mode |
 | `-WhatIf` | Preview changes without applying them |
+| `-VerboseOutput` | Enable verbose logging output |
 | `-Verbose` | Emit verbose diagnostics |
 
 ### Preview First
@@ -75,7 +86,12 @@ Invoke-IntuneHydration `
 Invoke-IntuneHydration `
     -TenantId "your-tenant-id" `
     -Interactive `
+    -Create `
     -OpenIntuneBaseline `
+    -AppleUpdates `
+    -SecurityBaselines `
+    -EndpointPrivilegeManagement `
+    -MaintenanceWindows `
     -ComplianceTemplates `
     -AppProtection `
     -NotificationTemplates `
@@ -84,8 +100,13 @@ Invoke-IntuneHydration `
     -StaticGroups `
     -DeviceFilters `
     -ConditionalAccess `
-    -MobileApps
+    -MobileApps `
+    -Remediations `
+    -WindowsUpdates `
+    -CloudPki
 ```
+
+Remove `-CloudPki` to skip Cloud PKI. On a tenant with the Cloud PKI license, this run creates a root and an issuing CA. The issuing CA can be deleted only after you revoke it in the Intune admin center, and the root CA only after its issuing CAs are gone.
 
 ### Service Principal Authentication
 
@@ -98,6 +119,16 @@ Invoke-IntuneHydration `
     -ClientSecret $secret `
     -Create `
     -All
+```
+
+### Access Token Authentication
+
+```powershell
+Invoke-IntuneHydration `
+    -TenantId "your-tenant-id" `
+    -AccessToken $token `
+    -Create `
+    -DeviceFilters
 ```
 
 ### Windows Mobile Apps Only
@@ -146,6 +177,7 @@ Supported authentication methods:
 | ------------- | -------------------- | ----------------------------------- |
 | Interactive   | Manual runs, testing | Global Administrator recommended    |
 | Client Secret | Automation, CI/CD    | App registration with client secret |
+| Access Token  | Pipelines with a federated credential | Token passed with `-AccessToken`; never stored in the settings file |
 
 For community support, run interactive hydration with a Global Administrator account. PIM-elevated or non-Global Administrator accounts can fail Intune Graph authorization even when Graph scopes are present because Intune performs its own service authorization after Graph authentication.
 
@@ -167,6 +199,19 @@ Client Secret (recommended for automation):
     "clientSecret": "your-client-secret-value",
     "environment": "Global"
 }
+```
+
+Access Token (token supplied on the command line, not in the file):
+
+```json
+"authentication": {
+    "mode": "accessToken",
+    "environment": "Global"
+}
+```
+
+```powershell
+Invoke-IntuneHydration -SettingsPath ./settings.json -AccessToken $token
 ```
 
 Store client secrets securely (for example, Azure Key Vault or environment-injected values).
@@ -217,6 +262,11 @@ Enable only the categories you need:
 "imports": {
     "openIntuneBaseline": true,
     "cisBaselines": true,
+    "appleUpdates": true,
+    "securityBaselines": true,
+    "endpointPrivilegeManagement": true,
+    "cloudPki": false,
+    "maintenanceWindows": true,
     "complianceTemplates": true,
     "appProtection": true,
     "notificationTemplates": true,
@@ -225,7 +275,9 @@ Enable only the categories you need:
     "staticGroups": true,
     "deviceFilters": true,
     "conditionalAccess": true,
-    "mobileApps": true
+    "mobileApps": true,
+    "remediations": true,
+    "windowsUpdates": true
 }
 ```
 
@@ -256,18 +308,25 @@ Only bundled WinGet templates are supported. To add another app, open a request 
 
 **Affected resources:**
 
-- OpenIntuneBaseline policies
-- CIS baseline policies
-- Compliance policies
-- App Protection policies
-- Device Filters
-- Mobile Apps
-- Enrollment Profiles
-
-**Cross-platform resources (not filtered):**
-
 - Dynamic Groups
 - Static Groups
+- Device Filters
+- OpenIntuneBaseline policies
+- CIS baseline policies
+- Apple software update policies
+- Security baselines
+- Endpoint Privilege Management policies
+- Maintenance windows
+- Compliance policies
+- App Protection policies
+- Enrollment Profiles
+- Mobile Apps
+- Windows Remediations
+- Windows Updates
+- Cloud PKI certificate profiles
+
+**Cross-platform resources (not filtered on create; skipped on a platform-scoped delete):**
+
 - Conditional Access policies
 - Notification Templates
 

@@ -33,6 +33,7 @@
 .EXAMPLE
     ./scripts/smoke/Get-SmokeInventory.ps1 -AccessToken $token -ConfirmTag '[smokeps]', '[smokeweb]' -OutFile "$env:RUNNER_TEMP/inventory-before.json"
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI and GitHub Actions scripts write operator progress and workflow commands to the console.')]
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]

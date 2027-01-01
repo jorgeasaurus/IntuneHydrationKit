@@ -78,7 +78,7 @@ gh workflow run "CI/CD Pipeline" --ref feature/my-branch
 
 ### 5. Weekly OpenIntuneBaseline Parity Check
 
-Runs every Monday and compares bundled `Templates/OpenIntuneBaseline/` content with the upstream OpenIntuneBaseline repository. If differences are found, the workflow creates an issue titled **Update bundled OpenIntuneBaseline templates** or comments on the existing open issue.
+Runs every Monday and compares bundled `Templates/OpenIntuneBaseline/` content with the upstream OpenIntuneBaseline repository: the `main` branch for every platform, then overlays each pinned beta branch recorded in `Templates/OpenIntuneBaseline/releases.json` (currently `macos-v2.0-beta` and `ios-v1.0-beta`). If differences are found, the workflow creates an issue titled **Update bundled OpenIntuneBaseline templates** or comments on the existing open issue.
 
 ```bash
 gh workflow run "OpenIntuneBaseline Parity Check" --ref main

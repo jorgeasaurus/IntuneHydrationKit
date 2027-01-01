@@ -36,6 +36,10 @@ jobs:
           upstream_path="build/openintunebaseline-upstream"
           rm -rf "$upstream_path"
 
+          # Read pinned beta branches from the committed catalog before JSON files are rebuilt.
+          committed_releases="build/openintunebaseline-releases.committed.json"
+          cp "$BASELINE_PATH/releases.json" "$committed_releases"
+
           git clone --depth 1 --branch "$UPSTREAM_BRANCH" "$UPSTREAM_REPOSITORY" "$upstream_path"
 
           find "$BASELINE_PATH" -type f -name '*.json' \
@@ -55,6 +59,92 @@ jobs:
             mkdir -p "$(dirname "$destination")"
             cp "$file" "$destination"
           done < <(find "$upstream_path" -type f -name '*.json' -print0)
+
+          # Overlay every pinned beta whose branch is not the platform default.
+          while IFS=$'\t' read -r folder branch commit; do
+            if [[ -z "$folder" || -z "$branch" ]]; then
+              continue
+            fi
+            if [[ ! "$folder" =~ ^[A-Za-z0-9._-]+$ ]]; then
+              echo "Invalid platform folder in releases.json: $folder" >&2
+              exit 1
+            fi
+            if [[ ! "$branch" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+              echo "Invalid beta branch in releases.json: $branch" >&2
+              exit 1
+            fi
+
+            echo "Overlaying $folder from pinned branch $branch"
+            beta_upstream_path="build/openintunebaseline-upstream-${folder}"
+            rm -rf "$beta_upstream_path" "$BASELINE_PATH/$folder/IntuneManagement"
+            git clone --depth 1 --branch "$branch" "$UPSTREAM_REPOSITORY" "$beta_upstream_path"
+            if [[ ! -d "$beta_upstream_path/$folder/IntuneManagement" ]]; then
+              echo "Pinned branch $branch is missing $folder/IntuneManagement" >&2
+              exit 1
+            fi
+            mkdir -p "$BASELINE_PATH/$folder"
+            cp -R "$beta_upstream_path/$folder/IntuneManagement" "$BASELINE_PATH/$folder/IntuneManagement"
+            if [[ -f "$beta_upstream_path/$folder/PolicyManifest.json" ]]; then
+              cp "$beta_upstream_path/$folder/PolicyManifest.json" "$BASELINE_PATH/$folder/PolicyManifest.json"
+            fi
+
+            # releases.json records bundled beta commits; upstream main does not carry that field.
+            # Insert after this release's branch line so shared SHAs and slash branch names still restore.
+            if [[ -n "$commit" ]]; then
+              if [[ ! "$commit" =~ ^[0-9a-fA-F]{40}$ ]]; then
+                echo "Invalid beta commit in releases.json: $commit" >&2
+                exit 1
+              fi
+              python3 - "$BASELINE_PATH/releases.json" "$branch" "$commit" <<'PY'
+          import sys
+          path, branch, commit = sys.argv[1], sys.argv[2], sys.argv[3]
+          with open(path, encoding="utf-8") as handle:
+              lines = handle.readlines()
+          needle = f'"branch": "{branch}",'
+          restored = []
+          inserted = False
+          index = 0
+          while index < len(lines):
+              restored.append(lines[index])
+              if (not inserted) and needle in lines[index]:
+                  look_ahead = index + 1
+                  has_commit = False
+                  while look_ahead < len(lines) and lines[look_ahead].strip() not in ("},", "}"):
+                      if '"commit":' in lines[look_ahead]:
+                          has_commit = True
+                          break
+                      look_ahead += 1
+                  if not has_commit:
+                      indent = lines[index][: len(lines[index]) - len(lines[index].lstrip())]
+                      restored.append(f'{indent}"commit": "{commit}",\n')
+                  inserted = True
+              index += 1
+          with open(path, "w", encoding="utf-8") as handle:
+              handle.writelines(restored)
+          PY
+            fi
+          done < <(jq -r --arg defaultBranch "$UPSTREAM_BRANCH" '
+            .platforms[]
+            | .folder as $folder
+            | (.defaultBranch // $defaultBranch) as $platformDefault
+            | .releases[]?
+            | select((.branch // "") != "" and .branch != $defaultBranch and .branch != $platformDefault)
+            | [$folder, .branch, (.commit // "")]
+            | @tsv
+          ' "$committed_releases")
+
+          # Restore the kit-local PolicyManifest.json for each overlaid beta whose
+          # pinned branch does not ship a manifest. Main may already have copied a
+          # manifest into that folder, so restore even when the file is present.
+          while IFS= read -r -d '' manifest; do
+            relative_manifest="${manifest#"$BASELINE_PATH"/}"
+            folder="${relative_manifest%%/*}"
+            beta_upstream_path="build/openintunebaseline-upstream-${folder}"
+            if [[ -d "$beta_upstream_path" && ! -f "$beta_upstream_path/$folder/PolicyManifest.json" ]]; then
+              echo "Restoring kit-local $manifest"
+              git checkout HEAD -- "$manifest"
+            fi
+          done < <(git ls-files -z -- "$BASELINE_PATH/*/PolicyManifest.json")
 
           # Include new files; compare against HEAD below to include staged deletions too.
           git add -N -- "$BASELINE_PATH"

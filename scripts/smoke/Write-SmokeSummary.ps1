@@ -45,6 +45,7 @@
 .EXAMPLE
     ./scripts/smoke/Write-SmokeSummary.ps1 -InputDir ./artifacts -OutDir ./report -Mode live -JobResultsJson $env:NEEDS -ModuleSha $env:GITHUB_SHA -RunUrl $url
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI and GitHub Actions scripts write operator progress and workflow commands to the console.')]
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]

@@ -56,6 +56,7 @@
     # macOS Edge app
     .\New-MobileAppTemplate.ps1 -AppType macOSMicrosoftEdgeApp -DisplayName "Microsoft Edge" -Publisher "Microsoft" -Channel stable
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI and GitHub Actions scripts write operator progress and workflow commands to the console.')]
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]

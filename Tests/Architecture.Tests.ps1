@@ -852,6 +852,11 @@ Describe 'Architecture Contracts' {
                 [Convert]::FromBase64String([string]$customCompliance.deviceCompliancePolicyScriptDefinition.detectionScriptContentBase64)
             )
 
+            foreach ($remediationScript in @(Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'Templates/Remediations') -Filter '*.ps1' -File -Recurse | Sort-Object FullName)) {
+                $relScriptPath = [System.IO.Path]::GetRelativePath((Join-Path $script:RepoRoot 'Templates/Remediations'), $remediationScript.FullName).Replace('\', '/')
+                $scriptsToValidate["Remediation-$relScriptPath"] = Get-Content -LiteralPath $remediationScript.FullName -Raw -Encoding utf8
+            }
+
             $violations = [System.Collections.Generic.List[string]]::new()
             $ps7OnlyTokenKinds = @(
                 [System.Management.Automation.Language.TokenKind]::QuestionQuestion
@@ -930,7 +935,7 @@ Describe 'Architecture Contracts' {
 
             $allowedWarningCeilings = @{
                 PSUseSingularNouns            = 34
-                PSUseBOMForUnicodeEncodedFile = 6
+                PSUseBOMForUnicodeEncodedFile = 0
             }
 
             $disallowed = @($results | Where-Object { $_.Severity -eq 'Warning' -and -not $allowedWarningCeilings.ContainsKey($_.RuleName) })
