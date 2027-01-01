@@ -1720,6 +1720,110 @@ function Test-AiLintBaselineMonotonicity {
     return $failures.ToArray()
 }
 
+function Invoke-AiLintBaseBranchBaselineCheck {
+    <#
+    .SYNOPSIS
+        Evaluates HEAD's AI-lint baseline against the merge-base commit of the target branch.
+    .DESCRIPTION
+        Resolves the git merge-base against origin/$GitHubBaseRef (in PR CI) or local base refs
+        (origin/dev, dev, origin/main). In PR CI ($GitHubBaseRef set), fails hard if the merge-base
+        cannot be resolved (e.g. shallow fetch-depth: 1 checkout) so the monotonic guard cannot
+        silently pass. Skips visibly only when an explicit opt-in override is set, when a local run
+        has no base ref, or when the base commit predates Tests/ai-lint-baseline.json.
+    .OUTPUTS
+        [pscustomobject] with Status ('Passed' | 'Skipped' | 'Failed'), Reason, and Failures.
+    #>
+    [CmdletBinding()]
+    [OutputType([pscustomobject])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$RepoRoot,
+
+        [Parameter(Mandatory)]
+        [hashtable]$HeadBaseline,
+
+        [Parameter()]
+        [AllowEmptyString()]
+        [AllowNull()]
+        [string]$GitHubBaseRef = $env:GITHUB_BASE_REF,
+
+        [Parameter()]
+        [bool]$AllowBaselineIncrease = ($env:IHK_ALLOW_AI_LINT_BASELINE_INCREASE -eq '1')
+    )
+
+    if ($AllowBaselineIncrease) {
+        return [pscustomobject]@{
+            Status   = 'Skipped'
+            Reason   = 'IHK_ALLOW_AI_LINT_BASELINE_INCREASE=1 opt-in override is set.'
+            Failures = [string[]]@()
+        }
+    }
+
+    $isPrCi = -not [string]::IsNullOrWhiteSpace($GitHubBaseRef)
+    $candidateRefs = if ($isPrCi) {
+        @("origin/$GitHubBaseRef", $GitHubBaseRef)
+    } else {
+        @('origin/dev', 'dev', 'origin/main')
+    }
+
+    $mergeBase = $null
+    foreach ($ref in $candidateRefs) {
+        $probe = (& git -C $RepoRoot merge-base HEAD $ref 2>$null)
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($probe)) {
+            $mergeBase = $probe.Trim()
+            break
+        }
+    }
+
+    if (-not $mergeBase) {
+        if ($isPrCi) {
+            return [pscustomobject]@{
+                Status   = 'Failed'
+                Reason   = "Could not resolve merge-base for PR base ref '$GitHubBaseRef'."
+                Failures = [string[]]@(
+                    "PR CI could not resolve git merge-base for GITHUB_BASE_REF='$GitHubBaseRef' (checked: $($candidateRefs -join ', ')). Ensure actions/checkout uses fetch-depth: 0 so the monotonic baseline check cannot be bypassed."
+                )
+            }
+        }
+
+        return [pscustomobject]@{
+            Status   = 'Skipped'
+            Reason   = "No local base ref ($($candidateRefs -join ', ')) is available for merge-base comparison."
+            Failures = [string[]]@()
+        }
+    }
+
+    & git -C $RepoRoot cat-file -e "${mergeBase}:Tests/ai-lint-baseline.json" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        return [pscustomobject]@{
+            Status   = 'Skipped'
+            Reason   = "Merge-base commit $mergeBase does not yet contain Tests/ai-lint-baseline.json (initial introduction)."
+            Failures = [string[]]@()
+        }
+    }
+
+    $baseJson = (& git -C $RepoRoot show "${mergeBase}:Tests/ai-lint-baseline.json" 2>$null) -join "`n"
+    $baseBaseline = $baseJson | ConvertFrom-Json -AsHashtable
+
+    $monotonicFailures = @(Test-AiLintBaselineMonotonicity `
+            -BaseBaseline $baseBaseline `
+            -HeadBaseline $HeadBaseline)
+
+    if ($monotonicFailures.Count -gt 0) {
+        return [pscustomobject]@{
+            Status   = 'Failed'
+            Reason   = "Baseline weakened relative to merge-base $mergeBase."
+            Failures = [string[]]$monotonicFailures
+        }
+    }
+
+    return [pscustomobject]@{
+        Status   = 'Passed'
+        Reason   = "Baseline is monotonically non-increasing relative to merge-base $mergeBase."
+        Failures = [string[]]@()
+    }
+}
+
 Export-ModuleMember -Function @(
     'Get-AiLintConfig'
     'Set-AiLintConfig'
@@ -1739,4 +1843,5 @@ Export-ModuleMember -Function @(
     'Find-SingleCallerPassThroughWrappers'
     'Test-AiLintBaselineRatchet'
     'Test-AiLintBaselineMonotonicity'
+    'Invoke-AiLintBaseBranchBaselineCheck'
 )

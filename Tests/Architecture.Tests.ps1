@@ -1180,43 +1180,17 @@ Describe 'Architecture Contracts' {
         }
 
         It 'Should not weaken or expand Tests/ai-lint-baseline.json relative to the base branch' {
-            if ($env:IHK_ALLOW_AI_LINT_BASELINE_INCREASE -eq '1') {
+            $check = Invoke-AiLintBaseBranchBaselineCheck `
+                -RepoRoot $script:RepoRoot `
+                -HeadBaseline $script:AiLintBaseline
+
+            if ($check.Status -eq 'Skipped') {
+                Set-ItResult -Skipped -Because $check.Reason
                 return
             }
 
-            $candidateRefs = if (-not [string]::IsNullOrWhiteSpace($env:GITHUB_BASE_REF)) {
-                @("origin/$($env:GITHUB_BASE_REF)", $env:GITHUB_BASE_REF)
-            } else {
-                @('origin/dev', 'dev', 'origin/main')
-            }
-
-            $mergeBase = $null
-            foreach ($ref in $candidateRefs) {
-                $probe = (& git -C $script:RepoRoot merge-base HEAD $ref 2>$null)
-                if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($probe)) {
-                    $mergeBase = $probe.Trim()
-                    break
-                }
-            }
-
-            if (-not $mergeBase) {
-                return
-            }
-
-            & git -C $script:RepoRoot cat-file -e "${mergeBase}:Tests/ai-lint-baseline.json" 2>$null
-            if ($LASTEXITCODE -ne 0) {
-                # Base branch does not yet contain Tests/ai-lint-baseline.json (initial introduction).
-                return
-            }
-
-            $baseJson = (& git -C $script:RepoRoot show "${mergeBase}:Tests/ai-lint-baseline.json" 2>$null) -join "`n"
-            $baseBaseline = $baseJson | ConvertFrom-Json -AsHashtable
-
-            $monotonicFailures = @(Test-AiLintBaselineMonotonicity `
-                    -BaseBaseline $baseBaseline `
-                    -HeadBaseline $script:AiLintBaseline)
-
-            $monotonicFailures | Should -BeNullOrEmpty -Because ($monotonicFailures -join "`n")
+            $check.Status | Should -Be 'Passed' -Because ($check.Failures -join "`n")
+            $check.Failures | Should -BeNullOrEmpty -Because ($check.Failures -join "`n")
         }
     }
 
@@ -1642,6 +1616,72 @@ function Invoke-SampleHeavy {
             ($failures -join "`n") | Should -Match "raised ceiling for 'Private/A.ps1::Invoke-A'"
             ($failures -join "`n") | Should -Match "added new entry 'Private/C.ps1::Invoke-C'"
             ($failures -join "`n") | Should -Match "added new rule 'Measure-NewSneakyRule'"
+        }
+
+        It 'Invoke-AiLintBaseBranchBaselineCheck: fails in PR CI when merge-base is missing, skips locally when base ref is absent, and enforces monotonicity when base has baseline' {
+            $tempRepo = Join-Path ([System.IO.Path]::GetTempPath()) ("ihk-ailint-git-" + [guid]::NewGuid().ToString('N'))
+            New-Item -Path (Join-Path $tempRepo 'Tests') -ItemType Directory -Force | Out-Null
+            try {
+                & git -C $tempRepo init -q -b feature-only
+                & git -C $tempRepo config user.email 'test@example.com'
+                & git -C $tempRepo config user.name 'Test'
+
+                $baseObj = @{
+                    schemaVersion = 1
+                    thresholds    = @{ maxCognitiveComplexity = 15; maxNestingDepth = 4; maxFunctionLines = 120 }
+                    rules         = @{
+                        'Measure-CognitiveComplexity' = @{
+                            'Private/A.ps1::Invoke-A' = 25
+                        }
+                    }
+                }
+                Set-Content -Path (Join-Path $tempRepo 'Tests/ai-lint-baseline.json') -Value ($baseObj | ConvertTo-Json -Depth 10)
+                & git -C $tempRepo add -A
+                & git -C $tempRepo commit -q -m 'base commit'
+
+                # 1. PR CI (GITHUB_BASE_REF set) with missing base ref MUST FAIL (not silently pass)
+                $ciMissing = Invoke-AiLintBaseBranchBaselineCheck -RepoRoot $tempRepo -HeadBaseline $baseObj -GitHubBaseRef 'dev' -AllowBaselineIncrease $false
+                $ciMissing.Status | Should -Be 'Failed'
+                ($ciMissing.Failures -join "`n") | Should -Match 'fetch-depth: 0'
+
+                # 2. Local run with no dev/main base ref returns Skipped visibly
+                $localMissing = Invoke-AiLintBaseBranchBaselineCheck -RepoRoot $tempRepo -HeadBaseline $baseObj -GitHubBaseRef '' -AllowBaselineIncrease $false
+                $localMissing.Status | Should -Be 'Skipped'
+
+                # 3. Create dev branch at base commit; feature branch raising ceiling MUST FAIL
+                & git -C $tempRepo branch dev
+                $raisedObj = @{
+                    schemaVersion = 1
+                    thresholds    = @{ maxCognitiveComplexity = 15; maxNestingDepth = 4; maxFunctionLines = 120 }
+                    rules         = @{
+                        'Measure-CognitiveComplexity' = @{
+                            'Private/A.ps1::Invoke-A' = 30
+                        }
+                    }
+                }
+                $ciRaised = Invoke-AiLintBaseBranchBaselineCheck -RepoRoot $tempRepo -HeadBaseline $raisedObj -GitHubBaseRef 'dev' -AllowBaselineIncrease $false
+                $ciRaised.Status | Should -Be 'Failed'
+                ($ciRaised.Failures -join "`n") | Should -Match "raised ceiling for 'Private/A.ps1::Invoke-A' from 25 to 30"
+
+                # 4. Lowered ceiling against dev MUST PASS
+                $loweredObj = @{
+                    schemaVersion = 1
+                    thresholds    = @{ maxCognitiveComplexity = 15; maxNestingDepth = 4; maxFunctionLines = 120 }
+                    rules         = @{
+                        'Measure-CognitiveComplexity' = @{
+                            'Private/A.ps1::Invoke-A' = 20
+                        }
+                    }
+                }
+                $ciLowered = Invoke-AiLintBaseBranchBaselineCheck -RepoRoot $tempRepo -HeadBaseline $loweredObj -GitHubBaseRef 'dev' -AllowBaselineIncrease $false
+                $ciLowered.Status | Should -Be 'Passed'
+
+                # 5. Explicit opt-in override returns Skipped
+                $override = Invoke-AiLintBaseBranchBaselineCheck -RepoRoot $tempRepo -HeadBaseline $raisedObj -GitHubBaseRef 'dev' -AllowBaselineIncrease $true
+                $override.Status | Should -Be 'Skipped'
+            } finally {
+                Remove-Item -Path $tempRepo -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
     }
 }
