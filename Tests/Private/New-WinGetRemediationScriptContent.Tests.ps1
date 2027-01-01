@@ -217,7 +217,7 @@ $global:LASTEXITCODE = 99
             $result.Output | Should -Not -Match 'Upgrade available for Microsoft\.Edge'
         }
 
-        It 'Should log a failed lookup and not report an upgrade' {
+        It 'Should fail the run when an upgrade lookup fails' {
             $script = New-WinGetRemediationScriptContent -PackageIdentifiers $LongIds[0] -Scope system -ScriptType Detection
             $fake = @'
 if ($args[0] -eq 'list') { $global:LASTEXITCODE = -1978335230; return }
@@ -226,8 +226,9 @@ $global:LASTEXITCODE = 99
 '@
             $result = Invoke-GeneratedRemediationScript -ScriptContent $script -FakeWinGetScriptBody $fake
 
-            $result.ExitCode | Should -Be 0
-            $result.Log | Should -Match 'Upgrade lookup for .* failed with exit code -1978335230'
+            $result.ExitCode | Should -Be 1
+            $result.Log | Should -Match 'Upgrade lookup failed for .* exit code -1978335230'
+            $result.Output | Should -Not -Match 'No upgrades needed'
         }
     }
 }

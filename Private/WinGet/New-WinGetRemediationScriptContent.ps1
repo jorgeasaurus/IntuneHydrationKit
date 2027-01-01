@@ -33,11 +33,22 @@ function New-WinGetRemediationScriptContent {
     $scriptSuffix = if ($ScriptType -eq 'Detection') {
         @"
 `$pendingUpgrades = [System.Collections.Generic.List[string]]::new()
+`$failedLookups = [System.Collections.Generic.List[string]]::new()
 foreach (`$packageIdentifier in `$packageIdentifiers) {
-    if (Test-WinGetUpgradeAvailable -PackageIdentifier `$packageIdentifier) {
-        Write-RemediationLog -Message "Upgrade available for `$packageIdentifier."
-        `$pendingUpgrades.Add(`$packageIdentifier)
+    try {
+        if (Test-WinGetUpgradeAvailable -PackageIdentifier `$packageIdentifier) {
+            Write-RemediationLog -Message "Upgrade available for `$packageIdentifier."
+            `$pendingUpgrades.Add(`$packageIdentifier)
+        }
+    } catch {
+        `$failedLookups.Add(`$packageIdentifier)
+        Write-RemediationLog -Message "Upgrade lookup failed for `${packageIdentifier}: `$(`$_.Exception.Message)" -Level 'ERROR'
     }
+}
+
+if (`$failedLookups.Count -gt 0) {
+    Write-RemediationLog -Message "Upgrade lookup failed for: `$(`$failedLookups -join ', ')" -Level 'ERROR'
+    exit 1
 }
 
 if (`$pendingUpgrades.Count -gt 0) {
@@ -53,7 +64,15 @@ exit 0
 `$completedUpgrades = [System.Collections.Generic.List[string]]::new()
 `$failedUpgrades = [System.Collections.Generic.List[string]]::new()
 foreach (`$packageIdentifier in `$packageIdentifiers) {
-    if (-not (Test-WinGetUpgradeAvailable -PackageIdentifier `$packageIdentifier)) {
+    `$upgradeAvailable = `$false
+    try {
+        `$upgradeAvailable = Test-WinGetUpgradeAvailable -PackageIdentifier `$packageIdentifier
+    } catch {
+        `$failedUpgrades.Add("`$packageIdentifier (lookup)")
+        Write-RemediationLog -Message "Upgrade lookup failed for `${packageIdentifier}: `$(`$_.Exception.Message)" -Level 'ERROR'
+        continue
+    }
+    if (-not `$upgradeAvailable) {
         continue
     }
 
@@ -157,8 +176,7 @@ function Test-WinGetUpgradeAvailable {
     }
 
     if (`$listExitCode -ne 0) {
-        `$null = Write-RemediationLog -Message "Upgrade lookup for `$PackageIdentifier failed with exit code `$listExitCode." -Level 'WARN'
-        return `$false
+        throw "Upgrade lookup for `$PackageIdentifier failed with exit code `$listExitCode."
     }
 
     # A successful list prints a header, a dash separator, and one or more package rows.

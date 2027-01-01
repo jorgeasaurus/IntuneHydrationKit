@@ -24,7 +24,7 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
         $result | Should -Match 'if \(\$mutexAcquired\) \{\r?\n\s+Remove-Item -Path \$stagingRoot'
         $result | Should -Match 'Get-AuthenticodeSignature'
         $result | Should -Match 'SecurityProtocol -bor \[Net.SecurityProtocolType\]::Tls12'
-        $result | Should -Not -Match 'WinGetBootstrap\.lock'
+        $result.Contains('$lockPath = Join-Path -Path $hydrationRoot -ChildPath ''WinGetBootstrap.lock''') | Should -BeTrue
         $result | Should -Match "Write-TestLog -Message 'Bootstrapping WinGet for tests\.'"
         $result.Contains('$machineWingetRoot = Join-Path -Path $hydrationRoot -ChildPath ''WinGet''') | Should -BeTrue
         $result.Contains('$stagingRoot = Join-Path -Path $hydrationRoot -ChildPath ''WinGetBootstrap''') | Should -BeTrue
@@ -139,6 +139,10 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
 
             $fragment = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
             $fragment = $fragment.Replace('[System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem', '$true')
+            # File access rules need Windows. The bootstrap tests stub the lock ACL.
+            $lockCall = 'Protect-WinGetBootstrapLock -Path $lockPath'
+            $fragment.Contains($lockCall) | Should -BeTrue
+            $fragment = $fragment.Replace($lockCall, '$script:Events.Add(''protect lock'')')
             $script:SystemFragment = $fragment.Replace('$versionOutput = & $Path --version 2>&1', '$global:LASTEXITCODE = 0; $versionOutput = ''v1.0''')
             $script:BootstrapMutexName = 'Global\IntuneHydrationKit-WinGetBootstrap'
         }
@@ -226,6 +230,7 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             Get-WinGetExecutablePath | Should -Be $WinGetExe
 
             @($Events | Where-Object { $_ -notlike 'log *' }) | Should -Be @(
+                'protect lock'
                 'download vc_redist.x64.exe', 'signature vc_redist.x64.exe', 'run vc_redist.x64.exe'
                 'download Microsoft.DesktopAppInstaller.msixbundle', 'signature Microsoft.DesktopAppInstaller.msixbundle'
                 'signature AppInstaller_x64.msix'
@@ -286,18 +291,31 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             $null = $holder.AddScript({
                     param($MutexName, $ReadyPath, $ReleasePath, $WinGetExePath)
                     $mutex = New-Object -TypeName System.Threading.Mutex -ArgumentList @($false, $MutexName)
-                    $null = $mutex.WaitOne()
-                    Set-Content -Path $ReadyPath -Value 'ready'
-                    while (-not (Test-Path -Path $ReleasePath)) {
-                        Start-Sleep -Milliseconds 50
+                    $acquired = $false
+                    try {
+                        $acquired = $mutex.WaitOne([TimeSpan]::FromSeconds(10))
+                        if (-not $acquired) {
+                            throw 'The test holder did not acquire the bootstrap mutex.'
+                        }
+                        Set-Content -Path $ReadyPath -Value 'ready'
+                        $deadline = (Get-Date).AddSeconds(15)
+                        while (-not (Test-Path -Path $ReleasePath)) {
+                            if ((Get-Date) -ge $deadline) {
+                                throw 'The test holder did not receive the release signal.'
+                            }
+                            Start-Sleep -Milliseconds 50
+                        }
+                        $wingetDirectory = Split-Path -Path $WinGetExePath
+                        if (-not (Test-Path -Path $wingetDirectory)) {
+                            $null = New-Item -Path $wingetDirectory -ItemType Directory -Force
+                        }
+                        Set-Content -Path $WinGetExePath -Value 'stub'
+                    } finally {
+                        if ($acquired) {
+                            $mutex.ReleaseMutex()
+                        }
+                        $mutex.Dispose()
                     }
-                    $wingetDirectory = Split-Path -Path $WinGetExePath
-                    if (-not (Test-Path -Path $wingetDirectory)) {
-                        $null = New-Item -Path $wingetDirectory -ItemType Directory -Force
-                    }
-                    Set-Content -Path $WinGetExePath -Value 'stub'
-                    $mutex.ReleaseMutex()
-                    $mutex.Dispose()
                 }).AddArgument($BootstrapMutexName).AddArgument($readyPath).AddArgument($releasePath).AddArgument($WinGetExe)
             $holderHandle = $holder.BeginInvoke()
 
@@ -326,6 +344,7 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             }
 
             $Events | Where-Object { $_ -like 'download *' } | Should -BeNullOrEmpty
+            $Events | Should -Contain 'protect lock'
         }
 
         It 'Should release the mutex after a failure' {

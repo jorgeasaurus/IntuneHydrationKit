@@ -218,6 +218,24 @@ function Get-WinGetExecutablePath {
             Select-Object -First 1
         $bootstrapArchitecture = if ($osArchitecture -eq 'ARM64') { 'arm64' } else { 'x64' }
 
+        function Protect-WinGetBootstrapLock {
+            [CmdletBinding()]
+            param(
+                [Parameter(Mandatory)]
+                [string]$Path
+            )
+
+            # Standard users can read Program Files, and an open handle of theirs would block the lock.
+            # Only SYSTEM and Administrators keep access. Deployed scripts from earlier kit versions still use this file.
+            if ($env:OS -ne 'Windows_NT') {
+                return
+            }
+
+            $security = New-Object -TypeName System.Security.AccessControl.FileSecurity
+            $security.SetSecurityDescriptorSddlForm('D:P(A;;FA;;;SY)(A;;FA;;;BA)', [System.Security.AccessControl.AccessControlSections]::Access)
+            Set-Acl -Path $Path -AclObject $security
+        }
+
         function New-WinGetBootstrapMutex {
             [CmdletBinding()]
             param(
@@ -251,11 +269,27 @@ function Get-WinGetExecutablePath {
         }
 
         # Intune can run two scripts at the same time, and both use these folders.
+        # The Program Files lock still coordinates with kit scripts that were deployed before the mutex.
         $null = New-Item -Path $hydrationRoot -ItemType Directory -Force
+        $lockPath = Join-Path -Path $hydrationRoot -ChildPath 'WinGetBootstrap.lock'
+        $lockDeadline = (Get-Date).AddMinutes(10)
+        $lockStream = $null
+        while (-not $lockStream) {
+            try {
+                $lockStream = [System.IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+            } catch [System.IO.IOException] {
+                if ((Get-Date) -ge $lockDeadline) {
+                    throw "Another WinGet bootstrap did not finish in time: $($_.Exception.Message)"
+                }
+                Start-Sleep -Seconds 2
+            }
+        }
+
         $mutexName = 'Global\IntuneHydrationKit-WinGetBootstrap'
         $mutex = $null
         $mutexAcquired = $false
         try {
+            Protect-WinGetBootstrapLock -Path $lockPath
             $mutex = New-WinGetBootstrapMutex -Name $mutexName
             try {
                 $mutexAcquired = $mutex.WaitOne([TimeSpan]::FromMinutes(10))
@@ -320,6 +354,9 @@ function Get-WinGetExecutablePath {
             if ($mutex) {
                 $mutex.Dispose()
             }
+            if ($lockStream) {
+                $lockStream.Dispose()
+            }
         }
     }
 
@@ -376,8 +413,7 @@ function Test-WinGetUpgradeAvailable {
     }
 
     if ($listExitCode -ne 0) {
-        $null = Write-RemediationLog -Message "Upgrade lookup for $PackageIdentifier failed with exit code $listExitCode." -Level 'WARN'
-        return $false
+        throw "Upgrade lookup for $PackageIdentifier failed with exit code $listExitCode."
     }
 
     # A successful list prints a header, a dash separator, and one or more package rows.
@@ -396,7 +432,15 @@ Write-RemediationLog -Message "Checking allowlisted packages for upgrades in $sc
 $completedUpgrades = [System.Collections.Generic.List[string]]::new()
 $failedUpgrades = [System.Collections.Generic.List[string]]::new()
 foreach ($packageIdentifier in $packageIdentifiers) {
-    if (-not (Test-WinGetUpgradeAvailable -PackageIdentifier $packageIdentifier)) {
+    $upgradeAvailable = $false
+    try {
+        $upgradeAvailable = Test-WinGetUpgradeAvailable -PackageIdentifier $packageIdentifier
+    } catch {
+        $failedUpgrades.Add("$packageIdentifier (lookup)")
+        Write-RemediationLog -Message "Upgrade lookup failed for ${packageIdentifier}: $($_.Exception.Message)" -Level 'ERROR'
+        continue
+    }
+    if (-not $upgradeAvailable) {
         continue
     }
 
