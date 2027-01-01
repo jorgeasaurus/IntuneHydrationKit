@@ -63,10 +63,10 @@ These counts reflect the bundled template set at the time of the latest validate
 | Compliance Policies | 11 | Multi-platform compliance (Windows, macOS, iOS, Android, Linux), including Windows and macOS custom compliance policies |
 | App Protection | 8 | MAM policies following [Microsoft's App Protection Framework](https://learn.microsoft.com/en-us/intune/intune-service/apps/app-protection-framework) (Level 1-3 for iOS and Android) |
 | Mobile Apps | 8 | Bundled legacy mobile app templates (macOS Edge, macOS M365 Apps, Windows M365 Apps, plus Windows Store templates for Adobe Acrobat Reader DC, Company Portal, PowerShell, Spotify, and WhatsApp) |
-| WinGet Win32 Apps | 28 | [Bundled Windows WinGet app catalog](#windows-winget-app-catalog) packaged as Intune Win32 apps |
+| WinGet Win32 Apps | 29 | [Bundled Windows WinGet app catalog](#windows-winget-app-catalog) packaged as Intune Win32 apps |
 | Windows Remediations | 2 | Unassigned Windows remediation script packages (Disk Cleanup, Time Synchronization) with bundled detection and remediation scripts; skipped when Windows Enterprise E3/E5, Education A3/A5, or VDA licensing is missing |
 | Notification Templates | 3 | Compliance notification message templates (First Alert, Second Alert, Final Alert) |
-| Enrollment Profiles | 6 | Autopilot deployment profiles, Enrollment Status Page, Autopilot device preparation, and Apple ADE profiles for iOS/iPadOS and macOS (skipped when no Apple Business Manager enrollment token is configured) |
+| Enrollment Profiles | 6 | Autopilot deployment profiles, Enrollment Status Page, Autopilot device preparation, and Apple ADE profiles for iOS/iPadOS and macOS (skipped when no Apple Business Manager enrollment token is configured). The default Enrollment Status Page keeps `SkipUserStatusPage=0`, which blocks required Win32 apps on userless devices (bulk provisioning package or shared devices) because the device stays in the AccountSetup phase. For those devices, use an ESP with `SkipUserStatusPage` set to `1`, or exclude them from the default ESP |
 | Cloud PKI Certificates | 14 | [Microsoft Cloud PKI](https://learn.microsoft.com/en-us/intune/cloud-pki/) root and issuing CA, plus unassigned trusted root certificate, trusted issuing CA certificate, and SCEP user certificate profiles for Windows, macOS, iOS/iPadOS, and Android Enterprise fully managed. Requires the Cloud PKI license; skipped when it is missing |
 | Conditional Access | 23 | [Starter pack policy templates](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policy-common) (created disabled) |
 | Windows Updates | 4 | Unassigned Windows feature update policies pinning Windows 11 25H2 and 26H2, plus Windows quality update policies (standard and hotpatch). Need a Windows license with the Windows Autopatch entitlement (Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 F3, or Microsoft 365 Business Premium) and are skipped without one. Hotpatch also needs Windows 11 Enterprise 24H2 or later with virtualization-based security (VBS) running |
@@ -117,6 +117,8 @@ Existing kit-tagged filters with matching names are skipped; importing updated t
 The bundled macOS baseline is OpenIntuneBaseline v2.0-beta (16 settings catalog policies and 3 compliance policies), pinned to upstream commit `2825a66` on the `macos-v2.0-beta` branch. Every macOS settings catalog name changed from `MacOS - OIB - <Area> - v1.0` to `MacOS - OIB - SC - <Area> - v2.0`, so this version neither updates nor deletes the 17 v1.0 settings catalog policies. To remove them, run `-Delete -OpenIntuneBaseline -Platform macOS` with module version 1.6.2 or earlier before you upgrade, or delete them in the Intune admin center. The 3 compliance policies keep their v1.0 names. See the CHANGELOG for the full name map.
 
 The v2.0 `MacOS - OIB - SC - Updates - D - Update Configuration - v2.0` policy uses the same DDM setting (`ddm-latestsoftwareupdate`) as the macOS Apple Software Updates policies. Assign only one of them to a device, because Intune reports a conflict when two policies configure the same setting on a device.
+
+Do not assign the Microsoft Defender for Endpoint security baseline to the same devices as the OpenIntuneBaseline Defender, Attack Surface Reduction, or Internet Explorer policies, or the BitLocker startup PIN policy. Those Windows policies overlap, and Intune reports assignment conflicts.
 
 ### Deletion Safety
 
@@ -378,6 +380,7 @@ WinGet-backed Windows app hydration has a few additional prerequisites beyond Gr
 | Notepad++ | Don Ho | `Notepad++.Notepad++` |
 | Notion | Notion Labs Inc. | `Notion.Notion` |
 | Power BI Desktop | Microsoft Corporation | `Microsoft.PowerBI` |
+| PsTools Suite | Sysinternals | `Microsoft.Sysinternals.PsTools` |
 | PuTTY | Simon Tatham | `PuTTY.PuTTY` |
 | ShareX | ShareX Team | `ShareX.ShareX` |
 | Slack | Slack Technologies Inc. | `SlackTechnologies.Slack` |

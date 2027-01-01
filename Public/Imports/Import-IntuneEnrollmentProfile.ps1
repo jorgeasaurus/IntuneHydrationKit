@@ -56,7 +56,7 @@ function Import-IntuneEnrollmentProfile {
     }
 
     $results = @()
-    $templateFiles = Get-FilteredTemplates -Path $TemplatePath -Platform $Platform -FilterMode 'Prefix' -ResourceType "enrollment template"
+    $templateFiles = Get-FilteredTemplates -Path $TemplatePath -Platform $Platform -FilterMode 'Prefix' -ResourceType "enrollment"
 
     if ((-not $templateFiles -or $templateFiles.Count -eq 0) -and -not $RemoveExisting) {
         Write-Warning "No $Platform enrollment templates found."
@@ -85,7 +85,7 @@ function Import-IntuneEnrollmentProfile {
         }
 
         if ($includeMacOSEnrollment) {
-            $macOSTemplateFiles = @(Get-FilteredTemplates -Path $TemplatePath -Platform @('macOS') -FilterMode 'Prefix' -ResourceType "enrollment template")
+            $macOSTemplateFiles = @(Get-FilteredTemplates -Path $TemplatePath -Platform @('macOS') -FilterMode 'Prefix' -ResourceType "enrollment")
             $macOSKnownTemplateNames = if ($macOSTemplateFiles.Count -gt 0) {
                 Get-TemplateDisplayNames -TemplateFiles $macOSTemplateFiles
             } else {
@@ -108,7 +108,7 @@ function Import-IntuneEnrollmentProfile {
         }
 
         if ($includeIOSEnrollment) {
-            $iOSTemplateFiles = @(Get-FilteredTemplates -Path $TemplatePath -Platform @('iOS') -FilterMode 'Prefix' -ResourceType "enrollment template")
+            $iOSTemplateFiles = @(Get-FilteredTemplates -Path $TemplatePath -Platform @('iOS') -FilterMode 'Prefix' -ResourceType "enrollment")
             $iOSKnownTemplateNames = if ($iOSTemplateFiles.Count -gt 0) {
                 Get-TemplateDisplayNames -TemplateFiles $iOSTemplateFiles
             } else {
@@ -231,6 +231,11 @@ function Import-IntuneEnrollmentProfile {
     }
 
     #region Discover and process all enrollment templates
+    # Resolve the Apple Business Manager token once per run and reuse it for every ADE profile.
+    $depTokenLookupComplete = $false
+    $depTokens = @()
+    $depTokenLookupError = $null
+
     foreach ($templateFile in $templateFiles) {
         try {
             $template = Get-Content -Path $templateFile.FullName -Raw -ErrorAction Stop |
@@ -286,7 +291,35 @@ function Import-IntuneEnrollmentProfile {
             }
 
             { $_ -in @('#microsoft.graph.depMacOSEnrollmentProfile', '#microsoft.graph.depIOSEnrollmentProfile') } {
-                $results += Import-HydrationDepEnrollmentProfile -Template $template -ProfileName $profileName -TemplateBaseName $templateBaseName -TemplateFile $templateFile.FullName
+                if (-not $depTokenLookupComplete) {
+                    try {
+                        # Get-GraphPagedResults returns a comma-wrapped array; assign it directly so an
+                        # empty token list stays empty instead of becoming a one-item nested array.
+                        $depTokenResult = Get-GraphPagedResults -Uri "beta/deviceManagement/depOnboardingSettings"
+                        $depTokens = @($depTokenResult | Where-Object { $null -ne $_ })
+                    } catch {
+                        $depTokenLookupError = $_
+                    }
+                    $depTokenLookupComplete = $true
+
+                    if (-not $depTokenLookupError -and $depTokens.Count -eq 0) {
+                        Write-HydrationLog -Message "  Skipped: Apple ADE enrollment profiles - No Apple Business Manager (DEP) token configured" -Level Warning
+                    }
+                }
+
+                $isIOSProfile = $odataType -eq '#microsoft.graph.depIOSEnrollmentProfile'
+                $depResultType = if ($isIOSProfile) { 'IOSDEPEnrollmentProfile' } else { 'MacOSDEPEnrollmentProfile' }
+
+                if ($depTokenLookupError) {
+                    $errorDetail = Get-GraphErrorDetail -ErrorRecord $depTokenLookupError
+                    $errMessage = $errorDetail.Message
+                    Write-HydrationLog -Message "  Failed: $profileName - $errMessage" -Level Warning
+                    $results += New-HydrationResult -Name $profileName -TemplatePath $templateFile.FullName -Type $depResultType -Action 'Failed' -Status $errMessage -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
+                } elseif ($depTokens.Count -eq 0) {
+                    $results += New-HydrationResult -Name $profileName -TemplatePath $templateFile.FullName -Type $depResultType -Action 'Skipped' -Status 'No DEP token configured'
+                } else {
+                    $results += Import-HydrationDepEnrollmentProfile -Template $template -ProfileName $profileName -TemplateBaseName $templateBaseName -TemplateFile $templateFile.FullName -DepTokens $depTokens
+                }
             }
 
             '#microsoft.graph.deviceManagementConfigurationPolicy' {
