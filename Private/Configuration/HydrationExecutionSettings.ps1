@@ -507,7 +507,7 @@ function Resolve-HydrationFileExecutionSetting {
     [OutputType([hashtable])]
     param(
         [Parameter(Mandatory)]
-        [hashtable]$BoundParameters,
+        [System.Collections.IDictionary]$BoundParameters,
 
         [Parameter(Mandatory)]
         [System.Management.Automation.PSCmdlet]$CommandRuntime
@@ -575,7 +575,7 @@ function Resolve-HydrationParameterExecutionSetting {
     [OutputType([hashtable])]
     param(
         [Parameter(Mandatory)]
-        [hashtable]$BoundParameters,
+        [System.Collections.IDictionary]$BoundParameters,
 
         [Parameter()]
         [string]$DefaultEnvironment = 'Global',
@@ -661,7 +661,7 @@ function Resolve-HydrationExecutionSettings {
         [string]$ParameterSetName,
 
         [Parameter()]
-        [hashtable]$BoundParameters = @{},
+        [System.Collections.IDictionary]$BoundParameters = @{},
 
         [Parameter()]
         [string]$DefaultEnvironment = 'Global',

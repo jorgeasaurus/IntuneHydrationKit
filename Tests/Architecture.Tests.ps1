@@ -355,10 +355,11 @@ Describe 'Architecture Contracts' {
 
     Context 'Dead Code Prevention' {
         It 'Should have zero orphan Private/ functions with no AST production callers' {
-            $searchFiles = @(
-                $script:AllModuleFiles
+            $rootFiles = @(
+                $script:PublicFiles
                 Get-Item -Path (Join-Path $script:RepoRoot 'IntuneHydrationKit.psm1')
                 Get-Item -Path (Join-Path $script:RepoRoot 'IntuneHydrationKit.psd1')
+                Get-Item -Path (Join-Path $script:RepoRoot 'Invoke-IntuneHydration.ps1')
                 Get-ChildItem -Path (Join-Path $script:RepoRoot 'scripts') -Filter '*.ps1' -Recurse -File
             )
 
@@ -389,49 +390,45 @@ Describe 'Architecture Contracts' {
                 return , $ids
             }
 
-            $fileIdentifiers = @{}
-            foreach ($file in $searchFiles) {
+            $rootIdentifiers = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($file in $rootFiles) {
                 $ast = Get-ParsedFileAst -Path $file.FullName
-                $fileIdentifiers[$file.FullName] = Get-AstReferencedIdentifier -Node $ast
+                foreach ($id in (Get-AstReferencedIdentifier -Node $ast)) {
+                    [void]$rootIdentifiers.Add($id)
+                }
+            }
+
+            $privateFuncIds = [System.Collections.Generic.Dictionary[string, System.Collections.Generic.HashSet[string]]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            $privateFuncFile = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($privateFile in $script:PrivateFiles) {
+                foreach ($fn in (Get-TopLevelFunctionAst -Path $privateFile.FullName)) {
+                    $privateFuncIds[$fn.Name] = Get-AstReferencedIdentifier -Node $fn.Body
+                    $privateFuncFile[$fn.Name] = $privateFile.Name
+                }
+            }
+
+            # Traverse reachability transitively from production entry roots so dead cycles in Private/ are caught
+            $reachable = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            $queue = [System.Collections.Generic.Queue[string]]::new()
+            foreach ($funcName in $privateFuncIds.Keys) {
+                if ($rootIdentifiers.Contains($funcName) -and $reachable.Add($funcName)) {
+                    $queue.Enqueue($funcName)
+                }
+            }
+
+            while ($queue.Count -gt 0) {
+                $current = $queue.Dequeue()
+                foreach ($ref in $privateFuncIds[$current]) {
+                    if ($privateFuncIds.ContainsKey($ref) -and $reachable.Add($ref)) {
+                        $queue.Enqueue($ref)
+                    }
+                }
             }
 
             $orphans = [System.Collections.Generic.List[string]]::new()
-            foreach ($privateFile in $script:PrivateFiles) {
-                $topLevelFunctions = @(Get-TopLevelFunctionAst -Path $privateFile.FullName)
-                $functionIdentifiers = @{}
-                foreach ($fn in $topLevelFunctions) {
-                    $functionIdentifiers[$fn.Name] = Get-AstReferencedIdentifier -Node $fn.Body
-                }
-
-                foreach ($fn in $topLevelFunctions) {
-                    $funcName = $fn.Name
-                    $hasCaller = $false
-
-                    foreach ($entry in $fileIdentifiers.GetEnumerator()) {
-                        if ($entry.Key -eq $privateFile.FullName) {
-                            continue
-                        }
-                        if ($entry.Value.Contains($funcName)) {
-                            $hasCaller = $true
-                            break
-                        }
-                    }
-
-                    if (-not $hasCaller) {
-                        foreach ($otherFn in $topLevelFunctions) {
-                            if ($otherFn.Name -eq $funcName) {
-                                continue
-                            }
-                            if ($functionIdentifiers[$otherFn.Name].Contains($funcName)) {
-                                $hasCaller = $true
-                                break
-                            }
-                        }
-                    }
-
-                    if (-not $hasCaller) {
-                        $orphans.Add("$funcName ($($privateFile.Name))")
-                    }
+            foreach ($funcName in ($privateFuncIds.Keys | Sort-Object)) {
+                if (-not $reachable.Contains($funcName)) {
+                    $orphans.Add("$funcName ($($privateFuncFile[$funcName]))")
                 }
             }
 
