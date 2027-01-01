@@ -19,30 +19,43 @@ Invoke-IntuneHydration [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm]
 
 ### SettingsFile
 ```
-Invoke-IntuneHydration [-SettingsPath] <String> [-Delete] [-Force] [-Platform <String[]>]
- [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Invoke-IntuneHydration [-SettingsPath] <String> [-AccessToken <SecureString>] [-Delete] [-Force]
+ [-Platform <String[]>] [-ImportPrefix <String>] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm]
+ [<CommonParameters>]
+```
+
+### AccessToken
+```
+Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] -AccessToken <SecureString>
+ [-Environment <String>] [-Create] [-Delete] [-Force] [-VerboseOutput] [-OpenIntuneBaseline]
+ [-ComplianceTemplates] [-AppProtection] [-NotificationTemplates] [-EnrollmentProfiles] [-DynamicGroups]
+ [-StaticGroups] [-DeviceFilters] [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates]
+ [-SecurityBaselines] [-CloudPki] [-MaintenanceWindows] [-Remediations] [-EndpointPrivilegeManagement]
+ [-WindowsUpdates] [-All] [-Platform <String[]>] [-ReportOutputPath <String>] [-ReportFormats <String[]>]
+ [-ImportPrefix <String>] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ### ServicePrincipal
 ```
 Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] -ClientId <String>
- -ClientSecret <SecureString> [-Environment <String>] [-Create] [-Delete] [-Force] [-OpenIntuneBaseline]
- [-ComplianceTemplates] [-AppProtection] [-NotificationTemplates] [-EnrollmentProfiles] [-DynamicGroups]
- [-StaticGroups] [-DeviceFilters] [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-SecurityBaselines]
- [-Remediations] [-MaintenanceWindows] [-EndpointPrivilegeManagement] [-WindowsUpdates] [-CloudPki] [-All]
- [-Platform <String[]>] [-ReportOutputPath <String>] [-ReportFormats <String[]>]
- [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
+ -ClientSecret <SecureString> [-Environment <String>] [-Create] [-Delete] [-Force] [-VerboseOutput]
+ [-OpenIntuneBaseline] [-ComplianceTemplates] [-AppProtection] [-NotificationTemplates] [-EnrollmentProfiles]
+ [-DynamicGroups] [-StaticGroups] [-DeviceFilters] [-ConditionalAccess] [-MobileApps] [-CISBaselines]
+ [-AppleUpdates] [-SecurityBaselines] [-CloudPki] [-MaintenanceWindows] [-Remediations]
+ [-EndpointPrivilegeManagement] [-WindowsUpdates] [-All] [-Platform <String[]>] [-ReportOutputPath <String>]
+ [-ReportFormats <String[]>] [-ImportPrefix <String>] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm]
+ [<CommonParameters>]
 ```
 
 ### Interactive
 ```
 Invoke-IntuneHydration -TenantId <String> [-TenantName <String>] [-Interactive] [-Environment <String>]
- [-Create] [-Delete] [-Force] [-OpenIntuneBaseline] [-ComplianceTemplates] [-AppProtection]
+ [-Create] [-Delete] [-Force] [-VerboseOutput] [-OpenIntuneBaseline] [-ComplianceTemplates] [-AppProtection]
  [-NotificationTemplates] [-EnrollmentProfiles] [-DynamicGroups] [-StaticGroups] [-DeviceFilters]
- [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-SecurityBaselines] [-Remediations] [-MaintenanceWindows]
- [-EndpointPrivilegeManagement] [-WindowsUpdates] [-CloudPki] [-All]
- [-Platform <String[]>] [-ReportOutputPath <String>]
- [-ReportFormats <String[]>] [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
+ [-ConditionalAccess] [-MobileApps] [-CISBaselines] [-AppleUpdates] [-SecurityBaselines] [-CloudPki]
+ [-MaintenanceWindows] [-Remediations] [-EndpointPrivilegeManagement] [-WindowsUpdates] [-All]
+ [-Platform <String[]>] [-ReportOutputPath <String>] [-ReportFormats <String[]>] [-ImportPrefix <String>]
+ [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -55,9 +68,11 @@ Interactive TUI Mode: Call without arguments to launch the console wizard
 2.
 Settings File Mode: Use -SettingsPath to load all configuration from a JSON file
 3.
-Parameter Mode: Use -Interactive or -ClientId/-ClientSecret with other parameters
+Parameter Mode: Use -Interactive, -ClientId/-ClientSecret or -AccessToken with other parameters
 
-These modes cannot be mixed - choose one.
+These modes cannot be mixed - choose one. The one exception is -AccessToken, which a settings file
+with authentication.mode 'accessToken' requires, because a token is never read from the file.
+The token's tenant (tid claim) must equal the tenant ID, or the run stops before connecting.
 
 ## EXAMPLES
 
@@ -123,12 +138,41 @@ Invoke-IntuneHydration `
 
 Dry-run delete mode with interactive authentication.
 
+### EXAMPLE 7
+```
+Invoke-IntuneHydration `
+	-SettingsPath ./settings.json `
+	-AccessToken $token
+```
+
+Run a settings file whose authentication.mode is 'accessToken' with a token (SecureString) minted elsewhere.
+
+### EXAMPLE 8
+```
+Invoke-IntuneHydration `
+	-TenantId "00000000-0000-0000-0000-000000000000" `
+	-AccessToken $token `
+	-Create `
+	-DeviceFilters
+```
+
+Run with access token authentication and specific imports enabled.
+
+### EXAMPLE 9
+```
+Invoke-IntuneHydration `
+	-SettingsPath ./settings.json `
+	-ImportPrefix '[smokeps] '
+```
+
+Run a settings file with its own name prefix, leaving objects without that prefix alone.
+
 ## PARAMETERS
 
 ### -SettingsPath
 Path to the settings JSON file.
 Use this for settings file-based invocation.
-Cannot be combined with -Interactive, -ClientId, or -ClientSecret.
+Cannot be combined with -Interactive, -ClientId, or -ClientSecret. -AccessToken is accepted when the settings file sets authentication.mode to 'accessToken'.
 Omit all parameters to launch the interactive TUI instead.
 
 ```yaml
@@ -149,7 +193,7 @@ Required for parameter-based invocation.
 
 ```yaml
 Type: String
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: True
@@ -164,7 +208,7 @@ Tenant name for display purposes (e.g., contoso.onmicrosoft.com)
 
 ```yaml
 Type: String
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -222,13 +266,31 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
+### -AccessToken
+Microsoft Graph access token (SecureString) for access token authentication, for example one minted
+by a pipeline through a federated credential. Required with -SettingsPath when the settings file sets
+authentication.mode to 'accessToken', and an error with any other mode. The token is not refreshed,
+is never read from the settings file, and is never written to logs or reports.
+
+```yaml
+Type: SecureString
+Parameter Sets: AccessToken, SettingsFile
+Aliases:
+
+Required: True for AccessToken, False for SettingsFile
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
 ### -Environment
 Azure cloud environment.
 Valid values: Global, USGov, USGovDoD, Germany, China
 
 ```yaml
 Type: String
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -243,7 +305,7 @@ Enable creation of configurations
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -258,7 +320,7 @@ Enable deletion of kit-created configurations
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: SettingsFile, ServicePrincipal, Interactive
+Parameter Sets: SettingsFile, ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -273,7 +335,22 @@ Skip confirmation prompt when running in delete mode (available for both setting
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: SettingsFile, ServicePrincipal, Interactive
+Parameter Sets: SettingsFile, ServicePrincipal, Interactive, AccessToken
+Aliases:
+
+Required: False
+Position: Named
+Default value: False
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -VerboseOutput
+Enable verbose logging output
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -288,7 +365,7 @@ Process OpenIntuneBaseline policies
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -303,7 +380,7 @@ Process compliance policy templates
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -318,7 +395,7 @@ Process app protection policies
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -333,7 +410,7 @@ Process notification templates
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -348,7 +425,7 @@ Process enrollment profiles (Windows Autopilot, ESP, Device Preparation, and App
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -363,7 +440,7 @@ Process dynamic groups
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -378,7 +455,7 @@ Process static (assigned) groups
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -393,7 +470,7 @@ Process device filters
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -408,7 +485,7 @@ Process Conditional Access starter pack policies
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -423,7 +500,7 @@ Process mobile app templates
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -438,7 +515,7 @@ Process bundled CIS baseline policies.
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -453,7 +530,7 @@ Process Apple declarative device management (DDM) software update policies for m
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -469,7 +546,7 @@ The Defender for Endpoint baseline is skipped when the tenant has no Defender fo
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -484,7 +561,7 @@ Process the Microsoft Cloud PKI root and issuing CA with trusted certificate and
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -499,7 +576,7 @@ Process Windows remediation script packages (device health scripts).
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -515,7 +592,7 @@ Skipped when the tenant has no Endpoint Privilege Management add-on, Microsoft I
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -530,7 +607,7 @@ Process Windows update maintenance window policies (Windows 11 24H2 with KB50771
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -546,7 +623,7 @@ Policies are created unassigned and need a Windows license with the Windows Auto
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -561,7 +638,7 @@ Enable all targets
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -575,12 +652,11 @@ Accept wildcard characters: False
 Filter imports by platform.
 Valid values: Windows, macOS, iOS, Android, Linux, All.
 Defaults to 'All' which imports resources for all platforms.
-This affects: ComplianceTemplates, DeviceFilters, AppProtection, MobileApps, EnrollmentProfiles, OpenIntuneBaseline, Remediations, WindowsUpdates.
-Cross-platform resources (DynamicGroups, StaticGroups, ConditionalAccess, NotificationTemplates) are not filtered.
+Platform-scoped imports are pruned by the workload plan. Platform-neutral imports (ConditionalAccess, NotificationTemplates) are unaffected during create runs, and skipped during platform-scoped delete runs.
 
 ```yaml
 Type: String[]
-Parameter Sets: SettingsFile, ServicePrincipal, Interactive
+Parameter Sets: SettingsFile, ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -595,7 +671,7 @@ Output directory for reports
 
 ```yaml
 Type: String
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False
@@ -610,7 +686,26 @@ Report formats to generate (markdown, json)
 
 ```yaml
 Type: String[]
-Parameter Sets: ServicePrincipal, Interactive
+Parameter Sets: ServicePrincipal, Interactive, AccessToken
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -ImportPrefix
+Name prefix for the run, a bracketed tag and one space such as '[smokeps] '. Overrides options.importPrefix
+of a settings file. Defaults to '[IHD] '. With any other prefix the run is strict: an existing object counts as
+already created, or as a delete candidate, only when its name starts with exactly this prefix, so unprefixed
+and '[IHD] ' objects are never skipped over, changed or deleted. Mobile apps and WinGet apps are the
+exception: they use the tag as a suffix, such as 'App name - [smokeps]', and match only that exact suffixed name.
+
+```yaml
+Type: String
+Parameter Sets: SettingsFile, ServicePrincipal, Interactive, AccessToken
 Aliases:
 
 Required: False

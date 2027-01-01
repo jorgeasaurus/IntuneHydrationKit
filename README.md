@@ -47,29 +47,29 @@ The Intune Hydration Kit is a PowerShell module that bootstraps Microsoft Intune
 
 ### What Gets Created
 
-These counts reflect the bundled template set at the time of the latest validated release and may change as templates are added or revised.
+These counts reflect the bundled templates in module version 1.6.3 and may change as templates are added or revised.
 
 | Category | Count | Description |
 | ---------- | ------- | ------------- |
 | Dynamic Groups | 62 | Device and user targeting groups (OS, manufacturer, Autopilot, ownership, VMs, join type, license-based) |
 | Static Groups | 5 | Update ring groups (Pilot, UAT) and Autopilot device preparation group |
 | Device Filters | 44 | Platform, OS-version, architecture, manufacturer, VM, and join-type filters (Windows, macOS, iOS, Android) |
-| OpenIntuneBaseline | 110 | [OpenIntuneBaseline](https://github.com/jorgeasaurus/OpenIntuneBaseline) policies (Windows, macOS, iOS, Android) - bundled, no download required |
+| OpenIntuneBaseline | 110 | [OpenIntuneBaseline](https://github.com/jorgeasaurus/OpenIntuneBaseline) policies (Windows, Windows 365, macOS, iOS, and BYOD app protection for iOS and Android) - bundled, no download required |
 | Apple Software Updates | 4 | Apple declarative device management (DDM) software update policies for macOS and iOS/iPadOS: enforce the latest version, or a targeted version by a deadline. Targeted-version templates are skipped until you fill in their `REPLACE_*` placeholders |
 | Security Baselines | 2 | Microsoft security baselines for Microsoft 365 Apps for Enterprise (Version 2512) and Microsoft Defender for Endpoint (Version 24H1) with Microsoft default values, linked to their baseline templates (Windows). The Defender for Endpoint baseline is skipped when the tenant has no Defender for Endpoint license |
 | Endpoint Privilege Management | 2 | Windows EPM elevation settings (EPM on, deny elevation requests that match no rule) and a user-confirmed elevation rule for one file. Requires the EPM add-on, Intune Suite, or Microsoft 365 E5; skipped when no such license is found. The rule template is skipped until you fill in its `REPLACE_*` placeholders |
 | Maintenance Windows | 2 | Windows update maintenance windows (Intune **Maintenance windows** template): a weekly Sunday overnight install and restart window, and a monthly fourth-Saturday window for all update actions. Covers quality, feature, hotpatch, driver, and firmware updates. Requires Windows 11, version 24H2 with KB5077181 (build 26100.7840) or later |
 | CIS Baselines | 724 | Bundled [IntuneBaselines](https://github.com/jorgeasaurus/IntuneBaselines) CIS benchmark-derived policies across Windows, macOS, iOS, Android, Edge, Chrome, and related administrative template workloads |
 | Compliance Policies | 11 | Multi-platform compliance (Windows, macOS, iOS, Android, Linux), including Windows and macOS custom compliance policies |
-| App Protection | 8 | MAM policies following [Microsoft's App Protection Framework](https://learn.microsoft.com/en-us/intune/intune-service/apps/app-protection-framework) (Level 1-3 for iOS and Android) |
+| App Protection | 8 | Two baseline MAM policies (iOS and Android) plus Level 1-3 policies following [Microsoft's App Protection Framework](https://learn.microsoft.com/en-us/intune/intune-service/apps/app-protection-framework) |
 | Mobile Apps | 8 | Bundled legacy mobile app templates (macOS Edge, macOS M365 Apps, Windows M365 Apps, plus Windows Store templates for Adobe Acrobat Reader DC, Company Portal, PowerShell, Spotify, and WhatsApp) |
-| WinGet Win32 Apps | 29 | [Bundled Windows WinGet app catalog](#windows-winget-app-catalog) packaged as Intune Win32 apps |
+| WinGet Win32 Apps | 29 | [Bundled Windows WinGet app catalog](#windows-winget-app-catalog) packaged as Intune Win32 apps, including PsTools Suite |
 | Windows Remediations | 2 | Unassigned Windows remediation script packages (Disk Cleanup, Time Synchronization) with bundled detection and remediation scripts; skipped when Windows Enterprise E3/E5, Education A3/A5, or VDA licensing is missing |
 | Notification Templates | 3 | Compliance notification message templates (First Alert, Second Alert, Final Alert) |
 | Enrollment Profiles | 6 | Autopilot deployment profiles, Enrollment Status Page, Autopilot device preparation, and Apple ADE profiles for iOS/iPadOS and macOS (skipped when no Apple Business Manager enrollment token is configured). The default Enrollment Status Page template has no `SkipUserStatusPage` field. Userless devices (bulk provisioning package or shared devices) can stay in the AccountSetup phase, which blocks required Win32 apps. Exclude those devices from the default ESP, or deploy a custom OMA-URI profile that sets `./Device/Vendor/MSFT/DMClient/Provider/MS DM Server/FirstSyncStatus/SkipUserStatusPage` to Boolean `true`. Microsoft Learn documents that node as a device-scope bool that skips the MDM user progress page after Microsoft Entra join ([DMClient CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/dmclient-csp)). |
 | Cloud PKI Certificates | 14 | [Microsoft Cloud PKI](https://learn.microsoft.com/en-us/intune/cloud-pki/) root and issuing CA, plus unassigned trusted root certificate, trusted issuing CA certificate, and SCEP user certificate profiles for Windows, macOS, iOS/iPadOS, and Android Enterprise fully managed. Requires the Cloud PKI license; skipped when it is missing |
 | Conditional Access | 23 | [Starter pack policy templates](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policy-common) (created disabled) |
-| Windows Updates | 4 | Unassigned Windows feature update policies pinning Windows 11 25H2 and 26H2, plus Windows quality update policies (standard and hotpatch). Need a Windows license with the Windows Autopatch entitlement (Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 F3, or Microsoft 365 Business Premium) and are skipped without one. Hotpatch also needs Windows 11 Enterprise 24H2 or later with virtualization-based security (VBS) running |
+| Windows Updates | 4 | Unassigned Windows feature update policies pinning Windows 11 25H2 and 26H2, plus Windows quality update policies (standard and hotpatch). Need a Windows license with the Windows Autopatch entitlement (Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 F3, Microsoft 365 Business Premium, or Windows VDA E3/E5) and are skipped without one. Hotpatch also needs Windows 11 Enterprise 24H2 or later with virtualization-based security (VBS) running |
 
 #### Cloud PKI and SCEP Certificate Profiles
 
@@ -95,7 +95,7 @@ To attach them to a compliance policy's scheduled actions in the Microsoft Intun
 
 ## Important Warnings
 
-> **⚠️ READ BEFORE USE**
+> **READ BEFORE USE**
 
 ### This Tool Can Modify Your Production Environment
 
@@ -147,8 +147,8 @@ When using delete mode (`-Delete` parameter or `"delete": true` in settings), th
 ## Features
 
 - **`[IHD]` Name Markers** - Most imported objects are prefixed with `[IHD]`; mobile apps and WinGet apps append ` - [IHD]` and also rely on hydration markers for ownership
-- **Batch API Operations** - Groups, policies, filters, and apps use batched Graph API calls (up to 10 per batch) for ~61% faster execution
-- **Retry-After Throttle Handling** - Automatic retry with `Retry-After` header support on 429/503 Graph API responses
+- **Batch API Operations** - Groups, policies, filters, and apps use batched Graph API calls (up to 10 per batch)
+- **Retry-After Throttle Handling** - Retries HTTP 429 responses, and HTTP 5xx responses on deletes, using `Retry-After` when Graph sends it. A create that gets a 5xx or no response is looked up in the tenant first; only a 503 whose object is absent is sent again
 - **Bundled Baselines** - OpenIntuneBaseline and CIS baseline templates are included in the module (no external download required)
 - **Idempotent** - Safe to run multiple times; skips existing configurations
 - **Dry-Run Mode** - Preview selected TUI workloads before applying; automation can use PowerShell `-WhatIf`
@@ -160,6 +160,7 @@ When using delete mode (`-Delete` parameter or `"delete": true` in settings), th
 - **Elapsed Time Tracking** - Final summary output and reports include total hydration time
 - **Summary Reports** - Markdown and JSON reports of all changes
 - **WinGet Win32 Apps** - Windows app hydration backed by bundled WinGet templates and packaged into Intune Win32 apps without requiring `IntuneWinAppUtil.exe`
+- **WinGet Bootstrap** - SYSTEM setup uses native ARM64 App Installer and VC++ runtime on Windows on ARM (x64 fallback), serializes with `%ProgramFiles%\IntuneHydrationKit\WinGetBootstrap.lock`, and accepts a downloaded installer only when it has a valid Microsoft Corporation Authenticode signature
 
 ---
 
@@ -175,6 +176,8 @@ When using delete mode (`-Delete` parameter or `"delete": true` in settings), th
 Install-Module Microsoft.Graph.Authentication -Scope CurrentUser
 ```
 
+The module manifest requires `Microsoft.Graph.Authentication` 2.0.0 or later.
+
 > **Note:** This module uses `Invoke-MgGraphRequest` for all Graph API calls, so only the Authentication module is required.
 
 ### Required Permissions
@@ -183,7 +186,7 @@ For interactive runs, use a Global Administrator account. Intune Graph APIs can 
 
 Why: Microsoft documents that Intune Graph access requires both Graph permission scopes and user role permissions. Microsoft also documents that after PIM activates a role, downstream application access can lag or remain cached depending on the application architecture. In practice, Intune's Graph backend can return 401/403 for PIM-elevated Global Administrator sessions while a permanently assigned Global Administrator works.
 
-The authenticated user/app also needs these Microsoft Graph permissions:
+The authenticated user/app also needs these Microsoft Graph permissions. `Connect-IntuneHydration` with no `-Scopes` requests the default set below. `Invoke-IntuneHydration` requests only the scopes its selected workloads need, plus `Organization.Read.All` and `LicenseAssignment.Read.All`. An unfiltered `-All` run requests every scope below except `DeviceManagementManagedDevices.ReadWrite.All`, plus `DeviceManagementCloudCA.ReadWrite.All`.
 
 - `DeviceManagementConfiguration.ReadWrite.All`
 - `DeviceManagementServiceConfig.ReadWrite.All`
@@ -198,7 +201,7 @@ The authenticated user/app also needs these Microsoft Graph permissions:
 - `LicenseAssignment.Read.All`
 - `Organization.Read.All`
 
-The Cloud PKI import (`-CloudPki`) also requests `DeviceManagementCloudCA.ReadWrite.All` to list and read Cloud PKI CAs. It is not part of the default scope set, so before you call `Import-IntuneCloudPki` directly, connect with `Connect-IntuneHydration -Scopes` and pass the scopes above plus `DeviceManagementCloudCA.ReadWrite.All`.
+The Cloud PKI import (`-CloudPki`) requests `DeviceManagementCloudCA.ReadWrite.All` to list and read Cloud PKI CAs. It is not part of the default scope set, so before you call `Import-IntuneCloudPki` directly, connect with `Connect-IntuneHydration -Scopes` and pass the Cloud PKI scopes (`DeviceManagementConfiguration.ReadWrite.All`, `DeviceManagementCloudCA.ReadWrite.All`, `LicenseAssignment.Read.All`, and `Organization.Read.All`).
 
 ---
 
@@ -243,7 +246,7 @@ Invoke-IntuneHydration
 
 For the first pass, choose **Dry-run create** in the TUI and select a small workload such as Device Filters. After reviewing the summary, rerun the TUI and choose **Create** for the workloads you want to apply.
 
-Use command-line parameters or settings files only when you need repeatable automation, service-principal authentication, custom report paths, custom report formats, or PowerShell `-WhatIf`.
+Use command-line parameters or settings files only when you need repeatable automation, service-principal or access-token authentication, custom report paths, custom report formats, or PowerShell `-WhatIf`.
 
 ---
 
@@ -265,6 +268,7 @@ The wizard prompts for:
 - Operation mode: create, delete, or dry-run create
 - Workload targets
 - Platform filter
+- Microsoft Graph consent prompt
 - Verbose logging
 - Final confirmation
 
@@ -315,6 +319,7 @@ Get-Help Invoke-IntuneHydration -Detailed
 | `-Interactive` | Use interactive browser-based authentication |
 | `-ClientId` | Service principal application ID |
 | `-ClientSecret` | Service principal client secret |
+| `-AccessToken` | Microsoft Graph access token (`SecureString`); required with a settings file whose `authentication.mode` is `accessToken` |
 | `-Environment` | Cloud environment (`Global`, `USGov`, `USGovDoD`, `Germany`, `China`) |
 | `-Create` | Create configurations |
 | `-Delete` | Delete kit-created configurations |
@@ -341,8 +346,10 @@ Get-Help Invoke-IntuneHydration -Detailed
 | `-Platform` | Filter supported resource types by platform |
 | `-ReportOutputPath` | Write reports to a custom folder |
 | `-ReportFormats` | Select report formats (`markdown`, `json`) |
+| `-ImportPrefix` | Name prefix for the run, such as `[smokeps] `; defaults to `[IHD] ` |
 | `-SettingsPath` | Use settings-file mode |
 | `-WhatIf` | Preview changes without applying them |
+| `-VerboseOutput` | Enable verbose logging output |
 | `-Verbose` | Emit verbose diagnostics |
 
 ---
@@ -372,6 +379,7 @@ WinGet-backed Windows app hydration has a few additional prerequisites beyond Gr
 - **App Installer / `winget.exe` on managed devices** - The generated install and uninstall wrappers call `winget.exe`. Devices need Microsoft App Installer installed so `winget.exe` can be resolved at runtime.
 - **Outbound access to app sources** - WinGet installs pull vendor installers defined in the WinGet manifest. Make sure devices can reach the package download locations required by your selected templates.
 - **No external packaging utility required** - The kit builds `.intunewin` content with the repo-owned cross-platform packager, so the operator machine does not need `IntuneWinAppUtil.exe`.
+- **SYSTEM bootstrap** - When WinGet is missing, the generated scripts install App Installer under `%ProgramFiles%\IntuneHydrationKit\WinGet`. On ARM64 they prefer the native ARM64 App Installer and VC++ runtime, with x64 as fallback. Concurrent SYSTEM runs serialize on `%ProgramFiles%\IntuneHydrationKit\WinGetBootstrap.lock`. Downloaded installers are used only when `Get-AuthenticodeSignature` reports a valid signature from Microsoft Corporation.
 
 | Display name | Publisher | Package identifier |
 |---|---|---|
@@ -521,7 +529,7 @@ Install-Module Microsoft.Graph.Authentication -Force
 #### "No active Intune license found"
 
 - Verify Intune licenses are assigned in the tenant
-- Check for INTUNE_A, INTUNE_EDU, or EMS license
+- Check for INTUNE_A, INTUNE_EDU, INTUNE_SMBIZ, or EMSPREMIUM
 
 #### Objects not being deleted
 
@@ -548,25 +556,28 @@ Repair-IntuneBaselineScopeTag
 ## Project Structure
 
 ```plaintext
-├── Public/                        # 21 exported functions
-├── Private/                       # Internal helpers
+├── Public/                        # 23 public functions; 28 exported commands
+├── Private/                       # 210 internal helpers
 ├── Templates/                     # Bundled import templates
 │   ├── AppleUpdates/
+│   ├── AppProtection/
 │   ├── Certificates/
 │   ├── CISBaselines/
-│   ├── EndpointPrivilegeManagement/
-│   ├── MaintenanceWindows/
-│   ├── OpenIntuneBaseline/
-│   ├── SecurityBaselines/
+│   ├── Compliance/
 │   ├── ConditionalAccess/
 │   ├── DynamicGroups/
+│   ├── EndpointPrivilegeManagement/
+│   ├── Enrollment/
 │   ├── Filters/
-│   ├── StaticGroups/
+│   ├── MaintenanceWindows/
 │   ├── MobileApps/
 │   ├── Notifications/
+│   ├── OpenIntuneBaseline/
 │   ├── Remediations/
+│   ├── SecurityBaselines/
+│   ├── StaticGroups/
 │   └── WindowsUpdates/
-├── Tests/                         # 144 Pester test files
+├── Tests/                         # 153 Pester test files
 ├── docs/                          # MkDocs and PlatyPS reference docs
 └── scripts/                       # Maintenance and assignment helpers
 ```

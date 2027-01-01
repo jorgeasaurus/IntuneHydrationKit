@@ -19,7 +19,7 @@ Import-IntuneEnrollmentProfile [[-TemplatePath] <String>] [[-DeviceNameTemplate]
 ```
 
 ## DESCRIPTION
-Creates Windows Autopilot deployment profiles, Enrollment Status Page configurations, Autopilot device preparation policies, and Apple Automated Device Enrollment (ADE/DEP) profiles for iOS/iPadOS and macOS when an Apple Business Manager enrollment token is configured.
+Creates Windows Autopilot deployment profiles, Enrollment Status Page configurations, Autopilot device preparation policies, and Apple Automated Device Enrollment (ADE/DEP) profiles for iOS/iPadOS and macOS when an Apple Business Manager enrollment token is configured. When no DEP token exists, the Apple ADE templates are skipped with status `No DEP token configured`.
 
 ## EXAMPLES
 
