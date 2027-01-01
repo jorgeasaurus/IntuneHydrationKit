@@ -218,7 +218,78 @@ function Get-WinGetExecutablePath {
             Select-Object -First 1
         $bootstrapArchitecture = if ($osArchitecture -eq 'ARM64') { 'arm64' } else { 'x64' }
 
-        function Protect-WinGetBootstrapLock {
+        function Test-WinGetBootstrapPrivilegedSid {
+            [CmdletBinding()]
+            param(
+                [Parameter(Mandatory)]
+                [string]$Sid
+            )
+
+            # SYSTEM, Administrators, and TrustedInstaller. Program Files is owned by TrustedInstaller.
+            return $Sid -in @(
+                'S-1-5-18',
+                'S-1-5-32-544',
+                'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
+            )
+        }
+
+        function Assert-WinGetBootstrapPathSecure {
+            [CmdletBinding()]
+            param(
+                [Parameter(Mandatory)]
+                [string]$Path
+            )
+
+            # A named mutex can be created by a standard user. The lock lives under Program Files,
+            # so refuse to use a directory or file that a non-admin can write or that they own.
+            if ($env:OS -ne 'Windows_NT') {
+                return
+            }
+
+            if (-not (Test-Path -Path $Path)) {
+                return
+            }
+
+            $acl = Get-Acl -Path $Path
+            $ownerSid = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+            if (-not (Test-WinGetBootstrapPrivilegedSid -Sid $ownerSid)) {
+                throw "The WinGet bootstrap path '$Path' is owned by '$ownerSid'. Only SYSTEM and Administrators may own it."
+            }
+
+            $writeRights = [int](
+                [System.Security.AccessControl.FileSystemRights]::Write -bor
+                [System.Security.AccessControl.FileSystemRights]::Delete -bor
+                [System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor
+                [System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor
+                [System.Security.AccessControl.FileSystemRights]::TakeOwnership
+            )
+            foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+                if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) {
+                    continue
+                }
+
+                # Inherit-only ACEs apply to children, not to this path.
+                if (($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) {
+                    continue
+                }
+
+                $identitySid = $rule.IdentityReference.Value
+                if (Test-WinGetBootstrapPrivilegedSid -Sid $identitySid) {
+                    continue
+                }
+
+                # CREATOR OWNER and OWNER RIGHTS resolve to the owner, which was already checked.
+                if ($identitySid -in @('S-1-3-0', 'S-1-3-4')) {
+                    continue
+                }
+
+                if (([int]$rule.FileSystemRights -band $writeRights) -ne 0) {
+                    throw "The WinGet bootstrap path '$Path' can be written by '$($rule.IdentityReference.Value)'."
+                }
+            }
+        }
+
+        function Protect-WinGetBootstrapPath {
             [CmdletBinding()]
             param(
                 [Parameter(Mandatory)]
@@ -226,116 +297,35 @@ function Get-WinGetExecutablePath {
             )
 
             # Standard users can read Program Files, and an open handle of theirs would block the lock.
-            # Only SYSTEM and Administrators keep access. Deployed scripts from earlier kit versions still use this file.
+            # Only SYSTEM and Administrators keep access.
             if ($env:OS -ne 'Windows_NT') {
                 return
             }
 
-            $security = New-Object -TypeName System.Security.AccessControl.FileSecurity
-            $security.SetSecurityDescriptorSddlForm('D:P(A;;FA;;;SY)(A;;FA;;;BA)', [System.Security.AccessControl.AccessControlSections]::Access)
+            $item = Get-Item -Path $Path -Force
+            if ($item.PSIsContainer) {
+                $security = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+                $sddl = 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+            } else {
+                $security = New-Object -TypeName System.Security.AccessControl.FileSecurity
+                $sddl = 'D:P(A;;FA;;;SY)(A;;FA;;;BA)'
+            }
+
+            $security.SetSecurityDescriptorSddlForm($sddl, [System.Security.AccessControl.AccessControlSections]::Access)
             Set-Acl -Path $Path -AclObject $security
         }
 
-        function Get-WinGetBootstrapAccessControlType {
-            [CmdletBinding()]
-            param(
-                [Parameter(Mandatory)]
-                [string]$TypeName
-            )
-
-            $resolvedType = $TypeName -as [type]
-            if ($null -ne $resolvedType) {
-                return $resolvedType
-            }
-
-            try {
-                $null = Add-Type -AssemblyName System.Threading.AccessControl -ErrorAction Stop
-            } catch {
-                return $null
-            }
-
-            return ($TypeName -as [type])
-        }
-
-        function Set-WinGetBootstrapMutexAccess {
-            [CmdletBinding()]
-            param(
-                [Parameter(Mandatory)]
-                [System.Threading.Mutex]$Mutex,
-
-                [Parameter(Mandatory)]
-                [System.Security.AccessControl.MutexSecurity]$MutexSecurity
-            )
-
-            # Windows PowerShell 5.1 exposes SetAccessControl on the mutex. PowerShell 7 uses the extension method.
-            if ($null -ne $Mutex.PSObject.Methods['SetAccessControl']) {
-                $Mutex.SetAccessControl($MutexSecurity)
-                return
-            }
-
-            $aclExtensions = Get-WinGetBootstrapAccessControlType -TypeName 'System.Threading.ThreadingAclExtensions'
-            if ($null -eq $aclExtensions) {
-                throw 'The WinGet bootstrap mutex access control API is not available.'
-            }
-
-            $aclExtensions::SetAccessControl($Mutex, $MutexSecurity)
-        }
-
-        function New-WinGetBootstrapMutex {
-            [CmdletBinding()]
-            param(
-                [Parameter(Mandatory)]
-                [string]$Name
-            )
-
-            # MutexSecurity is Windows-only. The generated scripts run on Windows PowerShell 5.1.
-            if ($env:OS -ne 'Windows_NT') {
-                return New-Object -TypeName System.Threading.Mutex -ArgumentList @($false, $Name)
-            }
-
-            # Restrict the Global mutex to SYSTEM and Administrators, matching the old Program Files lock file.
-            $mutexSecurity = New-Object -TypeName System.Security.AccessControl.MutexSecurity
-            $allow = [System.Security.AccessControl.AccessControlType]::Allow
-            $fullControl = [System.Security.AccessControl.MutexRights]::FullControl
-            foreach ($sidValue in @('S-1-5-18', 'S-1-5-32-544')) {
-                $sid = New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $sidValue
-                $rule = New-Object -TypeName System.Security.AccessControl.MutexAccessRule -ArgumentList @($sid, $fullControl, $allow)
-                $mutexSecurity.AddAccessRule($rule)
-            }
-
-            $createdNew = $false
-            # Windows PowerShell 5.1 can pass MutexSecurity to the constructor. PowerShell 7 removed that overload.
-            $securityConstructor = [System.Threading.Mutex].GetConstructor(@(
-                    [bool],
-                    [string],
-                    [bool].MakeByRefType(),
-                    [System.Security.AccessControl.MutexSecurity]
-                ))
-            if ($null -ne $securityConstructor) {
-                $mutex = [System.Threading.Mutex]::new($false, $Name, [ref]$createdNew, $mutexSecurity)
-            } else {
-                $mutexAclType = Get-WinGetBootstrapAccessControlType -TypeName 'System.Threading.MutexAcl'
-                if ($null -ne $mutexAclType) {
-                    $mutex = $mutexAclType::Create($false, $Name, [ref]$createdNew, $mutexSecurity)
-                } else {
-                    $mutex = New-Object -TypeName System.Threading.Mutex -ArgumentList $false, $Name, ([ref]$createdNew)
-                    Set-WinGetBootstrapMutexAccess -Mutex $mutex -MutexSecurity $mutexSecurity
-                    return $mutex
-                }
-            }
-
-            if (-not $createdNew) {
-                # Fail if this identity cannot restrict a mutex that another process created first.
-                Set-WinGetBootstrapMutexAccess -Mutex $mutex -MutexSecurity $mutexSecurity
-            }
-
-            return $mutex
-        }
-
         # Intune can run two scripts at the same time, and both use these folders.
-        # The Program Files lock still coordinates with kit scripts that were deployed before the mutex.
-        $null = New-Item -Path $hydrationRoot -ItemType Directory -Force
+        # An exclusive open of this Program Files lock serializes those runs. A named global mutex is
+        # not used, because a standard user can create that mutex first and block SYSTEM.
         $lockPath = Join-Path -Path $hydrationRoot -ChildPath 'WinGetBootstrap.lock'
+        Assert-WinGetBootstrapPathSecure -Path $programFilesRoot
+        Assert-WinGetBootstrapPathSecure -Path $hydrationRoot
+        Assert-WinGetBootstrapPathSecure -Path $lockPath
+        $null = New-Item -Path $hydrationRoot -ItemType Directory -Force
+        Protect-WinGetBootstrapPath -Path $hydrationRoot
+        Assert-WinGetBootstrapPathSecure -Path $hydrationRoot
+
         $lockDeadline = (Get-Date).AddMinutes(10)
         $lockStream = $null
         while (-not $lockStream) {
@@ -349,28 +339,10 @@ function Get-WinGetExecutablePath {
             }
         }
 
-        $mutexName = 'Global\IntuneHydrationKit-WinGetBootstrap'
-        $mutex = $null
-        $mutexAcquired = $false
         try {
-            Protect-WinGetBootstrapLock -Path $lockPath
-            $mutex = New-WinGetBootstrapMutex -Name $mutexName
-            try {
-                $mutexAcquired = $mutex.WaitOne([TimeSpan]::FromMinutes(10))
-            } catch {
-                $abandoned = $_.Exception
-                while ($abandoned -and -not ($abandoned -is [System.Threading.AbandonedMutexException])) {
-                    $abandoned = $abandoned.InnerException
-                }
-                if ($abandoned -is [System.Threading.AbandonedMutexException]) {
-                    $mutexAcquired = $true
-                } else {
-                    throw
-                }
-            }
-            if (-not $mutexAcquired) {
-                throw 'Another WinGet bootstrap did not finish in time.'
-            }
+            # The lock is held, so nobody else can open the file before its access is limited.
+            Protect-WinGetBootstrapPath -Path $lockPath
+            Assert-WinGetBootstrapPathSecure -Path $lockPath
 
             if (Test-WinGetExecutable -Path $machineWingetExe) {
                 return
@@ -409,16 +381,8 @@ function Get-WinGetExecutablePath {
             Copy-Item -Path (Join-Path -Path $msixExtractPath -ChildPath '*') -Destination $machineWingetRoot -Recurse -Force
             $null = Write-RemediationLog -Message "Bootstrapped WinGet ($($msixPath.Name)) to '$machineWingetRoot'."
         } finally {
-            if ($mutexAcquired) {
-                Remove-Item -Path $stagingRoot -Recurse -Force -ErrorAction SilentlyContinue
-            }
-            if ($mutexAcquired -and $mutex) {
-                $mutex.ReleaseMutex()
-            }
-            if ($mutex) {
-                $mutex.Dispose()
-            }
             if ($lockStream) {
+                Remove-Item -Path $stagingRoot -Recurse -Force -ErrorAction SilentlyContinue
                 $lockStream.Dispose()
             }
         }
