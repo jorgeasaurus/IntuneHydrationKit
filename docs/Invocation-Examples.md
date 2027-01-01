@@ -106,7 +106,7 @@ Invoke-IntuneHydration `
     -CloudPki
 ```
 
-Remove `-CloudPki` to skip Cloud PKI. On a tenant with the Cloud PKI license, this run creates a root and an issuing CA, which can be deleted only after you revoke them.
+Remove `-CloudPki` to skip Cloud PKI. On a tenant with the Cloud PKI license, this run creates a root and an issuing CA, The issuing CA can be deleted only after you revoke it in the Intune admin center, and the root CA only after its issuing CAs are gone.
 
 ### Service Principal Authentication
 
