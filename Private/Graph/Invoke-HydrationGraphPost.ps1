@@ -65,9 +65,7 @@ function Invoke-HydrationGraphPost {
     try {
         for ($attempt = 0; ; $attempt++) {
             try {
-                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                    $null = Update-HydrationGraphTokenIfNeeded
-                }
+                $null = Update-HydrationGraphTokenIfNeeded
                 return Invoke-MgGraphRequest @requestParams
             } catch {
                 $graphErrorRecord = Resolve-GraphErrorRecord -ErrorRecord $_

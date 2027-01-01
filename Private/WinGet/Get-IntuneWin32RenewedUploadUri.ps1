@@ -69,7 +69,8 @@ function Get-IntuneWin32RenewedUploadUri {
         }
     }
 
-    for ($postAttempt = 0; $postAttempt -lt 2; $postAttempt++) {
+    $maxRenewPostAttempts = 2
+    for ($postAttempt = 0; $postAttempt -lt $maxRenewPostAttempts; $postAttempt++) {
         try {
             & $invokeRenewPost
             break

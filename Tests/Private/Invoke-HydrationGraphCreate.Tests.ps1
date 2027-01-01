@@ -1,6 +1,7 @@
 #Requires -Modules Pester
 
 BeforeAll {
+    . $PSScriptRoot/../../Private/Auth/Update-HydrationGraphTokenIfNeeded.ps1
     foreach ($name in 'Get-HydrationCreateName', 'Test-HydrationCreateResendable', 'Resolve-HydrationUnknownCreate', 'Invoke-HydrationGraphCreate',
         'Invoke-HydrationGraphPost', 'Invoke-HydrationGraphRequest', 'Get-GraphPagedResults', 'Resolve-GraphErrorRecord', 'Get-GraphStatusCode',
         'Get-HydrationBatchRetryAfterSeconds', 'Get-GraphErrorMessage') {

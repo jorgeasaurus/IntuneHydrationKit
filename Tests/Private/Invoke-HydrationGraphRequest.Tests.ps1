@@ -2,6 +2,7 @@
 
 BeforeAll {
     . $PSScriptRoot/../../Private/Auth/Get-HydrationGraphEnvironmentInfo.ps1
+    . $PSScriptRoot/../../Private/Auth/Update-HydrationGraphTokenIfNeeded.ps1
     . $PSScriptRoot/../../Private/Graph/Get-GraphStatusCode.ps1
     . $PSScriptRoot/../../Private/Graph/Resolve-GraphErrorRecord.ps1
     . $PSScriptRoot/../../Private/Graph/Get-HydrationBatchRetryAfterSeconds.ps1
@@ -239,6 +240,23 @@ Describe 'Invoke-HydrationGraphRequest' {
 
             { Invoke-HydrationGraphRequest -Method GET -Uri 'beta/deviceAppManagement/mobileApps' } | Should -Throw
             Should -Invoke Start-Sleep -Exactly 0 -Scope It
+        }
+
+        It 'Should not retry transient failures when -NoRetry is specified and should invoke token refresh internally' {
+            $script:attemptCount = 0
+            Mock Update-HydrationGraphTokenIfNeeded { $false }
+            Mock Invoke-MgGraphRequest {
+                $script:attemptCount++
+                $exception = [System.Exception]::new('Transient failure')
+                $exception | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 503 -Force
+                throw [System.Management.Automation.ErrorRecord]::new($exception, 'TransientFailure', [System.Management.Automation.ErrorCategory]::InvalidOperation, $null)
+            }
+
+            { Invoke-HydrationGraphRequest -Method GET -Uri 'beta/deviceAppManagement/mobileApps' -NoRetry } | Should -Throw
+
+            $script:attemptCount | Should -Be 1
+            Should -Invoke Start-Sleep -Exactly 0 -Scope It
+            Should -Invoke Update-HydrationGraphTokenIfNeeded -Exactly 1 -Scope It
         }
     }
 }

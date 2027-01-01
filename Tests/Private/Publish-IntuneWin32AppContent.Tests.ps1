@@ -1,6 +1,7 @@
 #Requires -Modules Pester
 
 BeforeAll {
+    . $PSScriptRoot/../../Private/Auth/Update-HydrationGraphTokenIfNeeded.ps1
     . $PSScriptRoot/../../Public/Logging/Write-HydrationLog.ps1
     . $PSScriptRoot/../../Private/WinGet/Get-IntuneWin32UploadPolicy.ps1
     . $PSScriptRoot/../../Private/WinGet/Get-IntuneWin32RenewedUploadUri.ps1

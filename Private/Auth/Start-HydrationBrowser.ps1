@@ -50,6 +50,7 @@ function Start-HydrationBrowser {
     try {
         $exited = [bool]$process.WaitForExit(2000)
     } catch {
+        Write-Verbose "Could not wait for browser launcher '$launcher' exit status: $($_.Exception.Message)"
         return
     }
 

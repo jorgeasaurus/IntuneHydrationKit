@@ -35,10 +35,7 @@ function Resolve-HydrationMarkedDeleteCandidate {
     }
 
     try {
-        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-            $null = Update-HydrationGraphTokenIfNeeded
-        }
-        $fullObject = Invoke-MgGraphRequest -Method GET -Uri $FullObjectUri -ErrorAction Stop
+        $fullObject = Invoke-HydrationGraphRequest -Method GET -Uri $FullObjectUri -NoRetry -ErrorAction Stop
         return Resolve-HydrationDeleteDecision `
             -Name $Name `
             -Description $fullObject.description `

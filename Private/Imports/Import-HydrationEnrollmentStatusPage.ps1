@@ -80,9 +80,6 @@ function Import-HydrationEnrollmentStatusPage {
             disableUserStatusTrackingAfterFirstUser = $Template.disableUserStatusTrackingAfterFirstUser
         }
 
-        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-            $null = Update-HydrationGraphTokenIfNeeded
-        }
         $newESP = Invoke-HydrationGraphCreate -Uri "beta/deviceManagement/deviceEnrollmentConfigurations" -Body $espBody -ErrorAction Stop
 
         Write-HydrationLog -Message "  Created: $ProfileName" -Level Info

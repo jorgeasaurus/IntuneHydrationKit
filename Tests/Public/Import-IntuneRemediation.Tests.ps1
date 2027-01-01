@@ -373,19 +373,25 @@ Describe 'Import-IntuneRemediation' {
             Mock Invoke-MgGraphRequest {
                 param($Method, $Uri)
                 $uriText = [string]$Uri
-                if ($Method -eq 'GET' -and $uriText -eq 'beta/deviceManagement/deviceHealthScripts/rem-403') {
-                    $ex = [System.Exception]::new('Access denied')
-                    $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 403 -Force
-                    $rec = [System.Management.Automation.ErrorRecord]::new($ex, 'GraphForbidden', 'PermissionDenied', $null)
-                    $rec.ErrorDetails = [System.Management.Automation.ErrorDetails]::new('{"error":{"code":"Forbidden","message":"Insufficient privileges"}}')
-                    throw $rec
-                }
                 if ($Method -eq 'GET' -and $uriText.StartsWith('beta/deviceManagement/deviceHealthScripts?')) {
                     return @{
                         value = @(
                             @{ id = 'rem-403'; displayName = '[IHD] Windows - Disk Cleanup' }
                         )
                     }
+                }
+                return @{ value = @() }
+            } -ModuleName IntuneHydrationKit
+
+            Mock Invoke-HydrationGraphRequest {
+                param($Method, $Uri)
+                $uriText = [string]$Uri
+                if ($Method -eq 'GET' -and $uriText -eq 'beta/deviceManagement/deviceHealthScripts/rem-403') {
+                    $ex = [System.Exception]::new('Access denied')
+                    $ex | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 403 -Force
+                    $rec = [System.Management.Automation.ErrorRecord]::new($ex, 'GraphForbidden', 'PermissionDenied', $null)
+                    $rec.ErrorDetails = [System.Management.Automation.ErrorDetails]::new('{"error":{"code":"Forbidden","message":"Insufficient privileges"}}')
+                    throw $rec
                 }
                 return @{ value = @() }
             } -ModuleName IntuneHydrationKit

@@ -19,10 +19,7 @@ function Get-HydrationEnabledServicePlan {
         [switch]$IncludeUnprovisioned
     )
 
-    if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-        $null = Update-HydrationGraphTokenIfNeeded
-    }
-    $subscribedSkus = Invoke-MgGraphRequest -Method GET -Uri "beta/subscribedSkus?`$select=id,skuPartNumber,capabilityStatus,servicePlans" -ErrorAction Stop
+    $subscribedSkus = Invoke-HydrationGraphRequest -Method GET -Uri "beta/subscribedSkus?`$select=id,skuPartNumber,capabilityStatus,servicePlans" -NoRetry -ErrorAction Stop
     $enabledPlans = [System.Collections.Generic.List[object]]::new()
 
     foreach ($sku in @($subscribedSkus.value)) {

@@ -106,6 +106,9 @@ function Show-HydrationTuiSelect {
                         Indices   = @()
                     }
                 }
+                default {
+                    continue
+                }
             }
         }
     } finally {

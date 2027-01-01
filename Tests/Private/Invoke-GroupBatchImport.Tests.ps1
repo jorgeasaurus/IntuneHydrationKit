@@ -2,6 +2,8 @@
 
 BeforeAll {
     # Import the function under test and its dependencies
+    . (Join-Path $PSScriptRoot '../../Private/Auth/Update-HydrationGraphTokenIfNeeded.ps1')
+    . (Join-Path $PSScriptRoot '../../Private/Graph/Invoke-HydrationGraphRequest.ps1')
     . (Join-Path $PSScriptRoot '../../Private/Graph/Invoke-HydrationGraphPost.ps1')
     . (Join-Path $PSScriptRoot '../../Private/Graph/Invoke-HydrationGraphCreate.ps1')
     . (Join-Path $PSScriptRoot '../../Private/Graph/Resolve-HydrationUnknownCreate.ps1')

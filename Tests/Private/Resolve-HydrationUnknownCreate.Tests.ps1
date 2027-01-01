@@ -1,6 +1,7 @@
 #Requires -Modules Pester
 
 BeforeAll {
+    . $PSScriptRoot/../../Private/Auth/Update-HydrationGraphTokenIfNeeded.ps1
     . $PSScriptRoot/../../Private/Graph/Get-HydrationCreateName.ps1
     . $PSScriptRoot/../../Private/Graph/Test-HydrationCreateResendable.ps1
     . $PSScriptRoot/../../Private/Graph/Resolve-HydrationUnknownCreate.ps1

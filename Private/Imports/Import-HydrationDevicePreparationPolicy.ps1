@@ -68,11 +68,8 @@ function Import-HydrationDevicePreparationPolicy {
             [string]$PolicyId
         )
 
-        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-            $null = Update-HydrationGraphTokenIfNeeded
-        }
         # The Graph reference says POST, but Graph answers that with HTTP 400. The Intune admin center uses GET.
-        $targetResult = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/configurationPolicies('$PolicyId')/retrieveEnrollmentTimeDeviceMembershipTarget" -ErrorAction Stop
+        $targetResult = Invoke-HydrationGraphRequest -Method GET -Uri "beta/deviceManagement/configurationPolicies('$PolicyId')/retrieveEnrollmentTimeDeviceMembershipTarget" -NoRetry -ErrorAction Stop
         $payload = Resolve-DevicePreparationTargetPayload -Response $targetResult
         if ($null -eq $payload) {
             return $false
@@ -155,10 +152,7 @@ function Import-HydrationDevicePreparationPolicy {
                 Start-Sleep -Seconds $delaySeconds
             }
 
-            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                $null = Update-HydrationGraphTokenIfNeeded
-            }
-            $setResponse = Invoke-MgGraphRequest -Method POST -Uri "beta/deviceManagement/configurationPolicies('$PolicyId')/setEnrollmentTimeDeviceMembershipTarget" -Body $targetBody -ErrorAction Stop
+            $setResponse = Invoke-HydrationGraphPost -Uri "beta/deviceManagement/configurationPolicies('$PolicyId')/setEnrollmentTimeDeviceMembershipTarget" -Body $targetBody -AllowResend -MaxThrottleRetries 0 -ErrorAction Stop
             $payload = Resolve-DevicePreparationTargetPayload -Response $setResponse
             if ($null -eq $payload) {
                 return @{ Success = $true }
@@ -281,9 +275,6 @@ function Import-HydrationDevicePreparationPolicy {
             settings          = if ($Template.settings) { $Template.settings } else { @() }
         } | ConvertTo-Json -Depth 20
 
-        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-            $null = Update-HydrationGraphTokenIfNeeded
-        }
         $newPolicy = Invoke-HydrationGraphCreate -Uri "beta/deviceManagement/configurationPolicies" -Body $policyBody -ErrorAction Stop
 
         Write-HydrationLog -Message "  Created: $ProfileName" -Level Info

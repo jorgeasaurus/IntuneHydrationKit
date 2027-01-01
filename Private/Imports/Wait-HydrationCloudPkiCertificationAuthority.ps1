@@ -38,10 +38,7 @@ function Wait-HydrationCloudPkiCertificationAuthority {
         Write-Verbose "Cloud PKI CA '$($current.displayName)' is not ready (status '$($current.certificationAuthorityStatus)'). Reading it again in $delay seconds."
         Start-Sleep -Seconds $delay
         try {
-            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                $null = Update-HydrationGraphTokenIfNeeded
-            }
-            $current = Invoke-MgGraphRequest -Method GET -Uri "beta/deviceManagement/cloudCertificationAuthority/$($CertificationAuthority.id)" -ErrorAction Stop
+            $current = Invoke-HydrationGraphRequest -Method GET -Uri "beta/deviceManagement/cloudCertificationAuthority/$($CertificationAuthority.id)" -NoRetry -ErrorAction Stop
         } catch {
             Write-Verbose "Could not read Cloud PKI CA '$($CertificationAuthority.id)': $_"
         }

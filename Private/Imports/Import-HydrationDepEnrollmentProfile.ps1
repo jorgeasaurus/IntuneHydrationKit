@@ -95,9 +95,6 @@ function Import-HydrationDepEnrollmentProfile {
 
         # Create profile under the first DEP token
         $depTokenId = $DepTokens[0].id
-        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-            $null = Update-HydrationGraphTokenIfNeeded
-        }
         $newProfile = Invoke-HydrationGraphCreate -Uri "beta/deviceManagement/depOnboardingSettings/$depTokenId/enrollmentProfiles" -Body $jsonBody -ContentType "application/json" -OutputType PSObject -ErrorAction Stop
 
         Write-HydrationLog -Message "  Created: $ProfileName" -Level Info

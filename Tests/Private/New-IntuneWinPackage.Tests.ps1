@@ -42,7 +42,8 @@ Describe 'New-IntuneWinPackage' {
     It 'Should generate a portal-compatible intunewin package' {
         $context = New-IntuneWinPackagingContext -PackageMetadata $script:packageMetadata -SourcePath $script:sourceRoot -SetupFile 'Install-WinGetPackage.ps1' -OutputPath $script:outputPath
 
-        $result = New-IntuneWinPackage -PackagingContext $context
+        $newPackage = ${function:New-IntuneWinPackage}
+        $result = & $newPackage -PackagingContext $context
         $metadata = Get-IntuneWinPackageMetadata -IntuneWinPath $script:outputPath
 
         $result.OutputPath | Should -Be $script:outputPath
@@ -54,7 +55,8 @@ Describe 'New-IntuneWinPackage' {
 
     It 'Should include the encrypted payload in the package' {
         $context = New-IntuneWinPackagingContext -PackageMetadata $script:packageMetadata -SourcePath $script:sourceRoot -SetupFile 'Install-WinGetPackage.ps1' -OutputPath $script:outputPath
-        $null = New-IntuneWinPackage -PackagingContext $context
+        $newPackage = ${function:New-IntuneWinPackage}
+        $null = & $newPackage -PackagingContext $context
 
         $extractedPath = Join-Path $script:artifactRoot 'IntunePackage.bin'
         $result = Expand-IntuneWinPackageEncryptedContent -IntuneWinPath $script:outputPath -FileName 'IntunePackage.intunewin' -DestinationPath $extractedPath

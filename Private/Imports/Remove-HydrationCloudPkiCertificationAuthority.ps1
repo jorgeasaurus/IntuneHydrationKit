@@ -83,10 +83,7 @@ function Remove-HydrationCloudPkiCertificationAuthority {
 
             if ($CommandRuntime.ShouldProcess($caName, 'Delete Cloud PKI certification authority')) {
                 try {
-                    if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                        $null = Update-HydrationGraphTokenIfNeeded
-                    }
-                    $null = Invoke-MgGraphRequest -Method DELETE -Uri "$CaUri/$($ca.id)" -ErrorAction Stop
+                    $null = Invoke-HydrationGraphRequest -Method DELETE -Uri "$CaUri/$($ca.id)" -NoRetry -ErrorAction Stop
                     [void]$deletedCaIds.Add([string]$ca.id)
                     Write-HydrationLog -Message "  Deleted: $caName" -Level Info
                     $results += New-HydrationResult -Name $caName -Id $ca.id -Type $ResultType -Action 'Deleted' -Status 'Success'

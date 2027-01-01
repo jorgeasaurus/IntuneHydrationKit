@@ -141,8 +141,9 @@ function Get-HydrationTokenViaBrowser {
         $token
     } finally {
         # Stop() does not wait until a response is sent, so the browser could lose the last page
+        $browserResponseFlushDelayMs = 500
         if ($callbackReceived) {
-            Start-Sleep -Milliseconds 500
+            Start-Sleep -Milliseconds $browserResponseFlushDelayMs
         }
         $listener.Stop()
         $listener.Close()
