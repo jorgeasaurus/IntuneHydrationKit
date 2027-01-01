@@ -87,7 +87,8 @@
 .PARAMETER ImportPrefix
     Name prefix for the run, a bracketed tag and one space such as '[smokeps] '. Overrides options.importPrefix
     of a settings file. With a prefix other than the default '[IHD] ', only objects whose name starts with it count
-    as already created or as delete candidates.
+    as already created or as delete candidates. Mobile apps and WinGet apps are the exception: they use the tag as a
+    suffix, such as 'App name - [smokeps]', and match only that exact suffixed name.
 .PARAMETER WhatIf
     Run in dry-run mode without making changes to Intune
 .EXAMPLE

@@ -201,7 +201,7 @@ The authenticated user/app also needs these Microsoft Graph permissions. `Connec
 - `LicenseAssignment.Read.All`
 - `Organization.Read.All`
 
-The Cloud PKI import (`-CloudPki`) also requests `DeviceManagementCloudCA.ReadWrite.All` to list and read Cloud PKI CAs. It is not part of the default scope set, so before you call `Import-IntuneCloudPki` directly, connect with `Connect-IntuneHydration -Scopes` and pass the Cloud PKI scopes (`DeviceManagementConfiguration.ReadWrite.All`, `DeviceManagementCloudCA.ReadWrite.All`, `LicenseAssignment.Read.All`, and `Organization.Read.All`).
+The Cloud PKI import (`-CloudPki`) requests `DeviceManagementCloudCA.ReadWrite.All` to list and read Cloud PKI CAs. It is not part of the default scope set, so before you call `Import-IntuneCloudPki` directly, connect with `Connect-IntuneHydration -Scopes` and pass the Cloud PKI scopes (`DeviceManagementConfiguration.ReadWrite.All`, `DeviceManagementCloudCA.ReadWrite.All`, `LicenseAssignment.Read.All`, and `Organization.Read.All`).
 
 ---
 
