@@ -2,6 +2,7 @@
 
 BeforeAll {
     Import-Module Microsoft.Graph.Authentication
+    . $PSScriptRoot/../../Private/Auth/Update-HydrationGraphTokenIfNeeded.ps1
     . $PSScriptRoot/../../Private/Graph/Get-GraphStatusCode.ps1
     . $PSScriptRoot/../../Private/Graph/Get-HydrationBatchRetryAfterSeconds.ps1
     . $PSScriptRoot/../../Private/Graph/Invoke-HydrationGraphPost.ps1

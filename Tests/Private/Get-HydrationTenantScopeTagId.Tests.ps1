@@ -1,6 +1,7 @@
 #Requires -Modules Pester
 
 BeforeAll {
+    . $PSScriptRoot/../../Private/Auth/Update-HydrationGraphTokenIfNeeded.ps1
     . $PSScriptRoot/../../Private/Graph/Get-GraphPagedResults.ps1
     . $PSScriptRoot/../../Private/Baselines/Get-HydrationTenantScopeTagId.ps1
 }

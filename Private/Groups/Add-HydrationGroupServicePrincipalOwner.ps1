@@ -45,11 +45,8 @@ function Add-HydrationGroupServicePrincipalOwner {
 
     if ($CheckExisting) {
         try {
-            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                $null = Update-HydrationGraphTokenIfNeeded
-            }
             # Graph v1.0 does not list service principals as group owners; beta does.
-            $owners = Invoke-MgGraphRequest -Method GET -Uri "beta/groups/$GroupId/owners?`$select=id" -ErrorAction Stop
+            $owners = Invoke-HydrationGraphRequest -Method GET -Uri "beta/groups/$GroupId/owners?`$select=id" -NoRetry -ErrorAction Stop
             if (@($owners.value | Where-Object { $_.id -eq $ServicePrincipalId }).Count -gt 0) {
                 return $null
             }
@@ -66,10 +63,7 @@ function Add-HydrationGroupServicePrincipalOwner {
             Start-Sleep -Seconds $delaySeconds
         }
         try {
-            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                $null = Update-HydrationGraphTokenIfNeeded
-            }
-            Invoke-MgGraphRequest -Method POST -Uri "v1.0/groups/$GroupId/owners/`$ref" -Body $ownerRef -ErrorAction Stop | Out-Null
+            Invoke-HydrationGraphPost -Uri "v1.0/groups/$GroupId/owners/`$ref" -Body $ownerRef -AllowResend -MaxThrottleRetries 0 -ErrorAction Stop | Out-Null
             return $null
         } catch {
             $ownerError = $_

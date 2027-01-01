@@ -37,6 +37,7 @@ function ConvertFrom-HydrationJwtPayload {
         $payloadJson = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($payload))
         return ($payloadJson | ConvertFrom-Json -ErrorAction Stop)
     } catch {
+        Write-Verbose "Failed to decode JWT payload: $($_.Exception.Message)"
         return $null
     }
 }

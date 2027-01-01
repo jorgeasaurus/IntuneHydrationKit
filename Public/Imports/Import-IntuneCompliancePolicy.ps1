@@ -403,9 +403,6 @@ function Import-IntuneCompliancePolicy {
                     $scriptBody['platform'] = [string]$scriptPlatform
                 }
 
-                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                    $null = Update-HydrationGraphTokenIfNeeded
-                }
                 $newScript = Invoke-HydrationGraphCreate -Uri "beta/deviceManagement/deviceComplianceScripts" -Body ($scriptBody | ConvertTo-Json -Depth 10) -ContentType "application/json" -ErrorAction Stop
                 $scriptId = $newScript.id
                 $existingComplianceScripts[$scriptDisplayName] = $scriptId
@@ -449,9 +446,6 @@ function Import-IntuneCompliancePolicy {
                 $null = $importBody.PSObject.Properties.Remove('deviceCompliancePolicyScriptDefinition')
             }
 
-            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                $null = Update-HydrationGraphTokenIfNeeded
-            }
             $null = Invoke-HydrationGraphCreate -Uri $endpoint -Body ($importBody | ConvertTo-Json -Depth 100) -ContentType 'application/json' -ErrorAction Stop
             Write-HydrationLog -Message "  Created: $displayName" -Level Info
             $results += New-HydrationResult -Name $displayName -Path $templateFile.FullName -Type 'CompliancePolicy' -Action 'Created' -Status 'Success'

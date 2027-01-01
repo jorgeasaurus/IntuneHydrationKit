@@ -56,10 +56,7 @@
 
     try {
         # Check organization info and licenses
-        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-            $null = Update-HydrationGraphTokenIfNeeded
-        }
-        $org = Invoke-MgGraphRequest -Method GET -Uri "beta/organization?`$select=id,displayName" -ErrorAction Stop
+        $org = Invoke-HydrationGraphRequest -Method GET -Uri "beta/organization?`$select=id,displayName" -NoRetry -ErrorAction Stop
         $orgDetails = $org.value[0]
 
         Write-Information (Format-HydrationDisplayMessage -Message "Connected to: $($orgDetails.displayName)" -Style 'Info' -Emoji '🏢') -InformationAction Continue

@@ -134,12 +134,9 @@ function Repair-IntuneBaselineScopeTag {
         try {
             $policyUri = "beta/deviceManagement/configurationPolicies/$($result.Id)"
             $bodyJson = @{ roleScopeTagIds = @($after) } | ConvertTo-Json -Depth 5
-            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                $null = Update-HydrationGraphTokenIfNeeded
-            }
-            Invoke-MgGraphRequest -Method PATCH -Uri $policyUri -Body $bodyJson -ContentType 'application/json' -ErrorAction Stop | Out-Null
+            Invoke-HydrationGraphRequest -Method PATCH -Uri $policyUri -Body $bodyJson -ContentType 'application/json' -NoRetry -ErrorAction Stop | Out-Null
 
-            $verified = Invoke-MgGraphRequest -Method GET -Uri "$policyUri`?`$select=id,roleScopeTagIds" -ErrorAction Stop
+            $verified = Invoke-HydrationGraphRequest -Method GET -Uri "$policyUri`?`$select=id,roleScopeTagIds" -NoRetry -ErrorAction Stop
             $verifiedIds = @($verified.roleScopeTagIds | ForEach-Object { [string]$_ } | Sort-Object)
             if (($verifiedIds -join ',') -ne ((@($after) | Sort-Object) -join ',')) {
                 throw "The policy reports roleScopeTagIds [$($verifiedIds -join ',')] after the update; expected [$($result.After)]."

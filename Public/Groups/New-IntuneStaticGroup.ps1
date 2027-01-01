@@ -44,10 +44,7 @@
 
             Write-Verbose "Checking for Intune Provisioning Client service principal..."
             try {
-                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                    $null = Update-HydrationGraphTokenIfNeeded
-                }
-                $spResponse = Invoke-MgGraphRequest -Method GET -Uri "v1.0/servicePrincipals?`$filter=appId eq '$intuneProvisioningClientAppId'" -ErrorAction Stop
+                $spResponse = Invoke-HydrationGraphRequest -Method GET -Uri "v1.0/servicePrincipals?`$filter=appId eq '$intuneProvisioningClientAppId'" -NoRetry -ErrorAction Stop
                 $existingSP = $spResponse.value | Select-Object -First 1
 
                 if ($existingSP) {
@@ -111,11 +108,8 @@
                     # Read the owners first: the helper returns $null both when it adds the owner and when the
                     # owner is already there, and only the read tells the two apart.
                     try {
-                        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                            $null = Update-HydrationGraphTokenIfNeeded
-                        }
                         # Graph v1.0 does not list service principals as group owners; beta does.
-                        $owners = Invoke-MgGraphRequest -Method GET -Uri "beta/groups/$($existingGroup.id)/owners?`$select=id" -ErrorAction Stop
+                        $owners = Invoke-HydrationGraphRequest -Method GET -Uri "beta/groups/$($existingGroup.id)/owners?`$select=id" -NoRetry -ErrorAction Stop
                         if (@($owners.value | Where-Object { $_.id -eq $servicePrincipalId }).Count -gt 0) {
                             Write-Verbose "Service principal is already an owner of $DisplayName"
                             return New-HydrationResult -Name $existingGroup.displayName -Id $existingGroup.id -Type 'StaticGroup' -Action 'Skipped' -Status 'Group already exists with correct owner'
@@ -148,9 +142,6 @@
             }
 
             Write-Verbose "Creating group with body: $($groupBody | ConvertTo-Json -Compress)"
-            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                $null = Update-HydrationGraphTokenIfNeeded
-            }
             $newGroup = Invoke-HydrationGraphCreate -Uri "v1.0/groups" -Body $groupBody -ErrorAction Stop
 
             # Add service principal as owner if required

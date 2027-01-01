@@ -16,7 +16,12 @@ function Invoke-HydrationOAuthTokenRequest {
         Invoke-RestMethod -Method POST -Uri $tokenUri -Body $Body -ContentType 'application/x-www-form-urlencoded' -ErrorAction Stop
     } catch {
         # The exception says only "400 (Bad Request)". The reason (AADSTS...) is in the response body.
-        $reason = try { $_.ErrorDetails.Message | ConvertFrom-Json -ErrorAction Stop } catch { $null }
+        $reason = try {
+            $_.ErrorDetails.Message | ConvertFrom-Json -ErrorAction Stop
+        } catch {
+            Write-Verbose "Could not parse OAuth error response body as JSON: $($_.Exception.Message)"
+            $null
+        }
         if (-not $reason.error) {
             throw
         }

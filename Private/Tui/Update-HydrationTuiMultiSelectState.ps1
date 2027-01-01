@@ -68,6 +68,9 @@ function Update-HydrationTuiMultiSelectState {
                 for ($index = 0; $index -lt $count; $index++) { $nextChecked[$index] = -not $allChecked }
             }
         }
+        default {
+            Write-Debug "No multi-select state transition for key action '$Action'."
+        }
     }
     $hasSelection = $nextChecked -contains $true
 

@@ -102,10 +102,7 @@ function Import-IntuneNotificationTemplate {
 
             if ($PSCmdlet.ShouldProcess($templateName, "Delete notification template")) {
                 try {
-                    if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                        $null = Update-HydrationGraphTokenIfNeeded
-                    }
-                    $null = Invoke-MgGraphRequest -Method DELETE -Uri "beta/deviceManagement/notificationMessageTemplates/$($templateInfo.Id)" -ErrorAction Stop
+                    $null = Invoke-HydrationGraphRequest -Method DELETE -Uri "beta/deviceManagement/notificationMessageTemplates/$($templateInfo.Id)" -NoRetry -ErrorAction Stop
                     Write-HydrationLog -Message "  Deleted: $templateName" -Level Info
                     $results += New-HydrationResult -Name $templateName -Type 'NotificationTemplate' -Action 'Deleted' -Status 'Success'
                 } catch {
@@ -181,9 +178,6 @@ function Import-IntuneNotificationTemplate {
             if ($importBody.displayName) { $importBody.displayName = $displayName }
 
             if ($PSCmdlet.ShouldProcess($displayName, "Create notification template")) {
-                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                    $null = Update-HydrationGraphTokenIfNeeded
-                }
                 $newTemplate = Invoke-HydrationGraphCreate -Uri "beta/deviceManagement/notificationMessageTemplates" -Body ($importBody | ConvertTo-Json -Depth 50) -ContentType "application/json" -ErrorAction Stop
                 Write-HydrationLog -Message "  Created: $displayName" -Level Info
 

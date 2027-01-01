@@ -196,9 +196,6 @@ function Invoke-GroupBatchImport {
         # Submit batch request
         $batchBody = @{ requests = @($batchEntries | ForEach-Object { $_.Request }) }
         try {
-            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                $null = Update-HydrationGraphTokenIfNeeded
-            }
             # This batch holds only GET requests and this step has no retry loop, so the SDK may resend it
             $batchResponse = Invoke-HydrationGraphPost -Uri "beta/`$batch" -Body $batchBody -AllowResend -MaxThrottleRetries 0 -ErrorAction Stop
             $responseState = Resolve-HydrationBatchResponse -BatchEntries $batchEntries -Responses @(Get-HydrationGroupBatchResponses -BatchResponse $batchResponse)
@@ -392,9 +389,6 @@ function Invoke-GroupBatchImport {
             $itemsToRetry = @()
             $batchBody = @{ requests = @($batchEntries | ForEach-Object { $_.Request }) }
             try {
-                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                    $null = Update-HydrationGraphTokenIfNeeded
-                }
                 $batchResponse = Invoke-HydrationGraphPost -Uri "beta/`$batch" -Body $batchBody -MaxThrottleRetries 0 -ErrorAction Stop
             } catch {
                 $statusCode = Get-GraphStatusCode -ErrorRecord $_
@@ -502,10 +496,7 @@ function Invoke-GroupBatchImport {
         $servicePrincipalId = $null
 
         try {
-            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                $null = Update-HydrationGraphTokenIfNeeded
-            }
-            $spResponse = Invoke-MgGraphRequest -Method GET -Uri "v1.0/servicePrincipals?`$filter=appId eq '$intuneProvisioningClientAppId'" -ErrorAction Stop
+            $spResponse = Invoke-HydrationGraphRequest -Method GET -Uri "v1.0/servicePrincipals?`$filter=appId eq '$intuneProvisioningClientAppId'" -NoRetry -ErrorAction Stop
             $existingSP = $spResponse.value | Select-Object -First 1
 
             if ($existingSP) {
@@ -513,9 +504,6 @@ function Invoke-GroupBatchImport {
                 Write-Verbose "Found existing Intune Provisioning Client service principal: $servicePrincipalId"
             } elseif ($PSCmdlet.ShouldProcess('Intune Provisioning Client service principal', 'Create')) {
                 Write-Verbose "Creating Intune Provisioning Client service principal..."
-                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                    $null = Update-HydrationGraphTokenIfNeeded
-                }
                 $newSP = Invoke-HydrationGraphPost -Uri "v1.0/servicePrincipals" -Body @{ appId = $intuneProvisioningClientAppId } -ErrorAction Stop
                 $servicePrincipalId = $newSP.id
                 Write-Verbose "Created service principal: $servicePrincipalId"
@@ -542,9 +530,6 @@ function Invoke-GroupBatchImport {
             }
 
             try {
-                if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                    $null = Update-HydrationGraphTokenIfNeeded
-                }
                 $groupBody = ConvertTo-HydrationGroupBody -GroupDefinition $groupDef -GroupType 'Static'
                 if ($ownerRef) {
                     $groupBodyWithOwner = $groupBody.Clone()

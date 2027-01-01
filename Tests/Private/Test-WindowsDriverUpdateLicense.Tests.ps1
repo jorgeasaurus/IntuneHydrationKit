@@ -2,6 +2,12 @@
 
 BeforeAll {
     # Import the function under test
+    . (Join-Path $PSScriptRoot '..\..\Private\Auth\Get-HydrationGraphEnvironmentInfo.ps1')
+    . (Join-Path $PSScriptRoot '..\..\Private\Auth\Update-HydrationGraphTokenIfNeeded.ps1')
+    . (Join-Path $PSScriptRoot '..\..\Private\Graph\Get-GraphStatusCode.ps1')
+    . (Join-Path $PSScriptRoot '..\..\Private\Graph\Resolve-GraphErrorRecord.ps1')
+    . (Join-Path $PSScriptRoot '..\..\Private\Graph\Get-HydrationBatchRetryAfterSeconds.ps1')
+    . (Join-Path $PSScriptRoot '..\..\Private\Graph\Invoke-HydrationGraphRequest.ps1')
     . (Join-Path $PSScriptRoot '..\..\Private\Auth\Get-HydrationEnabledServicePlan.ps1')
     $functionPath = Join-Path $PSScriptRoot '..\..\Private\Auth\Test-WindowsDriverUpdateLicense.ps1'
     . $functionPath

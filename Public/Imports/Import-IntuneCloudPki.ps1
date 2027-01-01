@@ -292,9 +292,6 @@ function Import-IntuneCloudPki {
         }
 
         try {
-            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                $null = Update-HydrationGraphTokenIfNeeded
-            }
             # Get-GraphPagedResults returns one array object; assign it directly so @() does not nest it.
             $tenantCas = Get-GraphPagedResults -Uri $caUri
         } catch {
@@ -334,9 +331,6 @@ function Import-IntuneCloudPki {
     $caListFailed = $false
     $existingCas = @()
     try {
-        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-            $null = Update-HydrationGraphTokenIfNeeded
-        }
         # Get-GraphPagedResults returns one array object; assign it directly so @() does not nest it.
         $existingCas = Get-GraphPagedResults -Uri $caUri
     } catch {
@@ -373,9 +367,6 @@ function Import-IntuneCloudPki {
             [object]$Body
         )
 
-        if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-            $null = Update-HydrationGraphTokenIfNeeded
-        }
         return Invoke-HydrationGraphCreate -Uri $Uri -Body ($Body | ConvertTo-Json -Depth 20) -ContentType 'application/json' -ErrorAction Stop
     }
 

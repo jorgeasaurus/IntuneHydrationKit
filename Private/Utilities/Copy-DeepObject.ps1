@@ -14,7 +14,7 @@ function Copy-DeepObject {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
-        $InputObject
+        [object]$InputObject
     )
 
     [Management.Automation.PSSerializer]::Deserialize(

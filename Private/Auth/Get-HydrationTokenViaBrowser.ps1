@@ -85,13 +85,14 @@ function Get-HydrationTokenViaBrowser {
 
         # Browsers and other local programs can send requests of their own, such as /favicon.ico. Answer those
         # and keep waiting for the OAuth callback. The short waits let Ctrl+C stop the sign-in.
+        $callbackPollIntervalMs = 250
         $deadline = [DateTime]::UtcNow + $Timeout
         $contextTask = $listener.GetContextAsync()
         while ($true) {
             if ([DateTime]::UtcNow -ge $deadline) {
                 throw "Authentication timed out after $($Timeout.TotalMinutes) minutes."
             }
-            if (-not $contextTask.Wait(250)) {
+            if (-not $contextTask.Wait($callbackPollIntervalMs)) {
                 continue
             }
 
@@ -141,8 +142,9 @@ function Get-HydrationTokenViaBrowser {
         $token
     } finally {
         # Stop() does not wait until a response is sent, so the browser could lose the last page
+        $browserResponseFlushDelayMs = 500
         if ($callbackReceived) {
-            Start-Sleep -Milliseconds 500
+            Start-Sleep -Milliseconds $browserResponseFlushDelayMs
         }
         $listener.Stop()
         $listener.Close()

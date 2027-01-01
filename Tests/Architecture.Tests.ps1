@@ -2,6 +2,7 @@
 
 BeforeAll {
     $script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+    Import-Module (Join-Path $PSScriptRoot 'Helpers/AiLintRules.psm1') -Force
     $script:PublicFiles = @(Get-ChildItem -Path (Join-Path $script:RepoRoot 'Public') -Filter '*.ps1' -Recurse -File)
     $script:PrivateFiles = @(Get-ChildItem -Path (Join-Path $script:RepoRoot 'Private') -Filter '*.ps1' -Recurse -File)
     $script:AllModuleFiles = @($script:PublicFiles + $script:PrivateFiles)
@@ -741,12 +742,10 @@ Describe 'Architecture Contracts' {
         }
 
         It 'Should send every POST that creates an object through Invoke-HydrationGraphPost' {
-            # The Graph SDK resends a POST after 503 and 504, which can create a duplicate. The calls allowed
-            # here create nothing: they read or set the group of a device preparation policy, or add an owner.
-            $allowed = @('Import-HydrationDevicePreparationPolicy.ps1', 'Add-HydrationGroupServicePrincipalOwner.ps1')
+            # The Graph SDK resends a POST after 503 and 504, which can create a duplicate.
+            # All Graph POSTs (including non-creating actions with -AllowResend) must flow through Invoke-HydrationGraphPost.
             $violations = foreach ($folder in 'Public', 'Private') {
                 foreach ($file in Get-ChildItem -Path (Join-Path $script:RepoRoot $folder) -Filter '*.ps1' -File -Recurse) {
-                    if ($file.Name -in $allowed) { continue }
                     $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
                     $ast.FindAll({
                             param($node)
@@ -754,6 +753,31 @@ Describe 'Architecture Contracts' {
                             $node.GetCommandName() -eq 'Invoke-MgGraphRequest' -and
                             $node.Extent.Text -match '-Method\s+\W?POST'
                         }, $true) | ForEach-Object { "$($file.Name):$($_.Extent.StartLineNumber)" }
+                }
+            }
+
+            $violations | Should -BeNullOrEmpty
+        }
+
+        It 'Should centralize interactive token refresh inside Private/Graph without copy-pasted RefreshToken guards' {
+            $violations = [System.Collections.Generic.List[string]]::new()
+
+            foreach ($file in $script:AllModuleFiles) {
+                if ($file.Name -eq 'Update-HydrationGraphTokenIfNeeded.ps1') {
+                    continue
+                }
+
+                $ast = Get-ParsedFileAst -Path $file.FullName
+                $guardNodes = $ast.FindAll({
+                        param($node)
+                        $node -is [System.Management.Automation.Language.IfStatementAst] -and
+                        $node.Extent.Text -match 'HydrationState\.RefreshToken' -and
+                        $node.Extent.Text -match 'Update-HydrationGraphTokenIfNeeded'
+                    }, $true)
+
+                foreach ($guard in $guardNodes) {
+                    $relPath = [System.IO.Path]::GetRelativePath($script:RepoRoot, $file.FullName).Replace('\', '/')
+                    $violations.Add("$($relPath):$($guard.Extent.StartLineNumber) duplicates RefreshToken guard around Update-HydrationGraphTokenIfNeeded; call Update-HydrationGraphTokenIfNeeded inside Private/Graph transport helpers instead")
                 }
             }
 
@@ -1056,6 +1080,713 @@ Describe 'Architecture Contracts' {
             $violations = @(Get-ODataFilterViolation -Ast $ast -RelativePath 'Private/Sample.ps1' -AllowedStaticVariable @($Allowed | Where-Object { $_ }))
 
             $violations | Should -BeNullOrEmpty
+        }
+    }
+
+    Context 'AI-Lint Tier-0 Hard Gates and Monotonic Baseline Ratchet' {
+        BeforeAll {
+            $script:ModuleFileAsts = [ordered]@{}
+            foreach ($file in ($script:AllModuleFiles | Sort-Object FullName)) {
+                $relPath = [System.IO.Path]::GetRelativePath($script:RepoRoot, $file.FullName).Replace('\', '/')
+                $script:ModuleFileAsts[$relPath] = Get-ParsedFileAst -Path $file.FullName
+            }
+
+            $baselinePath = Join-Path $PSScriptRoot 'ai-lint-baseline.json'
+            $script:AiLintBaseline = Get-Content -LiteralPath $baselinePath -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+        }
+
+        It 'Should have zero violations for Tier-0 AI-lint rule <RuleName>' -ForEach @(
+            @{ RuleName = 'Measure-UntypedParameter' }
+            @{ RuleName = 'Measure-NoEmptyCatchBlock' }
+            @{ RuleName = 'Measure-SwitchExhaustiveness' }
+            @{ RuleName = 'Measure-RetryTimeoutMagicNumber' }
+            @{ RuleName = 'Measure-GraphTransportBoundary' }
+        ) {
+            $violations = [System.Collections.Generic.List[string]]::new()
+            foreach ($entry in $script:ModuleFileAsts.GetEnumerator()) {
+                foreach ($diag in @(& $RuleName -ScriptBlockAst $entry.Value)) {
+                    $violations.Add("$($entry.Key):$($diag.Extent.StartLineNumber) $($diag.Message)")
+                }
+            }
+
+            $violations | Should -BeNullOrEmpty -Because ($violations -join "`n")
+        }
+
+        It 'Should have zero single-caller trivial pass-through wrappers in Private/' {
+            $wrappers = @(Find-SingleCallerPassThroughWrappers -RepoRoot $script:RepoRoot)
+            $formatted = @($wrappers | ForEach-Object { "$($_.File):$($_.Line) $($_.FunctionName) (caller: $($_.CallerFile))" })
+
+            $formatted | Should -BeNullOrEmpty -Because ($formatted -join "`n")
+        }
+
+        It 'Should enforce Measure-BooleanFlagSoup with explicit allowlist only' {
+            $allowedFlagSoupFunctions = @(
+                'Invoke-IntuneHydration'
+                'Resolve-HydrationExecutionSettings'
+            )
+            $violations = [System.Collections.Generic.List[string]]::new()
+
+            foreach ($entry in $script:ModuleFileAsts.GetEnumerator()) {
+                foreach ($diag in @(Measure-BooleanFlagSoup -ScriptBlockAst $entry.Value)) {
+                    $fnName = if ($diag.Message -match "Function '([^']+)'") { $Matches[1] } else { '' }
+                    if ($fnName -notin $allowedFlagSoupFunctions) {
+                        $violations.Add("$($entry.Key):$($diag.Extent.StartLineNumber) $($diag.Message)")
+                    }
+                }
+            }
+
+            $violations | Should -BeNullOrEmpty -Because ($violations -join "`n")
+        }
+
+        It 'Should keep Tests/ai-lint-baseline.json thresholds and rule keys synchronized with AiLintRules config' {
+            $config = Get-AiLintConfig
+            $script:AiLintBaseline.schemaVersion | Should -Be 1
+            [int]$script:AiLintBaseline.thresholds.maxCognitiveComplexity | Should -Be $config.MaxCognitiveComplexity
+            [int]$script:AiLintBaseline.thresholds.maxNestingDepth | Should -Be $config.MaxNestingDepth
+            [int]$script:AiLintBaseline.thresholds.maxFunctionLines | Should -Be $config.MaxFunctionLines
+
+            $expectedRatchetRules = @(
+                'Measure-CognitiveComplexity'
+                'Measure-DynamicDomainAddMember'
+                'Measure-MaxFunctionLines'
+                'Measure-MaxNestingDepth'
+                'Measure-ScriptScopeStateMutation'
+            )
+            @($script:AiLintBaseline.rules.Keys | Sort-Object) | Should -Be $expectedRatchetRules
+        }
+
+        It 'Should enforce monotonic baseline ratchet for <RuleName>' -ForEach @(
+            @{ RuleName = 'Measure-ScriptScopeStateMutation' }
+            @{ RuleName = 'Measure-DynamicDomainAddMember' }
+            @{ RuleName = 'Measure-MaxNestingDepth' }
+            @{ RuleName = 'Measure-CognitiveComplexity' }
+            @{ RuleName = 'Measure-MaxFunctionLines' }
+        ) {
+            $script:AiLintBaseline.rules.ContainsKey($RuleName) | Should -BeTrue -Because "Tests/ai-lint-baseline.json must declare '$RuleName'"
+
+            $actualCounts = Get-AiLintRuleActualMap -RuleName $RuleName -ModuleFileAsts $script:ModuleFileAsts
+
+            $baselineCeilings = @{}
+            foreach ($k in $script:AiLintBaseline.rules[$RuleName].Keys) {
+                $baselineCeilings[$k] = [int]$script:AiLintBaseline.rules[$RuleName][$k]
+            }
+
+            $ratchetFailures = @(Test-AiLintBaselineRatchet `
+                    -RuleName $RuleName `
+                    -ActualCountsByFile $actualCounts `
+                    -BaselineCeilingsByFile $baselineCeilings)
+
+            $ratchetFailures | Should -BeNullOrEmpty -Because ($ratchetFailures -join "`n")
+        }
+
+        It 'Should not weaken or expand Tests/ai-lint-baseline.json relative to the base branch' {
+            $check = Invoke-AiLintBaseBranchBaselineCheck `
+                -RepoRoot $script:RepoRoot `
+                -HeadBaseline $script:AiLintBaseline
+
+            if ($check.Status -eq 'Skipped') {
+                Set-ItResult -Skipped -Because $check.Reason
+                return
+            }
+
+            $check.Status | Should -Be 'Passed' -Because ($check.Failures -join "`n")
+            $check.Failures | Should -BeNullOrEmpty -Because ($check.Failures -join "`n")
+        }
+    }
+
+    Context 'AI-Lint Guardrail Self-Tests' {
+        BeforeAll {
+            function Invoke-AiLintRuleFixture {
+                param(
+                    [Parameter(Mandatory)]
+                    [string]$Source,
+
+                    [Parameter(Mandatory)]
+                    [string]$RuleName,
+
+                    [Parameter()]
+                    [string]$FilePath = 'Private/Sample/Test-Sample.ps1'
+                )
+
+                $tokens = $null
+                $parseErrors = $null
+                $ast = [System.Management.Automation.Language.Parser]::ParseInput($Source, $FilePath, [ref]$tokens, [ref]$parseErrors)
+                if (@($parseErrors).Count -gt 0) {
+                    throw "Fixture failed to parse: $(($parseErrors | ForEach-Object { $_.Message }) -join '; ')"
+                }
+                return @(& $RuleName -ScriptBlockAst $ast)
+            }
+        }
+
+        It 'Measure-CognitiveComplexity and Measure-MaxNestingDepth: flags complex deeply nested function and accepts flat guard clauses' {
+            $bad = @'
+function Test-Complex {
+    param([int[]]$Items, [bool]$Flag)
+    foreach ($x in $Items) {
+        if ($x -gt 0) {
+            if ($Flag) {
+                for ($i = 0; $i -lt $x; $i++) {
+                    if ($i % 2 -eq 0 -and $x -lt 100 -or $i -eq 5) {
+                        try {
+                            if ($i -gt 1) { Write-Output $i }
+                        } catch {
+                            Write-Warning $_
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+'@
+            $good = @'
+function Test-Simple {
+    param([int[]]$Items, [bool]$Flag)
+    if (-not $Flag) { return }
+    foreach ($x in $Items) {
+        if ($x -le 0) { continue }
+        Write-Output $x
+    }
+}
+'@
+            (Invoke-AiLintRuleFixture -Source $bad -RuleName 'Measure-CognitiveComplexity').Count | Should -Be 1
+            (Invoke-AiLintRuleFixture -Source $bad -RuleName 'Measure-MaxNestingDepth').Count | Should -Be 1
+            (Invoke-AiLintRuleFixture -Source $good -RuleName 'Measure-CognitiveComplexity').Count | Should -Be 0
+            (Invoke-AiLintRuleFixture -Source $good -RuleName 'Measure-MaxNestingDepth').Count | Should -Be 0
+        }
+
+        It 'Measure-CognitiveComplexity and Measure-MaxNestingDepth: count control flow nested inside hashtable values and command-argument subexpressions' {
+            $nestedInHashAndArg = @'
+function Test-HiddenNesting {
+    param([int]$A, [int]$B, [int]$C, [int]$D, [int]$E)
+    $map = @{
+        Result = if ($A -gt 0) {
+            if ($B -gt 0) {
+                if ($C -gt 0) {
+                    if ($D -gt 0) {
+                        if ($E -gt 0) { 'deep' }
+                    }
+                }
+            }
+        }
+    }
+    Write-Output $(if ($A -gt 0) {
+        if ($B -gt 0) {
+            if ($C -gt 0) {
+                if ($D -gt 0) {
+                    if ($E -gt 0) { $map.Result }
+                }
+            }
+        }
+    })
+}
+'@
+            (Invoke-AiLintRuleFixture -Source $nestedInHashAndArg -RuleName 'Measure-CognitiveComplexity').Count | Should -Be 1
+            (Invoke-AiLintRuleFixture -Source $nestedInHashAndArg -RuleName 'Measure-MaxNestingDepth').Count | Should -Be 1
+        }
+
+        It 'Measure-CognitiveComplexity: counts logical operator sequences in assignments, returns, and arguments without double-counting branch conditions' {
+            $exprLogicalAst = [System.Management.Automation.Language.Parser]::ParseInput(@'
+function Test-LogicalExpressions {
+    param([bool]$A, [bool]$B, [bool]$C, [bool]$D)
+    $x = $A -and $B -or $C
+    Write-Output ($A -and $B -and $C)
+    if ($A -and $B -or $C) {
+        return ($B -or $C -and $D)
+    }
+    return $x
+}
+'@, 'Private/Sample/Test-LogicalExpressions.ps1', [ref]$null, [ref]$null)
+            $fnAst = $exprLogicalAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
+            $metrics = Get-FunctionMetrics -FunctionAst $fnAst
+            # Breakdown:
+            # $x = $A -and $B -or $C          -> +2 (and, or)
+            # Write-Output ($A -and $B -and $C)-> +1 (and chain)
+            # if ($A -and $B -or $C)          -> +1 (if) + 2 (and, or) = +3 (NOT double-counted)
+            # return ($B -or $C -and $D)      -> +2 (or, and)
+            # Total = 8
+            $metrics.CognitiveComplexity | Should -Be 8
+        }
+
+        It 'Measure-MaxFunctionLines: flags oversized function and accepts concise or here-string-only function' {
+            $bodyLines = (1..130 | ForEach-Object { "    `$v$_ = $_" }) -join "`n"
+            $bad = "function Test-GodFunction {`n    param([int]`$Seed)`n$bodyLines`n    return `$Seed`n}"
+            $hereStringLines = (1..130 | ForEach-Object { "line $_" }) -join "`n"
+            $good = "function Test-TemplateBuilder {`n    param([string]`$Name)`n    return @'`n$hereStringLines`n'@`n}"
+
+            (Invoke-AiLintRuleFixture -Source $bad -RuleName 'Measure-MaxFunctionLines').Count | Should -Be 1
+            (Invoke-AiLintRuleFixture -Source $good -RuleName 'Measure-MaxFunctionLines').Count | Should -Be 0
+        }
+
+        It 'Find-SingleCallerPassThroughWrappers: flags trivial single-caller wrapper and ignores branching or multi-caller helpers' {
+            $tempRepo = Join-Path ([System.IO.Path]::GetTempPath()) ("ihk-ailint-wrap-" + [guid]::NewGuid().ToString('N'))
+            New-Item -Path (Join-Path $tempRepo 'Public'), (Join-Path $tempRepo 'Private') -ItemType Directory -Force | Out-Null
+            try {
+                Set-Content -Path (Join-Path $tempRepo 'Private/Invoke-FakeWrapper.ps1') -Value @'
+function Invoke-FakeWrapper {
+    param([string]$Uri)
+    return Invoke-HydrationGraphRequest -Method GET -Uri $Uri
+}
+'@
+                Set-Content -Path (Join-Path $tempRepo 'Private/Invoke-AliasCaptureWrapper.ps1') -Value @'
+function Invoke-AliasCaptureWrapper {
+    param([string]$Uri)
+    $targetUri = $Uri
+    $result = Invoke-HydrationGraphRequest -Method GET -Uri $targetUri
+    return $result
+}
+'@
+                Set-Content -Path (Join-Path $tempRepo 'Private/Get-RealHelper.ps1') -Value @'
+function Get-RealHelper {
+    param([string]$Name)
+    if ([string]::IsNullOrWhiteSpace($Name)) { return 'default' }
+    return $Name.Trim()
+}
+'@
+                Set-Content -Path (Join-Path $tempRepo 'Private/Format-SharedHelper.ps1') -Value @'
+function Format-SharedHelper {
+    param([string]$Value)
+    return $Value.ToUpperInvariant()
+}
+'@
+                Set-Content -Path (Join-Path $tempRepo 'Private/Convert-TransformedHelper.ps1') -Value @'
+function Convert-TransformedHelper {
+    param([string]$Value)
+    $trimmed = $Value.Trim()
+    return Write-Output $trimmed
+}
+'@
+                Set-Content -Path (Join-Path $tempRepo 'Private/Invoke-DoLoopHelper.ps1') -Value @'
+function Invoke-DoLoopHelper {
+    param([int]$Max)
+    $i = 0
+    do { $i++ } while ($i -lt $Max)
+    return Write-Output $i
+}
+'@
+                Set-Content -Path (Join-Path $tempRepo 'Private/Invoke-TernaryHelper.ps1') -Value @'
+function Invoke-TernaryHelper {
+    param([string]$Value)
+    return Write-Output ($Value ? $Value : 'fallback')
+}
+'@
+                Set-Content -Path (Join-Path $tempRepo 'Public/Invoke-CallerA.ps1') -Value @'
+function Invoke-CallerA {
+    $a = Invoke-FakeWrapper -Uri 'users'
+    $a2 = Invoke-AliasCaptureWrapper -Uri 'groups'
+    $b = Get-RealHelper -Name 'x'
+    $c = Format-SharedHelper -Value 'y'
+    $d = Convert-TransformedHelper -Value 'z'
+    $e = Invoke-DoLoopHelper -Max 2
+    $f = Invoke-TernaryHelper -Value 'w'
+    return "$a$a2$b$c$d$e$f"
+}
+'@
+                Set-Content -Path (Join-Path $tempRepo 'Public/Invoke-CallerB.ps1') -Value @'
+function Invoke-CallerB {
+    return Format-SharedHelper -Value 'z'
+}
+'@
+                $found = @(Find-SingleCallerPassThroughWrappers -RepoRoot $tempRepo)
+                $found.Count | Should -Be 2
+                @($found.FunctionName | Sort-Object) | Should -Be @('Invoke-AliasCaptureWrapper', 'Invoke-FakeWrapper')
+            } finally {
+                Remove-Item -Path $tempRepo -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+
+        It 'Measure-SwitchExhaustiveness: flags missing ValidateSet/discriminator branches and accepts exhaustive switches' {
+            $badValidateSet = @'
+function Invoke-Op {
+    param(
+        [ValidateSet('Create', 'Update', 'Delete')]
+        [string]$Operation
+    )
+    switch ($Operation) {
+        'Create' { 'c' }
+        'Update' { 'u' }
+    }
+}
+'@
+            $badDiscriminator = @'
+function Resolve-Platform {
+    param([string]$Platform)
+    switch ($Platform) {
+        'Windows' { 'win' }
+        'macOS'   { 'mac' }
+    }
+}
+'@
+            $good = @'
+function Invoke-Op {
+    param(
+        [ValidateSet('Create', 'Delete')]
+        [string]$Operation,
+        [string]$Platform
+    )
+    switch ($Operation) {
+        'Create' { 'c' }
+        'Delete' { 'd' }
+    }
+    switch ($Platform) {
+        'Windows' { 'win' }
+        default   { throw "Unsupported platform: $Platform" }
+    }
+}
+'@
+            $res1 = Invoke-AiLintRuleFixture -Source $badValidateSet -RuleName 'Measure-SwitchExhaustiveness'
+            $res1.Count | Should -Be 1
+            $res1[0].Message | Should -Match 'Delete'
+            (Invoke-AiLintRuleFixture -Source $badDiscriminator -RuleName 'Measure-SwitchExhaustiveness').Count | Should -Be 1
+            (Invoke-AiLintRuleFixture -Source $good -RuleName 'Measure-SwitchExhaustiveness').Count | Should -Be 0
+
+            $badDotNetEnum = @'
+function Format-Color {
+    param([ConsoleColor]$Color)
+    switch ($Color) {
+        ([ConsoleColor]::Red) { 'r' }
+        'Blue' { 'b' }
+    }
+}
+'@
+            $badLocalEnum = @'
+enum HydrationStep {
+    Groups
+    Baselines
+    Apps
+}
+function Invoke-Step {
+    param([HydrationStep]$Step)
+    switch ($Step) {
+        'Groups' { 1 }
+        'Baselines' { 2 }
+    }
+}
+'@
+            $goodLocalEnum = @'
+enum HydrationStep {
+    Groups
+    Baselines
+}
+function Invoke-Step {
+    param([HydrationStep]$Step)
+    switch ($Step) {
+        ([HydrationStep]::Groups) { 1 }
+        ([HydrationStep]::Baselines) { 2 }
+    }
+}
+'@
+            $dotNetEnumRes = Invoke-AiLintRuleFixture -Source $badDotNetEnum -RuleName 'Measure-SwitchExhaustiveness'
+            $dotNetEnumRes.Count | Should -Be 1
+            $dotNetEnumRes[0].Message | Should -Match "enum 'ConsoleColor'"
+            $dotNetEnumRes[0].Message | Should -Not -Match '\bRed\b'
+
+            $localEnumRes = Invoke-AiLintRuleFixture -Source $badLocalEnum -RuleName 'Measure-SwitchExhaustiveness'
+            $localEnumRes.Count | Should -Be 1
+            $localEnumRes[0].Message | Should -Match 'Apps'
+
+            (Invoke-AiLintRuleFixture -Source $goodLocalEnum -RuleName 'Measure-SwitchExhaustiveness').Count | Should -Be 0
+        }
+
+        It 'Measure-UntypedParameter and Measure-DynamicDomainAddMember: flag violations and accept typed explicit schemas' {
+            $bad = @'
+function New-BadDomainObj {
+    param($Name, [string]$Id)
+    $result = [pscustomobject]@{ Name = $Name; Id = $Id }
+    $result | Add-Member -NotePropertyName 'Extra' -NotePropertyValue 'x'
+    return $result
+}
+'@
+            $good = @'
+function New-GoodDomainObj {
+    param([string]$Name, [string]$Id, [switch]$Force)
+    return [pscustomobject]@{ Name = $Name; Id = $Id; Force = $Force.IsPresent }
+}
+'@
+            (Invoke-AiLintRuleFixture -Source $bad -RuleName 'Measure-UntypedParameter').Count | Should -Be 1
+            (Invoke-AiLintRuleFixture -Source $bad -RuleName 'Measure-DynamicDomainAddMember').Count | Should -Be 1
+            (Invoke-AiLintRuleFixture -Source $good -RuleName 'Measure-UntypedParameter').Count | Should -Be 0
+            (Invoke-AiLintRuleFixture -Source $good -RuleName 'Measure-DynamicDomainAddMember').Count | Should -Be 0
+        }
+
+        It 'Measure-NoEmptyCatchBlock: flags empty and silent-swallow catch blocks and accepts logged/rethrown catches' {
+            $bad = @'
+function Invoke-Risky {
+    try { 1 / 0 } catch { }
+    try { 1 / 0 } catch {
+        # ignored
+    }
+    try { 1 / 0 } catch { return $null }
+}
+'@
+            $good = @'
+function Invoke-Safe {
+    try { 1 / 0 } catch {
+        Write-Verbose "Failed: $($_.Exception.Message)"
+        return $null
+    }
+}
+'@
+            (Invoke-AiLintRuleFixture -Source $bad -RuleName 'Measure-NoEmptyCatchBlock').Count | Should -Be 3
+            (Invoke-AiLintRuleFixture -Source $good -RuleName 'Measure-NoEmptyCatchBlock').Count | Should -Be 0
+        }
+
+        It 'Measure-ScriptScopeStateMutation: flags writes, typed writes, increments, collection mutations, Set-Variable -Scope Script, and spoofed owner paths; allows reads and exact approved owners' {
+            $bad = @'
+function Set-RogueState {
+    param([string]$Value)
+    $script:ImportPrefix = $Value
+    [int]$script:TypedCounter = 1
+    $script:HydrationState['TenantId'] = $Value
+    $script:Counter++
+    $script:HydrationState.Errors.Add($Value)
+    Set-Variable -Name 'ImportPrefix' -Value $Value -Scope Script
+}
+'@
+            $readOnly = @'
+function Get-Prefix {
+    return $script:ImportPrefix
+}
+'@
+            $ownerWrite = @'
+function Set-HydrationConnectionState {
+    param([string]$TenantId)
+    $script:HydrationState['TenantId'] = $TenantId
+}
+'@
+            (Invoke-AiLintRuleFixture -Source $bad -RuleName 'Measure-ScriptScopeStateMutation' -FilePath 'Private/Imports/Rogue.ps1').Count | Should -Be 6
+            (Invoke-AiLintRuleFixture -Source $ownerWrite -RuleName 'Measure-ScriptScopeStateMutation' -FilePath 'Private/Imports/Set-HydrationConnectionState.ps1').Count | Should -Be 1
+            (Invoke-AiLintRuleFixture -Source $readOnly -RuleName 'Measure-ScriptScopeStateMutation' -FilePath 'Private/Imports/Reader.ps1').Count | Should -Be 0
+            (Invoke-AiLintRuleFixture -Source $ownerWrite -RuleName 'Measure-ScriptScopeStateMutation' -FilePath 'Private/Auth/Set-HydrationConnectionState.ps1').Count | Should -Be 0
+        }
+
+        It 'Measure-GraphTransportBoundary and Measure-RetryTimeoutMagicNumber: flag leaky transport/aliases/magic numbers/ranges/method timeouts and accept clean transport/constants' {
+            $bad = @'
+function Invoke-LeakyCaller {
+    param([string]$Uri, [object]$Process)
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        Start-Sleep -Seconds:3
+        Start-Sleep '4'
+        $null = Invoke-MgGraphRequest -Method GET -Uri $Uri
+        $null = Microsoft.Graph.Authentication\Invoke-MgGraphRequest -Method GET -Uri $Uri
+        $null = Invoke-MgRestMethod -Method GET -Uri $Uri
+        $null = Invoke-RestMethod -Uri $Uri -TimeoutSec:30
+    }
+    foreach ($attempt in 1..5) {
+        $null = $Process.WaitForExit(2000)
+    }
+}
+'@
+            $good = @'
+function Invoke-Transport {
+    param([string]$Uri, [object]$Process, [int]$MaxRetries = 3, [int]$DelaySeconds = 2, [int]$ExitTimeoutMs = 2000)
+    $retryStatusCode = 400
+    if ($retryStatusCode -eq 400) { Write-Verbose 'status check' }
+    for ($attempt = 0; $attempt -lt $MaxRetries; $attempt++) {
+        Start-Sleep -Seconds $DelaySeconds
+        $null = Invoke-MgGraphRequest -Method GET -Uri $Uri
+    }
+    foreach ($attempt in 1..$MaxRetries) {
+        $null = $Process.WaitForExit($ExitTimeoutMs)
+    }
+}
+'@
+            (Invoke-AiLintRuleFixture -Source $bad -RuleName 'Measure-GraphTransportBoundary' -FilePath 'Public/Imports/Leaky.ps1').Count | Should -Be 3
+            (Invoke-AiLintRuleFixture -Source $bad -RuleName 'Measure-GraphTransportBoundary' -FilePath 'Public/Imports/Private/Graph/Invoke-Leaky.ps1').Count | Should -Be 3
+            (Invoke-AiLintRuleFixture -Source $bad -RuleName 'Measure-RetryTimeoutMagicNumber' -FilePath 'Public/Imports/Leaky.ps1').Count | Should -Be 6
+            (Invoke-AiLintRuleFixture -Source $good -RuleName 'Measure-GraphTransportBoundary' -FilePath 'Private/Graph/Invoke-Transport.ps1').Count | Should -Be 0
+            (Invoke-AiLintRuleFixture -Source $good -RuleName 'Measure-RetryTimeoutMagicNumber' -FilePath 'Private/Graph/Invoke-Transport.ps1').Count | Should -Be 0
+        }
+
+        It 'Measure-BooleanFlagSoup: flags >4 boolean/switch parameters and accepts <=4' {
+            $bad = @'
+function Invoke-FlagSoup {
+    param([switch]$A, [switch]$B, [switch]$C, [bool]$D, [bool]$E)
+    return $A.IsPresent
+}
+'@
+            $good = @'
+function Invoke-CleanFlags {
+    param([string]$Mode, [switch]$Force, [switch]$WhatIf)
+    return $Mode
+}
+'@
+            (Invoke-AiLintRuleFixture -Source $bad -RuleName 'Measure-BooleanFlagSoup').Count | Should -Be 1
+            (Invoke-AiLintRuleFixture -Source $good -RuleName 'Measure-BooleanFlagSoup').Count | Should -Be 0
+        }
+
+        It 'Test-AiLintBaselineRatchet and Get-AiLintRuleActualMap: enforce exact per-function metric ceilings and reject growth or stale ceilings' {
+            $baseline = @{
+                'Private/LegacyA.ps1::Invoke-LegacyA' = 22
+                'Private/LegacyB.ps1::Invoke-LegacyB' = 18
+            }
+
+            (Test-AiLintBaselineRatchet -RuleName 'Measure-CognitiveComplexity' -ActualCountsByFile @{
+                'Private/LegacyA.ps1::Invoke-LegacyA' = 22
+                'Private/LegacyB.ps1::Invoke-LegacyB' = 18
+            } -BaselineCeilingsByFile $baseline) | Should -BeNullOrEmpty
+
+            $unlisted = @(Test-AiLintBaselineRatchet -RuleName 'Measure-CognitiveComplexity' -ActualCountsByFile @{
+                'Private/LegacyA.ps1::Invoke-LegacyA' = 22
+                'Private/LegacyB.ps1::Invoke-LegacyB' = 18
+                'Private/LegacyA.ps1::Invoke-SecondBad' = 19
+            } -BaselineCeilingsByFile $baseline)
+            $unlisted.Count | Should -Be 1
+            $unlisted[0] | Should -Match 'Invoke-SecondBad'
+
+            $exceeded = @(Test-AiLintBaselineRatchet -RuleName 'Measure-CognitiveComplexity' -ActualCountsByFile @{
+                'Private/LegacyA.ps1::Invoke-LegacyA' = 23
+                'Private/LegacyB.ps1::Invoke-LegacyB' = 18
+            } -BaselineCeilingsByFile $baseline)
+            $exceeded.Count | Should -Be 1
+            $exceeded[0] | Should -Match 'exceeding baseline ceiling'
+
+            $stale = @(Test-AiLintBaselineRatchet -RuleName 'Measure-CognitiveComplexity' -ActualCountsByFile @{
+                'Private/LegacyA.ps1::Invoke-LegacyA' = 20
+            } -BaselineCeilingsByFile $baseline)
+            $stale.Count | Should -Be 2
+            ($stale -join '; ') | Should -Match 'stale baseline ceiling'
+
+            $sampleAst = [System.Management.Automation.Language.Parser]::ParseInput(@'
+function Invoke-SampleHeavy {
+    param([int]$A, [int]$B, [int]$C, [int]$D, [int]$E)
+    if ($A -gt 0) {
+        if ($B -gt 0) {
+            if ($C -gt 0) {
+                if ($D -gt 0) {
+                    if ($E -gt 0) { Write-Output 'deep' }
+                }
+            }
+        }
+    }
+}
+'@, 'Private/Sample/Invoke-SampleHeavy.ps1', [ref]$null, [ref]$null)
+            $depthMap = Get-AiLintRuleActualMap -RuleName 'Measure-MaxNestingDepth' -ModuleFileAsts @{
+                'Private/Sample/Invoke-SampleHeavy.ps1' = $sampleAst
+            }
+            $depthMap['Private/Sample/Invoke-SampleHeavy.ps1::Invoke-SampleHeavy'] | Should -Be 5
+        }
+
+        It 'Test-AiLintBaselineMonotonicity: allows identical or strictly lowered baselines and rejects added entries, added rules, or raised ceilings/thresholds' {
+            $base = @{
+                thresholds = @{
+                    maxCognitiveComplexity = 15
+                    maxNestingDepth        = 4
+                    maxFunctionLines       = 120
+                }
+                rules      = @{
+                    'Measure-CognitiveComplexity' = @{
+                        'Private/A.ps1::Invoke-A' = 25
+                        'Private/B.ps1::Invoke-B' = 19
+                    }
+                }
+            }
+
+            # Identical or lowered/removed entries must pass
+            $lowered = @{
+                thresholds = @{
+                    maxCognitiveComplexity = 15
+                    maxNestingDepth        = 4
+                    maxFunctionLines       = 120
+                }
+                rules      = @{
+                    'Measure-CognitiveComplexity' = @{
+                        'Private/A.ps1::Invoke-A' = 20
+                    }
+                }
+            }
+            (Test-AiLintBaselineMonotonicity -BaseBaseline $base -HeadBaseline $lowered) | Should -BeNullOrEmpty
+
+            # Raised ceiling, added entry, added rule, and weakened threshold must all fail
+            $regressed = @{
+                thresholds = @{
+                    maxCognitiveComplexity = 20
+                    maxNestingDepth        = 4
+                    maxFunctionLines       = 120
+                }
+                rules      = @{
+                    'Measure-CognitiveComplexity' = @{
+                        'Private/A.ps1::Invoke-A' = 26
+                        'Private/B.ps1::Invoke-B' = 19
+                        'Private/C.ps1::Invoke-C' = 17
+                    }
+                    'Measure-NewSneakyRule'       = @{
+                        'Private/A.ps1' = 1
+                    }
+                }
+            }
+            $failures = @(Test-AiLintBaselineMonotonicity -BaseBaseline $base -HeadBaseline $regressed)
+            $failures.Count | Should -Be 4
+            ($failures -join "`n") | Should -Match "threshold 'maxCognitiveComplexity' increased"
+            ($failures -join "`n") | Should -Match "raised ceiling for 'Private/A.ps1::Invoke-A'"
+            ($failures -join "`n") | Should -Match "added new entry 'Private/C.ps1::Invoke-C'"
+            ($failures -join "`n") | Should -Match "added new rule 'Measure-NewSneakyRule'"
+        }
+
+        It 'Invoke-AiLintBaseBranchBaselineCheck: fails in PR CI when merge-base is missing, skips locally when base ref is absent, and enforces monotonicity when base has baseline' {
+            $tempRepo = Join-Path ([System.IO.Path]::GetTempPath()) ("ihk-ailint-git-" + [guid]::NewGuid().ToString('N'))
+            New-Item -Path (Join-Path $tempRepo 'Tests') -ItemType Directory -Force | Out-Null
+            try {
+                & git -C $tempRepo init -q -b feature-only
+                & git -C $tempRepo config user.email 'test@example.com'
+                & git -C $tempRepo config user.name 'Test'
+
+                $baseObj = @{
+                    schemaVersion = 1
+                    thresholds    = @{ maxCognitiveComplexity = 15; maxNestingDepth = 4; maxFunctionLines = 120 }
+                    rules         = @{
+                        'Measure-CognitiveComplexity' = @{
+                            'Private/A.ps1::Invoke-A' = 25
+                        }
+                    }
+                }
+                Set-Content -Path (Join-Path $tempRepo 'Tests/ai-lint-baseline.json') -Value ($baseObj | ConvertTo-Json -Depth 10)
+                & git -C $tempRepo add -A
+                & git -C $tempRepo commit -q -m 'base commit'
+
+                # 1. PR CI (GITHUB_BASE_REF set) with missing base ref MUST FAIL (not silently pass)
+                $ciMissing = Invoke-AiLintBaseBranchBaselineCheck -RepoRoot $tempRepo -HeadBaseline $baseObj -GitHubBaseRef 'dev' -AllowBaselineIncrease $false
+                $ciMissing.Status | Should -Be 'Failed'
+                ($ciMissing.Failures -join "`n") | Should -Match 'fetch-depth: 0'
+
+                # 2. Local run with no dev/main base ref returns Skipped visibly
+                $localMissing = Invoke-AiLintBaseBranchBaselineCheck -RepoRoot $tempRepo -HeadBaseline $baseObj -GitHubBaseRef '' -AllowBaselineIncrease $false
+                $localMissing.Status | Should -Be 'Skipped'
+
+                # 3. Create dev branch at base commit; feature branch raising ceiling MUST FAIL
+                & git -C $tempRepo branch dev
+                $raisedObj = @{
+                    schemaVersion = 1
+                    thresholds    = @{ maxCognitiveComplexity = 15; maxNestingDepth = 4; maxFunctionLines = 120 }
+                    rules         = @{
+                        'Measure-CognitiveComplexity' = @{
+                            'Private/A.ps1::Invoke-A' = 30
+                        }
+                    }
+                }
+                $ciRaised = Invoke-AiLintBaseBranchBaselineCheck -RepoRoot $tempRepo -HeadBaseline $raisedObj -GitHubBaseRef 'dev' -AllowBaselineIncrease $false
+                $ciRaised.Status | Should -Be 'Failed'
+                ($ciRaised.Failures -join "`n") | Should -Match "raised ceiling for 'Private/A.ps1::Invoke-A' from 25 to 30"
+
+                # 4. Lowered ceiling against dev MUST PASS
+                $loweredObj = @{
+                    schemaVersion = 1
+                    thresholds    = @{ maxCognitiveComplexity = 15; maxNestingDepth = 4; maxFunctionLines = 120 }
+                    rules         = @{
+                        'Measure-CognitiveComplexity' = @{
+                            'Private/A.ps1::Invoke-A' = 20
+                        }
+                    }
+                }
+                $ciLowered = Invoke-AiLintBaseBranchBaselineCheck -RepoRoot $tempRepo -HeadBaseline $loweredObj -GitHubBaseRef 'dev' -AllowBaselineIncrease $false
+                $ciLowered.Status | Should -Be 'Passed'
+
+                # 5. Explicit opt-in override returns Skipped
+                $override = Invoke-AiLintBaseBranchBaselineCheck -RepoRoot $tempRepo -HeadBaseline $raisedObj -GitHubBaseRef 'dev' -AllowBaselineIncrease $true
+                $override.Status | Should -Be 'Skipped'
+            } finally {
+                Remove-Item -Path $tempRepo -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
     }
 }

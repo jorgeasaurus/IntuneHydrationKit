@@ -31,7 +31,8 @@ function Connect-HydrationGraphViaBrowser {
         $oauthScopes.Add('offline_access')
     }
 
-    foreach ($attempt in 1..2) {
+    $maxBrowserSignInAttempts = 2
+    foreach ($attempt in 1..$maxBrowserSignInAttempts) {
         $tokens = Get-HydrationTokenViaBrowser `
             -ClientId $ClientId `
             -TenantId $TenantId `
@@ -44,7 +45,7 @@ function Connect-HydrationGraphViaBrowser {
             Disconnect-MgGraph -ErrorAction SilentlyContinue | Out-Null
             Connect-MgGraph -AccessToken $secureToken -Environment $Environment -NoWelcome -ErrorAction Stop
         } catch {
-            if ($attempt -eq 2) {
+            if ($attempt -eq $maxBrowserSignInAttempts) {
                 throw
             }
 

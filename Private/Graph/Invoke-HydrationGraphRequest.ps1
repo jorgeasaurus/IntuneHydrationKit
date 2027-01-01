@@ -25,7 +25,11 @@ function Invoke-HydrationGraphRequest {
         # For a POST that adds an object to a collection: after a 5xx or lost response, look for the object
         # and send the create again only when it is absent (Invoke-HydrationGraphCreate).
         [Parameter()]
-        [switch]$Create
+        [switch]$Create,
+
+        # Disable transient 429/5xx retries for callers that manage their own retry/polling or expect single-attempt behavior.
+        [Parameter()]
+        [switch]$NoRetry
     )
 
     function Resolve-GraphUri {
@@ -152,6 +156,9 @@ function Invoke-HydrationGraphRequest {
     Write-Debug "Invoking Graph request Method='$Method', Uri='$uriForLogging', $bodySummary."
 
     if ($Create) {
+        if ($NoRetry) {
+            throw [System.ArgumentException]::new('The -NoRetry switch cannot be combined with -Create.')
+        }
         if ($Method -ne 'POST') {
             throw "-Create needs -Method POST, not '$Method'."
         }
@@ -161,16 +168,15 @@ function Invoke-HydrationGraphRequest {
     }
 
     # MaxRetries means retries after the initial attempt.
-    for ($attempt = 0; $attempt -le $MaxRetries; $attempt++) {
+    $effectiveMaxRetries = if ($NoRetry) { 0 } else { $MaxRetries }
+    for ($attempt = 0; $attempt -le $effectiveMaxRetries; $attempt++) {
         try {
-            if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
-                $null = Update-HydrationGraphTokenIfNeeded
-            }
             if ($Method -eq 'POST') {
                 $postParams = $invokeParams.Clone()
                 $postParams.Remove('Method')
                 return Invoke-HydrationGraphPost @postParams -MaxThrottleRetries 0
             }
+            $null = Update-HydrationGraphTokenIfNeeded
             return Invoke-MgGraphRequest @invokeParams
         } catch {
             $graphErrorRecord = Resolve-GraphErrorRecord -ErrorRecord $_
@@ -183,14 +189,14 @@ function Invoke-HydrationGraphRequest {
                 )
             )
             $attemptNumber = $attempt + 1
-            Write-Debug "Graph request failed Method='$Method', Uri='$uriForLogging', StatusCode='$statusCode', Attempt=$attemptNumber, MaxRetries=$MaxRetries, Retryable=$isRetryableStatusCode, Error='$($_.Exception.Message)'."
-            if (-not $isRetryableStatusCode -or $attempt -ge $MaxRetries) {
+            Write-Debug "Graph request failed Method='$Method', Uri='$uriForLogging', StatusCode='$statusCode', Attempt=$attemptNumber, MaxRetries=$effectiveMaxRetries, Retryable=$isRetryableStatusCode, Error='$($_.Exception.Message)'."
+            if (-not $isRetryableStatusCode -or $attempt -ge $effectiveMaxRetries) {
                 throw
             }
 
             $retryNumber = $attempt + 1
             $delaySeconds = Get-RetryDelay -ErrorRecord $graphErrorRecord -Attempt $retryNumber -BaseDelaySeconds $RetryDelaySeconds
-            Write-Verbose "Graph request failed with HTTP $statusCode. Retrying in $delaySeconds second(s) (retry $retryNumber of $MaxRetries)."
+            Write-Verbose "Graph request failed with HTTP $statusCode. Retrying in $delaySeconds second(s) (retry $retryNumber of $effectiveMaxRetries)."
             Start-Sleep -Seconds $delaySeconds
         }
     }

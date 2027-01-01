@@ -89,7 +89,8 @@ function Publish-IntuneWin32AppContent {
                 fileDigestAlgorithm  = $Metadata.FileDigestAlgorithm
             }
         }
-        for ($commitAttempt = 0; $commitAttempt -lt 2; $commitAttempt++) {
+        $maxCommitAttempts = 2
+        for ($commitAttempt = 0; $commitAttempt -lt $maxCommitAttempts; $commitAttempt++) {
             try {
                 Invoke-HydrationGraphRequest -Method POST -Uri "$contentFileUri/$contentFileId/commit" -Body $commitBody | Out-Null
                 break
