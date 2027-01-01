@@ -89,7 +89,7 @@ if (-not (Test-Path -Path $templatesPath -PathType Container)) {
     throw "Templates directory not found: $templatesPath"
 }
 
-. (Join-Path -Path $RepoRoot -ChildPath 'Private/Configuration/Get-HydrationWorkloadCatalog.ps1')
+. (Join-Path -Path $RepoRoot -ChildPath 'Private/Configuration/HydrationWorkloadCatalog.ps1')
 . (Join-Path -Path $RepoRoot -ChildPath 'Private/Auth/Get-HydrationGraphScopes.ps1')
 . (Join-Path -Path $RepoRoot -ChildPath 'Private/WinGet/Get-IntuneWin32UploadPolicy.ps1')
 

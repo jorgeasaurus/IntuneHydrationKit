@@ -23,13 +23,11 @@
     "Measure-MaxNestingDepth": {
       "Private/Baselines/ConvertTo-HydrationBaselinePayload.ps1::ConvertTo-HydrationBaselinePayload": 5,
       "Private/Baselines/Get-HydrationTemplatePlaceholder.ps1::Get-HydrationTemplatePlaceholder": 6,
-      "Private/Configuration/Resolve-HydrationSettingsSchema.ps1::Resolve-SettingsObject": 5,
       "Private/Graph/Get-GraphPagedResults.ps1::Get-GraphPagedResults": 5,
       "Private/Graph/Invoke-GraphBatchOperation.ps1::Invoke-GraphBatchOperation": 7,
       "Private/Graph/Resolve-HydrationUnknownCreate.ps1::Resolve-HydrationUnknownCreate": 5,
       "Private/Imports/Get-HydrationCloudPkiCertificateContent.ps1::Get-HydrationCloudPkiCertificateContent": 5,
       "Private/Imports/Remove-HydrationCloudPkiCertificationAuthority.ps1::Remove-HydrationCloudPkiCertificationAuthority": 5,
-      "Private/Tui/Show-HydrationTuiSelect.ps1::Show-HydrationTuiSelect": 5,
       "Private/WinGet/Get-ExistingWinGetApps.ps1::Get-ExistingWinGetApps": 5,
       "Private/WinGet/Send-IntuneWinAzureStorageChunkedUpload.ps1::Send-IntuneWinAzureStorageChunkedUpload": 6,
       "Public/Baselines/Get-OpenIntuneBaseline.ps1::Get-OpenIntuneBaseline": 7,
@@ -41,10 +39,8 @@
       "Public/Imports/Import-IntuneWinGetApp.ps1::Import-IntuneWinGetApp": 5
     },
     "Measure-CognitiveComplexity": {
-      "Private/Auth/Connect-HydrationGraphViaBrowser.ps1::Connect-HydrationGraphViaBrowser": 33,
       "Private/Auth/Get-HydrationGraphScopes.ps1::Get-HydrationGraphScopes": 18,
       "Private/Auth/Get-HydrationGraphWorkloadAccessProbe.ps1::Get-HydrationGraphWorkloadAccessProbe": 23,
-      "Private/Auth/Get-HydrationTokenViaBrowser.ps1::Get-HydrationTokenViaBrowser": 17,
       "Private/Auth/Test-ConditionalAccessPolicyRequiresP2.ps1::Test-ConditionalAccessPolicyRequiresP2": 21,
       "Private/Auth/Update-HydrationGraphTokenIfNeeded.ps1::Update-HydrationGraphTokenIfNeeded": 43,
       "Private/Baselines/ConvertTo-HydrationBaselinePayload.ps1::ConvertTo-HydrationBaselinePayload": 56,
@@ -52,11 +48,6 @@
       "Private/Baselines/Get-HydrationTemplatePlaceholder.ps1::Get-HydrationTemplatePlaceholder": 30,
       "Private/Baselines/Get-HydrationTemplatePlaceholder.ps1::Search-SettingNode": 37,
       "Private/Baselines/Resolve-HydrationBaselineContext.ps1::Resolve-HydrationBaselineContext": 19,
-      "Private/Configuration/New-HydrationExecutionSetting.ps1::New-HydrationExecutionSetting": 20,
-      "Private/Configuration/Resolve-HydrationExecutionSettings.ps1::Resolve-HydrationExecutionSettings": 58,
-      "Private/Configuration/Resolve-HydrationSettingsSchema.ps1::Resolve-SettingsObject": 39,
-      "Private/Configuration/Resolve-HydrationSettingsSchema.ps1::Test-ValueMatchesSchema": 27,
-      "Private/Configuration/Resolve-HydrationWorkloadPlan.ps1::Resolve-HydrationWorkloadPlan": 19,
       "Private/Graph/Get-GraphErrorDetail.ps1::Get-GraphErrorDetail": 17,
       "Private/Graph/Get-GraphErrorMessage.ps1::Get-GraphErrorMessage": 28,
       "Private/Graph/Get-GraphPagedResults.ps1::Get-GraphPagedResults": 39,
@@ -88,11 +79,7 @@
       "Private/Templates/Get-FilteredTemplates.ps1::Get-FilteredTemplates": 39,
       "Private/Templates/Get-HydrationRelativePath.ps1::Get-HydrationRelativePath": 75,
       "Private/Templates/Get-TemplateDisplayNames.ps1::Get-TemplateDisplayNames": 41,
-      "Private/Tui/Read-HydrationTuiMultiOption.ps1::Read-HydrationTuiMultiOption": 24,
-      "Private/Tui/Show-HydrationTuiSelect.ps1::Show-HydrationTuiSelect": 57,
-      "Private/Tui/Update-HydrationTuiMultiSelectState.ps1::Update-HydrationTuiMultiSelectState": 38,
       "Private/Utilities/Convert-HydrationODataBindHost.ps1::Update-Node": 26,
-      "Private/Utilities/Remove-ReadOnlyGraphProperties.ps1::Remove-PropertiesRecursively": 22,
       "Private/WinGet/Get-ExistingWinGetApps.ps1::Get-ExistingWinGetApps": 99,
       "Private/WinGet/Get-HydrationWinGetAppTemplates.ps1::Get-HydrationWinGetAppTemplates": 19,
       "Private/WinGet/Get-IntuneWin32RenewedUploadUri.ps1::Get-IntuneWin32RenewedUploadUri": 42,
@@ -124,14 +111,10 @@
       "Public/Imports/Import-IntuneNotificationTemplate.ps1::Import-IntuneNotificationTemplate": 83,
       "Public/Imports/Import-IntuneRemediation.ps1::Import-IntuneRemediation": 89,
       "Public/Imports/Import-IntuneWindowsUpdatePolicy.ps1::Import-IntuneWindowsUpdatePolicy": 17,
-      "Public/Imports/Import-IntuneWinGetApp.ps1::Import-IntuneWinGetApp": 73,
-      "Public/Orchestration/Invoke-IntuneHydration.ps1::Invoke-IntuneHydration": 105
+      "Public/Imports/Import-IntuneWinGetApp.ps1::Import-IntuneWinGetApp": 73
     },
     "Measure-MaxFunctionLines": {
-      "Private/Auth/Get-HydrationTokenViaBrowser.ps1::Get-HydrationTokenViaBrowser": 124,
       "Private/Baselines/Get-HydrationTemplatePlaceholder.ps1::Get-HydrationTemplatePlaceholder": 173,
-      "Private/Configuration/Resolve-HydrationExecutionSettings.ps1::Resolve-HydrationExecutionSettings": 229,
-      "Private/Configuration/Resolve-HydrationSettingsSchema.ps1::Resolve-HydrationSettingsSchema": 160,
       "Private/Graph/Get-HydrationBatchRetryAfterSeconds.ps1::Get-HydrationBatchRetryAfterSeconds": 124,
       "Private/Graph/Invoke-GraphBatchOperation.ps1::Invoke-GraphBatchOperation": 485,
       "Private/Graph/Invoke-HydrationGraphRequest.ps1::Invoke-HydrationGraphRequest": 161,
@@ -162,7 +145,7 @@
       "Public/Imports/Import-IntuneRemediation.ps1::Import-IntuneRemediation": 283,
       "Public/Imports/Import-IntuneWindowsUpdatePolicy.ps1::Import-IntuneWindowsUpdatePolicy": 268,
       "Public/Imports/Import-IntuneWinGetApp.ps1::Import-IntuneWinGetApp": 165,
-      "Public/Orchestration/Invoke-IntuneHydration.ps1::Invoke-IntuneHydration": 695
+      "Public/Orchestration/Invoke-IntuneHydration.ps1::Invoke-IntuneHydration": 260
     }
   }
 }

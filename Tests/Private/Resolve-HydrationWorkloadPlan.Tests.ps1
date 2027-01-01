@@ -1,9 +1,8 @@
 #Requires -Modules Pester
 
 BeforeAll {
-    . $PSScriptRoot/../../Private/Configuration/Get-HydrationWorkloadCatalog.ps1
-    . $PSScriptRoot/../../Private/Configuration/Resolve-HydrationWorkloadPlan.ps1
-    . $PSScriptRoot/../../Private/Tui/Get-HydrationTuiImportOption.ps1
+    . $PSScriptRoot/../../Private/Configuration/HydrationWorkloadCatalog.ps1
+    . $PSScriptRoot/../../Private/Tui/Invoke-HydrationTui.ps1
 }
 
 Describe 'Get-HydrationWorkloadCatalog' {
