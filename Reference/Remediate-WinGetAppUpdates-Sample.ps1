@@ -416,13 +416,22 @@ function Test-WinGetUpgradeAvailable {
         throw "Upgrade lookup for $PackageIdentifier failed with exit code $listExitCode."
     }
 
-    # A successful list prints a header, a dash separator, and one or more package rows.
-    # Do not match status text: WinGet localizes those messages, and a long ID can be cut.
+    # A successful list prints a header, a long dash separator, and one or more package rows.
+    # Ignore spinner frames such as a lone '-', and do not match localized status text or a cut ID.
     $packageLines = @($packageOutput -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    for ($lineIndex = 0; $lineIndex -lt $packageLines.Count; $lineIndex++) {
-        if ($packageLines[$lineIndex] -match '^[\-\s]+$' -and $packageLines[$lineIndex] -match '-') {
-            return ($lineIndex -lt ($packageLines.Count - 1))
+    for ($lineIndex = 1; $lineIndex -lt ($packageLines.Count - 1); $lineIndex++) {
+        $separator = $packageLines[$lineIndex].Trim()
+        if ($separator -notmatch '^-{8,}(?:\s+-{3,})*$') {
+            continue
         }
+        if ($packageLines[$lineIndex - 1] -notmatch '[A-Za-z]') {
+            continue
+        }
+        if ($packageLines[$lineIndex + 1] -match '^[\-\s]+$') {
+            continue
+        }
+
+        return $true
     }
 
     return $false

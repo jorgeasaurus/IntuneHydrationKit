@@ -199,6 +199,25 @@ $global:LASTEXITCODE = 99
             $result.Output | Should -Not -Match 'UPGRADED Microsoft\.VCRedist\.2015\+\.x86\.Contoso'
         }
 
+        It 'Should not treat a spinner dash and a localized no-upgrade message as an available upgrade' {
+            $script = New-WinGetRemediationScriptContent -PackageIdentifiers @('Microsoft.Edge') -Scope system -ScriptType Detection
+            $fake = @'
+if ($args[0] -eq 'list') {
+    Write-Output '-'
+    Write-Output 'Es wurde kein installiertes Paket gefunden, das den Eingabekriterien entspricht.'
+    $global:LASTEXITCODE = 0
+    return
+}
+Write-Output "UNEXPECTED $($args -join ' ')"
+$global:LASTEXITCODE = 99
+'@
+            $result = Invoke-GeneratedRemediationScript -ScriptContent $script -FakeWinGetScriptBody $fake
+
+            $result.ExitCode | Should -Be 0
+            $result.Output | Should -Match 'No upgrades needed'
+            $result.Output | Should -Not -Match 'Upgrade available for Microsoft\.Edge'
+        }
+
         It 'Should not treat a localized no-upgrade message as an available upgrade' {
             $script = New-WinGetRemediationScriptContent -PackageIdentifiers @('Microsoft.Edge') -Scope system -ScriptType Detection
             $fake = @'
