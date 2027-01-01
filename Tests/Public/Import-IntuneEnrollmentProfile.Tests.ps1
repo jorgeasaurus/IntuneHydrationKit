@@ -1308,6 +1308,64 @@ Describe 'Import-IntuneEnrollmentProfile' {
         }
     }
 
+    Context 'Throttle retry on enrollment lookups' {
+        BeforeEach {
+            Mock Start-Sleep -ModuleName IntuneHydrationKit
+            Mock Test-HydrationKitObject { $true } -ModuleName IntuneHydrationKit
+            Mock Test-GraphResourceExists { $true } -ModuleName IntuneHydrationKit
+        }
+
+        It '<Command> should retry the lookup after HTTP 429 and skip the existing object' -ForEach @(
+            @{ Command = 'Import-HydrationAutopilotProfile' }
+            @{ Command = 'Import-HydrationDevicePreparationPolicy' }
+            @{ Command = 'Import-HydrationDepEnrollmentProfile' }
+        ) {
+            $script:listAttempts = 0
+            Mock Invoke-MgGraphRequest {
+                if ($Method -ne 'GET') { throw "Unexpected $Method $Uri" }
+                $script:listAttempts++
+                if ($script:listAttempts -eq 1) {
+                    $exception = [System.Exception]::new('Too many requests')
+                    $exception | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 429 -Force
+                    throw [System.Management.Automation.ErrorRecord]::new($exception, 'Throttle', [System.Management.Automation.ErrorCategory]::LimitsExceeded, $null)
+                }
+                if ($Uri -like '*depOnboardingSettings' -and $Uri -notlike '*enrollmentProfiles*') {
+                    return @{ value = @(@{ id = 'token-1' }) }
+                }
+                return @{
+                    value = @(
+                        @{
+                            id            = 'existing-id'
+                            displayName   = 'Test'
+                            name          = 'Test'
+                            description   = 'Imported by Intune Hydration Kit'
+                            '@odata.type' = '#microsoft.graph.depMacOSEnrollmentProfile'
+                        }
+                    )
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $invokeParams = @{
+                Template         = [pscustomobject]@{ displayName = 'Test'; name = 'Test'; description = 'Test'; '@odata.type' = '#microsoft.graph.depMacOSEnrollmentProfile' }
+                ProfileName      = 'Test'
+                TemplateBaseName = 'Test'
+                Confirm          = $false
+            }
+            if ($Command -eq 'Import-HydrationDepEnrollmentProfile') {
+                $invokeParams.DepTokens = @(@{ id = 'token-1' })
+            }
+
+            $result = InModuleScope IntuneHydrationKit -Parameters @{ Command = $Command; InvokeParams = $invokeParams } {
+                & $Command @InvokeParams
+            }
+
+            $result.Action | Should -Be 'Skipped'
+            $result.Id | Should -Be 'existing-id'
+            $script:listAttempts | Should -BeGreaterThan 1
+            Should -Invoke Start-Sleep -ModuleName IntuneHydrationKit -Times 1 -Exactly
+        }
+    }
+
     Context 'WhatIf Support' {
         BeforeEach {
             Mock Get-FilteredTemplates {

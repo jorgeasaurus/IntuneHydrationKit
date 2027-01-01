@@ -842,6 +842,43 @@ Describe 'Import-IntuneMobileApp' {
 
             $result | Where-Object { $_.Action -eq 'Skipped' } | Should -HaveCount 2
         }
+
+        It 'Should retry the existing-app list after HTTP 429' {
+            Mock Start-Sleep -ModuleName IntuneHydrationKit
+            $script:listAttempts = 0
+            Mock Invoke-MgGraphRequest {
+                param($Method)
+                if ($Method -eq 'GET') {
+                    $script:listAttempts++
+                    if ($script:listAttempts -eq 1) {
+                        $exception = [System.Exception]::new('Too many requests')
+                        $exception | Add-Member -NotePropertyName 'ResponseStatusCode' -NotePropertyValue 429 -Force
+                        throw [System.Management.Automation.ErrorRecord]::new($exception, 'Throttle', [System.Management.Automation.ErrorCategory]::LimitsExceeded, $null)
+                    }
+                    return @{
+                        value             = @(
+                            @{ id = 'app1'; displayName = 'App 1 - [IHD]'; notes = 'Imported by Intune Hydration Kit' }
+                        )
+                        '@odata.nextLink' = $null
+                    }
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $templates = @(
+                @{
+                    '@odata.type' = '#microsoft.graph.winGetApp'
+                    displayName   = 'App 1'
+                    publisher     = 'Test'
+                }
+            )
+            $tempDir = New-TestTemplateDirectory -Templates $templates
+
+            $result = Import-IntuneMobileApp -TemplatePath $tempDir
+
+            $result | Where-Object { $_.Action -eq 'Skipped' } | Should -HaveCount 1
+            $script:listAttempts | Should -Be 2
+            Should -Invoke Start-Sleep -ModuleName IntuneHydrationKit -Times 1 -Exactly
+        }
     }
 
     Context 'Result Object Structure' {
