@@ -424,7 +424,8 @@ function Test-WinGetUpgradeAvailable {
         if ($separator -notmatch '^-{8,}(?:\s+-{3,})*$') {
             continue
         }
-        if ($packageLines[$lineIndex - 1] -notmatch '[A-Za-z]') {
+        # Headers are localized, so do not require ASCII letters on the previous line.
+        if ([string]::IsNullOrWhiteSpace($packageLines[$lineIndex - 1])) {
             continue
         }
         if ($packageLines[$lineIndex + 1] -match '^[\-\s]+$') {

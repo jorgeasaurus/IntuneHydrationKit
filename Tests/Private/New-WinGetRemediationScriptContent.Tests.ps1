@@ -199,6 +199,26 @@ $global:LASTEXITCODE = 99
             $result.Output | Should -Not -Match 'UPGRADED Microsoft\.VCRedist\.2015\+\.x86\.Contoso'
         }
 
+        It 'Should detect an upgrade when the winget list header is localized' {
+            $script = New-WinGetRemediationScriptContent -PackageIdentifiers @('Microsoft.Edge') -Scope system -ScriptType Detection
+            $fake = @'
+if ($args[0] -eq 'list' -and $args -contains 'Microsoft.Edge') {
+    $header = -join ([char]0x0418, [char]0x043C, [char]0x044F, '  ', [char]0x0418, [char]0x0414)
+    Write-Output $header
+    Write-Output '------------------------------'
+    Write-Output 'Microsoft Edge   Microsoft.Edge   131.0   132.0     winget'
+    $global:LASTEXITCODE = 0
+    return
+}
+Write-Output "UNEXPECTED $($args -join ' ')"
+$global:LASTEXITCODE = 99
+'@
+            $result = Invoke-GeneratedRemediationScript -ScriptContent $script -FakeWinGetScriptBody $fake
+
+            $result.ExitCode | Should -Be 1
+            $result.Output | Should -Match 'Pending upgrades: Microsoft\.Edge'
+        }
+
         It 'Should not treat a spinner dash and a localized no-upgrade message as an available upgrade' {
             $script = New-WinGetRemediationScriptContent -PackageIdentifiers @('Microsoft.Edge') -Scope system -ScriptType Detection
             $fake = @'
