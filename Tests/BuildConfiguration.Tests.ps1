@@ -62,6 +62,17 @@ Describe 'Build configuration' {
         $manifest.PrivateData.PSData.IconUri | Should -Be 'https://raw.githubusercontent.com/jorgeasaurus/IntuneHydrationKit/main/media/IHTLogoClearLight.png'
     }
 
+    It 'Should overlay every pinned OpenIntuneBaseline beta from releases.json' {
+        $workflow = Get-Content -Path (Join-Path $script:RepoRoot '.github/workflows/openintunebaseline-parity.yml') -Raw
+
+        $workflow | Should -Match 'openintunebaseline-releases\.committed\.json'
+        $workflow | Should -Match 'jq -r --arg defaultBranch'
+        $workflow | Should -Match 'Overlaying \$folder from pinned branch \$branch'
+        $workflow | Should -Match 'git checkout HEAD -- "\$manifest"'
+        $workflow | Should -Not -Match 'UPSTREAM_MACOS_BRANCH'
+        $workflow | Should -Not -Match 'UPSTREAM_MACOS_COMMIT'
+    }
+
     It 'Should notify the web app when Templates/ changes on main' {
         $workflow = Get-Content -Path (Join-Path $script:RepoRoot '.github/workflows/notify-webapp.yml') -Raw
 

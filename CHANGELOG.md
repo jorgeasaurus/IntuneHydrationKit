@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **OpenIntuneBaseline parity check overlays every pinned beta**: The weekly workflow reads pinned beta branches from `Templates/OpenIntuneBaseline/releases.json` and overlays those platform folders, including iOS `ios-v1.0-beta`, instead of comparing iOS templates against `main`.
+
 ## [1.6.3] - 2027-01-01
 
 ### Security
