@@ -286,7 +286,6 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
 
             @($Events | Where-Object { $_ -notlike 'log *' }) | Should -Be @(
                 'assert path', 'assert path', 'assert path'
-                'protect directory', 'assert path'
                 'protect lock', 'assert path'
                 'download vc_redist.x64.exe', 'signature vc_redist.x64.exe', 'run vc_redist.x64.exe'
                 'download Microsoft.DesktopAppInstaller.msixbundle', 'signature Microsoft.DesktopAppInstaller.msixbundle'
@@ -382,6 +381,13 @@ Protect-WinGetBootstrapPath -Path '$lock'
                 Sort-Object | Should -Be @('S-1-5-18', 'S-1-5-32-544')
         }
 
+        It 'Should leave the hydration directory readable so users can run the machine WinGet copy' {
+            $generated = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
+
+            $generated | Should -Not -Match 'Protect-WinGetBootstrapPath -Path \$hydrationRoot'
+            $generated | Should -Match 'Protect-WinGetBootstrapPath -Path \$lockPath'
+        }
+
         It 'Should refuse a bootstrap path that a standard user can write' {
             $generated = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
             $sidFunction = [regex]::Match($generated, '(?ms)^        function Test-WinGetBootstrapPrivilegedSid \{.*?^        \}').Value
@@ -400,6 +406,9 @@ Protect-WinGetBootstrapPath -Path '$lock'
                     }
                 }
                 Mock Test-Path { $true }
+                Mock Get-Item { [pscustomobject]@{ PSIsContainer = $true } }
+                $script:MockRights = [System.Security.AccessControl.FileSystemRights]::Modify
+                $script:MockPropagation = [System.Security.AccessControl.PropagationFlags]::None
                 Mock Get-Acl {
                     $acl = [pscustomobject]@{}
                     $acl | Add-Member -MemberType ScriptMethod -Name GetOwner -Value {
@@ -411,15 +420,27 @@ Protect-WinGetBootstrapPath -Path '$lock'
                         @(
                             [pscustomobject]@{
                                 AccessControlType = [System.Security.AccessControl.AccessControlType]::Allow
-                                PropagationFlags  = [System.Security.AccessControl.PropagationFlags]::None
+                                PropagationFlags  = $script:MockPropagation
                                 IdentityReference = [pscustomobject]@{ Value = 'S-1-5-32-545' }
-                                FileSystemRights  = [System.Security.AccessControl.FileSystemRights]::Modify
+                                FileSystemRights  = $script:MockRights
                             }
                         )
                     }
                     return $acl
                 }
 
+                { Assert-WinGetBootstrapPathSecure -Path $path } | Should -Throw '*can be written by*'
+
+                # GENERIC_WRITE (0x40000000) and GENERIC_ALL (0x10000000) grant write access without the specific bits.
+                foreach ($genericRights in @([int]0x40000000, [int]0x10000000)) {
+                    $script:MockRights = $genericRights
+                    $script:MockPropagation = [System.Security.AccessControl.PropagationFlags]::None
+                    { Assert-WinGetBootstrapPathSecure -Path $path } | Should -Throw '*can be written by*'
+                }
+
+                # An inherit-only write grant on a directory reaches a child created afterwards.
+                $script:MockRights = [System.Security.AccessControl.FileSystemRights]::Modify
+                $script:MockPropagation = [System.Security.AccessControl.PropagationFlags]::InheritOnly
                 { Assert-WinGetBootstrapPathSecure -Path $path } | Should -Throw '*can be written by*'
             } finally {
                 $env:OS = $savedOs
