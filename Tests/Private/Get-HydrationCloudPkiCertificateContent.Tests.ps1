@@ -67,12 +67,8 @@ Describe 'Get-HydrationCloudPkiCertificateContent' {
         if ($Format -eq 'DER') { $script:HttpContent = [byte[]]$script:CertDer } else { $script:HttpContent = $script:CertPem }
         Mock Invoke-WebRequest {
             [pscustomobject]@{
-                Content      = $script:HttpContent
-                BaseResponse = [pscustomobject]@{
-                    RequestMessage = [pscustomobject]@{
-                        RequestUri = [uri]'https://primary-cdn.pki.azure.net/ca/root.cer'
-                    }
-                }
+                StatusCode = 200
+                Content    = $script:HttpContent
             }
         } -ModuleName IntuneHydrationKit
 
@@ -81,7 +77,29 @@ Describe 'Get-HydrationCloudPkiCertificateContent' {
             Get-HydrationCloudPkiCertificateContent -CertificateDownloadUrl 'https://primary-cdn.pki.azure.net/ca/root.cer' -ExpectedThumbprint $Thumbprint
         } | Should -BeExactly $script:CertBase64
 
-        Should -Invoke Invoke-WebRequest -ModuleName IntuneHydrationKit -Times 1 -Exactly -ParameterFilter { $Uri -eq 'https://primary-cdn.pki.azure.net/ca/root.cer' }
+        Should -Invoke Invoke-WebRequest -ModuleName IntuneHydrationKit -Times 1 -Exactly -ParameterFilter { $Uri -eq 'https://primary-cdn.pki.azure.net/ca/root.cer' -and $MaximumRedirection -eq 0 }
+    }
+
+    It 'Should follow an HTTPS redirect and keep every hop on HTTPS' {
+        Mock Invoke-WebRequest {
+            if ($Uri -eq 'https://primary-cdn.pki.azure.net/ca/root.cer') {
+                return [pscustomobject]@{
+                    StatusCode = 302
+                    Headers    = @{ Location = 'https://cdn.example.test/ca/root.cer' }
+                }
+            }
+            return [pscustomobject]@{
+                StatusCode = 200
+                Content    = [byte[]]$script:CertDer
+            }
+        } -ModuleName IntuneHydrationKit
+
+        InModuleScope IntuneHydrationKit -Parameters @{ Thumbprint = $script:CertThumbprint } {
+            param($Thumbprint)
+            Get-HydrationCloudPkiCertificateContent -CertificateDownloadUrl 'https://primary-cdn.pki.azure.net/ca/root.cer' -ExpectedThumbprint $Thumbprint
+        } | Should -BeExactly $script:CertBase64
+
+        Should -Invoke Invoke-WebRequest -ModuleName IntuneHydrationKit -Times 1 -Exactly -ParameterFilter { $Uri -eq 'https://cdn.example.test/ca/root.cer' }
     }
 
     It 'Should reject a plain HTTP certificate download URL' {
@@ -100,12 +118,8 @@ Describe 'Get-HydrationCloudPkiCertificateContent' {
     It 'Should reject an HTTPS download that redirects to HTTP' {
         Mock Invoke-WebRequest {
             [pscustomobject]@{
-                Content      = [byte[]]$script:CertDer
-                BaseResponse = [pscustomobject]@{
-                    RequestMessage = [pscustomobject]@{
-                        RequestUri = [uri]'http://primary-cdn.pki.azure.net/ca/root.cer'
-                    }
-                }
+                StatusCode = 302
+                Headers    = @{ Location = 'http://primary-cdn.pki.azure.net/ca/root.cer' }
             }
         } -ModuleName IntuneHydrationKit
 
@@ -115,17 +129,38 @@ Describe 'Get-HydrationCloudPkiCertificateContent' {
                 Get-HydrationCloudPkiCertificateContent -CertificateDownloadUrl 'https://primary-cdn.pki.azure.net/ca/root.cer' -ExpectedThumbprint $Thumbprint
             }
         } | Should -Throw '*HTTPS*'
+
+        Should -Invoke Invoke-WebRequest -ModuleName IntuneHydrationKit -Times 1 -Exactly
+        Should -Invoke Invoke-WebRequest -ModuleName IntuneHydrationKit -Times 0 -Exactly -ParameterFilter { $Uri -like 'http://*' }
+    }
+
+    It 'Should reject an HTTPS redirect chain that passes through HTTP' {
+        Mock Invoke-WebRequest {
+            if ($Uri -eq 'https://primary-cdn.pki.azure.net/ca/root.cer') {
+                return [pscustomobject]@{
+                    StatusCode = 302
+                    Headers    = @{ Location = 'http://insecure.example.test/ca/root.cer' }
+                }
+            }
+            throw "Unexpected certificate request: $Uri"
+        } -ModuleName IntuneHydrationKit
+
+        {
+            InModuleScope IntuneHydrationKit -Parameters @{ Thumbprint = $script:CertThumbprint } {
+                param($Thumbprint)
+                Get-HydrationCloudPkiCertificateContent -CertificateDownloadUrl 'https://primary-cdn.pki.azure.net/ca/root.cer' -ExpectedThumbprint $Thumbprint
+            }
+        } | Should -Throw '*HTTPS*'
+
+        Should -Invoke Invoke-WebRequest -ModuleName IntuneHydrationKit -Times 1 -Exactly
+        Should -Invoke Invoke-WebRequest -ModuleName IntuneHydrationKit -Times 0 -Exactly -ParameterFilter { $Uri -eq 'http://insecure.example.test/ca/root.cer' }
     }
 
     It 'Should reject a downloaded certificate whose thumbprint does not match Graph' {
         Mock Invoke-WebRequest {
             [pscustomobject]@{
-                Content      = [byte[]]$script:OtherCertDer
-                BaseResponse = [pscustomobject]@{
-                    RequestMessage = [pscustomobject]@{
-                        RequestUri = [uri]'https://primary-cdn.pki.azure.net/ca/root.cer'
-                    }
-                }
+                StatusCode = 200
+                Content    = [byte[]]$script:OtherCertDer
             }
         } -ModuleName IntuneHydrationKit
 
@@ -140,12 +175,8 @@ Describe 'Get-HydrationCloudPkiCertificateContent' {
     It 'Should reject an HTTPS download when Graph did not provide a thumbprint' {
         Mock Invoke-WebRequest {
             [pscustomobject]@{
-                Content      = [byte[]]$script:CertDer
-                BaseResponse = [pscustomobject]@{
-                    RequestMessage = [pscustomobject]@{
-                        RequestUri = [uri]'https://primary-cdn.pki.azure.net/ca/root.cer'
-                    }
-                }
+                StatusCode = 200
+                Content    = [byte[]]$script:CertDer
             }
         } -ModuleName IntuneHydrationKit
 

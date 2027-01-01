@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - **WinGet bootstrap lock file and path checks**: Replaced the named global mutex with an exclusive Program Files lock file restricted to SYSTEM and Administrators, and verify Program Files, hydration, and WinGet paths before SYSTEM executes machine winget.exe (#198, #201, #202).
-- **Cloud PKI CA certificate retrieval**: Trusted certificate profiles now reject plain HTTP downloads, require HTTPS after redirects, and accept a downloaded or data-URI certificate only when its SHA-1 thumbprint matches the `thumbprint` Graph returned for the CA.
+- **Cloud PKI CA certificate retrieval**: Trusted certificate profiles now reject plain HTTP downloads, follow HTTPS redirects one hop at a time so an HTTP hop is never requested, and accept a downloaded or data-URI certificate only when its SHA-1 thumbprint matches the `thumbprint` Graph returned for the CA.
 
 ### Fixed
 
