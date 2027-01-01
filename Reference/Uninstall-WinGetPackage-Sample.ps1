@@ -167,6 +167,81 @@ function Get-WinGetExecutablePath {
         return $null
     }
 
+    function Test-WinGetBootstrapPrivilegedSid {
+        [CmdletBinding()]
+        param(
+            [Parameter(Mandatory)]
+            [string]$Sid
+        )
+
+        # SYSTEM, Administrators, and TrustedInstaller. Program Files is owned by TrustedInstaller.
+        return $Sid -in @(
+            'S-1-5-18',
+            'S-1-5-32-544',
+            'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
+        )
+    }
+
+    function Assert-WinGetBootstrapPathSecure {
+        [CmdletBinding()]
+        param(
+            [Parameter(Mandatory)]
+            [string]$Path
+        )
+
+        # A named mutex can be created by a standard user. The lock lives under Program Files,
+        # so refuse to use a directory or file that a non-admin can write or that they own.
+        if ($env:OS -ne 'Windows_NT') {
+            return
+        }
+
+        if (-not (Test-Path -Path $Path)) {
+            return
+        }
+
+        $isDirectory = (Get-Item -Path $Path -Force).PSIsContainer
+        $acl = Get-Acl -Path $Path
+        $ownerSid = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+        if (-not (Test-WinGetBootstrapPrivilegedSid -Sid $ownerSid)) {
+            throw "The WinGet bootstrap path '$Path' is owned by '$ownerSid'. Only SYSTEM and Administrators may own it."
+        }
+
+        $writeRights = [int64](
+            [System.Security.AccessControl.FileSystemRights]::Write -bor
+            [System.Security.AccessControl.FileSystemRights]::Delete -bor
+            0x40000000 -bor # GENERIC_WRITE
+            0x10000000 -bor # GENERIC_ALL
+            [System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor
+            [System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor
+            [System.Security.AccessControl.FileSystemRights]::TakeOwnership
+        )
+        foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+            if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) {
+                continue
+            }
+
+            # An inherit-only ACE does not apply to this path, but a directory passes it to new children.
+            $inheritOnly = ($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0
+            if ($inheritOnly -and -not $isDirectory) {
+                continue
+            }
+
+            $identitySid = $rule.IdentityReference.Value
+            if (Test-WinGetBootstrapPrivilegedSid -Sid $identitySid) {
+                continue
+            }
+
+            # CREATOR OWNER and OWNER RIGHTS resolve to the owner, which was already checked.
+            if ($identitySid -in @('S-1-3-0', 'S-1-3-4')) {
+                continue
+            }
+
+            if (([int64]$rule.FileSystemRights -band $writeRights) -ne 0) {
+                throw "The WinGet bootstrap path '$Path' can be written by '$($rule.IdentityReference.Value)'."
+            }
+        }
+    }
+
     function Install-WinGetSystemBootstrap {
         [CmdletBinding()]
         param()
@@ -269,81 +344,6 @@ function Get-WinGetExecutablePath {
             Select-Object -First 1
         $bootstrapArchitecture = if ($osArchitecture -eq 'ARM64') { 'arm64' } else { 'x64' }
 
-        function Test-WinGetBootstrapPrivilegedSid {
-            [CmdletBinding()]
-            param(
-                [Parameter(Mandatory)]
-                [string]$Sid
-            )
-
-            # SYSTEM, Administrators, and TrustedInstaller. Program Files is owned by TrustedInstaller.
-            return $Sid -in @(
-                'S-1-5-18',
-                'S-1-5-32-544',
-                'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
-            )
-        }
-
-        function Assert-WinGetBootstrapPathSecure {
-            [CmdletBinding()]
-            param(
-                [Parameter(Mandatory)]
-                [string]$Path
-            )
-
-            # A named mutex can be created by a standard user. The lock lives under Program Files,
-            # so refuse to use a directory or file that a non-admin can write or that they own.
-            if ($env:OS -ne 'Windows_NT') {
-                return
-            }
-
-            if (-not (Test-Path -Path $Path)) {
-                return
-            }
-
-            $isDirectory = (Get-Item -Path $Path -Force).PSIsContainer
-            $acl = Get-Acl -Path $Path
-            $ownerSid = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-            if (-not (Test-WinGetBootstrapPrivilegedSid -Sid $ownerSid)) {
-                throw "The WinGet bootstrap path '$Path' is owned by '$ownerSid'. Only SYSTEM and Administrators may own it."
-            }
-
-            $writeRights = [int64](
-                [System.Security.AccessControl.FileSystemRights]::Write -bor
-                [System.Security.AccessControl.FileSystemRights]::Delete -bor
-                0x40000000 -bor # GENERIC_WRITE
-                0x10000000 -bor # GENERIC_ALL
-                [System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor
-                [System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor
-                [System.Security.AccessControl.FileSystemRights]::TakeOwnership
-            )
-            foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
-                if ($rule.AccessControlType -ne [System.Security.AccessControl.AccessControlType]::Allow) {
-                    continue
-                }
-
-                # An inherit-only ACE does not apply to this path, but a directory passes it to new children.
-                $inheritOnly = ($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0
-                if ($inheritOnly -and -not $isDirectory) {
-                    continue
-                }
-
-                $identitySid = $rule.IdentityReference.Value
-                if (Test-WinGetBootstrapPrivilegedSid -Sid $identitySid) {
-                    continue
-                }
-
-                # CREATOR OWNER and OWNER RIGHTS resolve to the owner, which was already checked.
-                if ($identitySid -in @('S-1-3-0', 'S-1-3-4')) {
-                    continue
-                }
-
-                if (([int64]$rule.FileSystemRights -band $writeRights) -ne 0) {
-                    throw "The WinGet bootstrap path '$Path' can be written by '$($rule.IdentityReference.Value)'."
-                }
-            }
-        }
-
         function Protect-WinGetBootstrapPath {
             [CmdletBinding()]
             param(
@@ -390,7 +390,10 @@ function Get-WinGetExecutablePath {
             # Create a new lock with the SYSTEM/Administrators DACL, so it is never readable by standard users.
             $security = New-Object -TypeName System.Security.AccessControl.FileSecurity
             $security.SetSecurityDescriptorSddlForm('D:P(A;;FA;;;SY)(A;;FA;;;BA)', [System.Security.AccessControl.AccessControlSections]::Access)
-            $rights = [System.Security.AccessControl.FileSystemRights]::Read -bor [System.Security.AccessControl.FileSystemRights]::Write
+            $rights = [System.Security.AccessControl.FileSystemRights](
+                [System.Security.AccessControl.FileSystemRights]::Read -bor
+                [System.Security.AccessControl.FileSystemRights]::Write
+            )
 
             # Windows PowerShell 5.1 can pass FileSecurity to the FileStream constructor. PowerShell 7 uses FileSystemAclExtensions.
             $securityConstructor = [System.IO.FileStream].GetConstructor(@(
@@ -404,13 +407,13 @@ function Get-WinGetExecutablePath {
                 ))
             if ($null -ne $securityConstructor) {
                 return $securityConstructor.Invoke(@(
-                        $Path,
+                        [string]$Path,
                         [System.IO.FileMode]::CreateNew,
-                        $rights,
+                        [System.Security.AccessControl.FileSystemRights]$rights,
                         [System.IO.FileShare]::None,
-                        4096,
+                        [int]4096,
                         [System.IO.FileOptions]::None,
-                        $security
+                        [System.Security.AccessControl.FileSecurity]$security
                     ))
             }
 
@@ -431,11 +434,11 @@ function Get-WinGetExecutablePath {
             return $aclExtensions::Create(
                 $fileInfo,
                 [System.IO.FileMode]::CreateNew,
-                $rights,
+                [System.Security.AccessControl.FileSystemRights]$rights,
                 [System.IO.FileShare]::None,
-                4096,
+                [int]4096,
                 [System.IO.FileOptions]::None,
-                $security
+                [System.Security.AccessControl.FileSecurity]$security
             )
         }
 
@@ -473,6 +476,11 @@ function Get-WinGetExecutablePath {
             # The lock is held, so nobody else can open the file before its access is limited.
             Protect-WinGetBootstrapPath -Path $lockPath
             Assert-WinGetBootstrapPathSecure -Path $lockPath
+            # Another run may have installed WinGet while this process waited for the lock.
+            Assert-WinGetBootstrapPathSecure -Path $programFilesRoot
+            Assert-WinGetBootstrapPathSecure -Path $hydrationRoot
+            Assert-WinGetBootstrapPathSecure -Path $machineWingetRoot
+            Assert-WinGetBootstrapPathSecure -Path $machineWingetExe
 
             if (Test-WinGetExecutable -Path $machineWingetExe) {
                 return
@@ -531,11 +539,21 @@ function Get-WinGetExecutablePath {
         throw 'winget.exe could not be located for this user context. Ensure App Installer is installed for the signed-in user or pre-bootstrap WinGet in SYSTEM context.'
     }
 
+    # SYSTEM must not execute a machine winget.exe until these paths are trusted.
+    # Missing paths return immediately, so a first bootstrap can still create them.
+    Assert-WinGetBootstrapPathSecure -Path $programFilesRoot
+    Assert-WinGetBootstrapPathSecure -Path $hydrationRoot
+    Assert-WinGetBootstrapPathSecure -Path $machineWingetRoot
+    Assert-WinGetBootstrapPathSecure -Path $machineWingetExe
     if (Test-WinGetExecutable -Path $machineWingetExe) {
         return $machineWingetExe
     }
 
     $null = Install-WinGetSystemBootstrap
+    Assert-WinGetBootstrapPathSecure -Path $programFilesRoot
+    Assert-WinGetBootstrapPathSecure -Path $hydrationRoot
+    Assert-WinGetBootstrapPathSecure -Path $machineWingetRoot
+    Assert-WinGetBootstrapPathSecure -Path $machineWingetExe
     if (Test-WinGetExecutable -Path $machineWingetExe) {
         return $machineWingetExe
     }

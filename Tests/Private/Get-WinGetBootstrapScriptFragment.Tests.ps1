@@ -28,7 +28,10 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
         $result | Should -Match "S-1-5-32-544"
         $result | Should -Match 'Assert-WinGetBootstrapPathSecure -Path \$programFilesRoot'
         $result | Should -Match 'Assert-WinGetBootstrapPathSecure -Path \$hydrationRoot'
+        $result | Should -Match 'Assert-WinGetBootstrapPathSecure -Path \$machineWingetRoot'
+        $result | Should -Match 'Assert-WinGetBootstrapPathSecure -Path \$machineWingetExe'
         $result | Should -Match 'Assert-WinGetBootstrapPathSecure -Path \$lockPath'
+        $result | Should -Match 'Assert-WinGetBootstrapPathSecure -Path \$machineWingetExe\r?\n\s+if \(Test-WinGetExecutable -Path \$machineWingetExe\)'
         $result | Should -Match "\`$lockStream = Open-WinGetBootstrapLock -Path \`$lockPath"
         $result | Should -Match 'if \(\$lockStream\) \{\r?\n\s+Remove-Item -Path \$stagingRoot'
         $result | Should -Match 'Get-AuthenticodeSignature'
@@ -67,6 +70,12 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
         $result | Should -Match 'function Open-WinGetBootstrapLock'
         $result | Should -Match 'System\.IO\.FileMode\]::CreateNew'
         $result | Should -Match 'System\.IO\.FileSystemAclExtensions'
+        $result.Contains('[string]$Path') | Should -BeTrue
+        $result.Contains('[System.Security.AccessControl.FileSystemRights]$rights') | Should -BeTrue
+        $result.Contains('[System.IO.FileShare]::None') | Should -BeTrue
+        $result.Contains('[int]4096') | Should -BeTrue
+        $result.Contains('[System.IO.FileOptions]::None') | Should -BeTrue
+        $result.Contains('[System.Security.AccessControl.FileSecurity]$security') | Should -BeTrue
         $result | Should -Match 'Start-Sleep -Seconds 2'
         $result | Should -Match 'Another WinGet bootstrap did not finish in time'
         $result.Contains('Global\IntuneHydrationKit-WinGetBootstrap') | Should -BeFalse
@@ -87,6 +96,11 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             $content.Contains('WinGetBootstrap.lock') | Should -BeTrue -Because $sampleName
             $content.Contains('$lockStream = Open-WinGetBootstrapLock -Path $lockPath') | Should -BeTrue -Because $sampleName
             $content | Should -Match 'function Assert-WinGetBootstrapPathSecure' -Because $sampleName
+            $content.Contains('Assert-WinGetBootstrapPathSecure -Path $machineWingetRoot') | Should -BeTrue -Because $sampleName
+            $content.Contains('Assert-WinGetBootstrapPathSecure -Path $machineWingetExe') | Should -BeTrue -Because $sampleName
+            $content.Contains('[System.Security.AccessControl.FileSystemRights]$rights') | Should -BeTrue -Because $sampleName
+            $content.Contains('[int]4096') | Should -BeTrue -Because $sampleName
+            $content.Contains('[System.Security.AccessControl.FileSecurity]$security') | Should -BeTrue -Because $sampleName
             $content.Contains('Global\IntuneHydrationKit-WinGetBootstrap') | Should -BeFalse -Because $sampleName
             $content | Should -Not -Match 'New-WinGetBootstrapMutex' -Because $sampleName
         }
@@ -97,6 +111,14 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
         # The tests do not run as SYSTEM, and the stub files are not real executables.
         $fragment = $fragment.Replace("[System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem", '$true')
         $fragment = $fragment.Replace('$versionOutput = & $Path --version 2>&1', '$global:LASTEXITCODE = 0; $versionOutput = ''v1.0''')
+        # File access rules need Windows. This test checks path selection, so stub the ACL checks.
+        $assertFunction = [regex]::Match($fragment, '(?ms)^    function Assert-WinGetBootstrapPathSecure \{.*?^    \}').Value
+        $assertFunction | Should -Not -BeNullOrEmpty
+        $fragment = $fragment.Replace($assertFunction, @'
+    function Assert-WinGetBootstrapPathSecure {
+        param([string]$Path)
+    }
+'@)
         . ([scriptblock]::Create($fragment))
 
         $saved = @{ ProgramData = $env:ProgramData; ProgramW6432 = $env:ProgramW6432 }
@@ -114,6 +136,72 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
         } finally {
             $env:ProgramData = $saved.ProgramData
             $env:ProgramW6432 = $saved.ProgramW6432
+        }
+    }
+
+    It 'Should not execute a machine winget.exe as SYSTEM when a path check fails' {
+        $fragment = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
+        $fragment = $fragment.Replace("[System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem", '$true')
+        $fragment = $fragment.Replace('$versionOutput = & $Path --version 2>&1', '$script:ExecutedWinGet = $true; $global:LASTEXITCODE = 0; $versionOutput = ''v1.0''')
+        $assertFunction = [regex]::Match($fragment, '(?ms)^    function Assert-WinGetBootstrapPathSecure \{.*?^    \}').Value
+        $assertFunction | Should -Not -BeNullOrEmpty
+        $fragment = $fragment.Replace($assertFunction, @'
+    function Assert-WinGetBootstrapPathSecure {
+        param([string]$Path)
+        throw "The WinGet bootstrap path '$Path' can be written by 'S-1-5-32-545'."
+    }
+'@)
+        . ([scriptblock]::Create($fragment))
+
+        $saved = @{ ProgramW6432 = $env:ProgramW6432 }
+        try {
+            $script:ExecutedWinGet = $false
+            $env:ProgramW6432 = Join-Path $TestDrive 'InsecureProgramFiles'
+            $trusted = Join-Path $env:ProgramW6432 'IntuneHydrationKit' 'WinGet'
+            $null = New-Item -Path $trusted -ItemType Directory -Force
+            Set-Content -Path (Join-Path $trusted 'winget.exe') -Value 'stub'
+
+            { Get-WinGetExecutablePath } | Should -Throw '*can be written by*'
+            $script:ExecutedWinGet | Should -BeFalse
+        } finally {
+            $env:ProgramW6432 = $saved.ProgramW6432
+        }
+    }
+
+    It 'Should still run the machine WinGet copy in user context without the SYSTEM path checks' {
+        $fragment = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
+        $fragment = $fragment.Replace("[System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem", '$false')
+        $fragment = $fragment.Replace('$versionOutput = & $Path --version 2>&1', '$global:LASTEXITCODE = 0; $versionOutput = ''v1.0''')
+        $assertFunction = [regex]::Match($fragment, '(?ms)^    function Assert-WinGetBootstrapPathSecure \{.*?^    \}').Value
+        $assertFunction | Should -Not -BeNullOrEmpty
+        $fragment = $fragment.Replace($assertFunction, @'
+    function Assert-WinGetBootstrapPathSecure {
+        param([string]$Path)
+        throw "SYSTEM path checks must not run in user context for '$Path'."
+    }
+'@)
+        . ([scriptblock]::Create($fragment))
+
+        $saved = @{
+            ProgramW6432 = $env:ProgramW6432
+            LocalAppData = $env:LOCALAPPDATA
+            ProgramFiles = $env:ProgramFiles
+        }
+        try {
+            $env:ProgramW6432 = Join-Path $TestDrive 'UserProgramFiles'
+            $env:LOCALAPPDATA = Join-Path $TestDrive 'UserLocalAppData'
+            $env:ProgramFiles = $env:ProgramW6432
+            $trusted = Join-Path $env:ProgramW6432 'IntuneHydrationKit' 'WinGet'
+            $null = New-Item -Path $trusted -ItemType Directory -Force
+            $null = New-Item -Path $env:LOCALAPPDATA -ItemType Directory -Force
+            Set-Content -Path (Join-Path $trusted 'winget.exe') -Value 'stub'
+            Mock Get-Command { $null }
+
+            Get-WinGetExecutablePath | Should -Be (Join-Path $trusted 'winget.exe')
+        } finally {
+            $env:ProgramW6432 = $saved.ProgramW6432
+            $env:LOCALAPPDATA = $saved.LocalAppData
+            $env:ProgramFiles = $saved.ProgramFiles
         }
     }
 
@@ -148,6 +236,13 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             $fragment | Should -Match '\$null = Write-StdoutLog -Message ''Bootstrapping WinGet for tests\.'''
             $fragment | Should -Match '\$null = Install-WinGetSystemBootstrap'
 
+            $assertFunction = [regex]::Match($fragment, '(?ms)^    function Assert-WinGetBootstrapPathSecure \{.*?^    \}').Value
+            $assertFunction | Should -Not -BeNullOrEmpty
+            $fragment = $fragment.Replace($assertFunction, @'
+    function Assert-WinGetBootstrapPathSecure {
+        param([string]$Path)
+    }
+'@)
             $testFragment = [regex]::Replace($fragment, '(?ms)^    function Install-WinGetSystemBootstrap \{.*?^    \}', $stubBody)
             . ([scriptblock]::Create($testFragment))
 
@@ -182,15 +277,15 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             $fragment = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
             $fragment = $fragment.Replace('[System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem', '$true')
             # File access rules need Windows. The bootstrap tests stub the path ACL checks.
-            $assertFunction = [regex]::Match($fragment, '(?ms)^        function Assert-WinGetBootstrapPathSecure \{.*?^        \}').Value
+            $assertFunction = [regex]::Match($fragment, '(?ms)^    function Assert-WinGetBootstrapPathSecure \{.*?^    \}').Value
             $protectFunction = [regex]::Match($fragment, '(?ms)^        function Protect-WinGetBootstrapPath \{.*?^        \}').Value
             $assertFunction | Should -Not -BeNullOrEmpty
             $protectFunction | Should -Not -BeNullOrEmpty
             $fragment = $fragment.Replace($assertFunction, @'
-        function Assert-WinGetBootstrapPathSecure {
-            param([string]$Path)
-            $script:Events.Add('assert path')
-        }
+    function Assert-WinGetBootstrapPathSecure {
+        param([string]$Path)
+        $script:Events.Add("assert $Path")
+    }
 '@)
             $fragment = $fragment.Replace($protectFunction, @'
         function Protect-WinGetBootstrapPath {
@@ -202,7 +297,7 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             }
         }
 '@)
-            $script:SystemFragment = $fragment.Replace('$versionOutput = & $Path --version 2>&1', '$global:LASTEXITCODE = 0; $versionOutput = ''v1.0''')
+            $script:SystemFragment = $fragment.Replace('$versionOutput = & $Path --version 2>&1', '$script:Events.Add(''execute winget''); $global:LASTEXITCODE = 0; $versionOutput = ''v1.0''')
         }
 
         BeforeEach {
@@ -284,15 +379,35 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             @($Events | Where-Object { $_ -like 'run *' }) | Should -Be @('run vc_redist.arm64.exe', 'run vc_redist.x64.exe')
         }
 
+        It 'Should assert machine WinGet paths before executing an existing winget.exe as SYSTEM' {
+            $null = New-Item -Path (Split-Path $WinGetExe) -ItemType Directory -Force
+            Set-Content -Path $WinGetExe -Value 'stub'
+
+            Get-WinGetExecutablePath | Should -Be $WinGetExe
+
+            $machineWingetRoot = Split-Path $WinGetExe
+            @($Events | Where-Object { $_ -notlike 'log *' }) | Should -Be @(
+                "assert $($env:ProgramW6432)", "assert $Root", "assert $machineWingetRoot", "assert $WinGetExe"
+                'execute winget'
+            )
+            $Events | Where-Object { $_ -like 'download *' } | Should -BeNullOrEmpty
+        }
+
         It 'Should check both signatures before use and remove the staging folder' {
             Get-WinGetExecutablePath | Should -Be $WinGetExe
 
+            $programFilesRoot = $env:ProgramW6432
+            $machineWingetRoot = Join-Path $Root 'WinGet'
             @($Events | Where-Object { $_ -notlike 'log *' }) | Should -Be @(
-                'assert path', 'assert path', 'assert path'
-                'protect lock', 'assert path'
+                "assert $programFilesRoot", "assert $Root", "assert $machineWingetRoot", "assert $WinGetExe"
+                "assert $programFilesRoot", "assert $Root", "assert $(Join-Path $Root 'WinGetBootstrap.lock')"
+                'protect lock', "assert $(Join-Path $Root 'WinGetBootstrap.lock')"
+                "assert $programFilesRoot", "assert $Root", "assert $machineWingetRoot", "assert $WinGetExe"
                 'download vc_redist.x64.exe', 'signature vc_redist.x64.exe', 'run vc_redist.x64.exe'
                 'download Microsoft.DesktopAppInstaller.msixbundle', 'signature Microsoft.DesktopAppInstaller.msixbundle'
                 'signature AppInstaller_x64.msix'
+                "assert $programFilesRoot", "assert $Root", "assert $machineWingetRoot", "assert $WinGetExe"
+                'execute winget'
             )
             Join-Path $Root 'WinGetBootstrap' | Should -Not -Exist
             $WinGetExe | Should -Exist
@@ -393,8 +508,8 @@ Protect-WinGetBootstrapPath -Path '$lock'
 
         It 'Should refuse a bootstrap path that a standard user can write' {
             $generated = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
-            $sidFunction = [regex]::Match($generated, '(?ms)^        function Test-WinGetBootstrapPrivilegedSid \{.*?^        \}').Value
-            $assertFunction = [regex]::Match($generated, '(?ms)^        function Assert-WinGetBootstrapPathSecure \{.*?^        \}').Value
+            $sidFunction = [regex]::Match($generated, '(?ms)^    function Test-WinGetBootstrapPrivilegedSid \{.*?^    \}').Value
+            $assertFunction = [regex]::Match($generated, '(?ms)^    function Assert-WinGetBootstrapPathSecure \{.*?^    \}').Value
             . ([scriptblock]::Create($sidFunction))
             . ([scriptblock]::Create($assertFunction))
 
