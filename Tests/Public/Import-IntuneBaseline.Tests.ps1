@@ -126,7 +126,9 @@ Describe 'Import-IntuneBaseline' {
 
             # A policy that is already there needs no GUID
             Mock Get-GraphPagedResults {
+                [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Stub matches the Get-GraphPagedResults signature.')]
                 param($Uri, $ProcessItems)
+                $null = $Uri
                 $items = @(@{ id = 'p-1'; name = '[IHD] Needs GUID'; displayName = '[IHD] Needs GUID'; description = 'Imported by Intune Hydration Kit' })
                 if ($ProcessItems) { & $ProcessItems $items } else { $items }
             } -ModuleName IntuneHydrationKit

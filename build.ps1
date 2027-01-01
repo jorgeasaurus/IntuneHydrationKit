@@ -75,5 +75,6 @@ if (-not $NoBuild) {
     }
 
     Import-Module InvokeBuild -Force
-    Invoke-Build -File $buildScript -Task $Task
+    $invokeBuildScript = Join-Path -Path (Split-Path -Path (Get-Module InvokeBuild).Path -Parent) -ChildPath 'Invoke-Build.ps1'
+    & $invokeBuildScript -File $buildScript -Task $Task
 }

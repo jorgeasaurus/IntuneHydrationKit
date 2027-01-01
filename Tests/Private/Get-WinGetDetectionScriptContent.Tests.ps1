@@ -46,7 +46,11 @@ Describe 'Get-WinGetDetectionScriptContent' {
         $DisplayName = 'Microsoft Edge'
         $PackageIdentifier = 'Microsoft.Edge'
         $Publisher = 'Microsoft Corporation'
-        function Write-WinGetDetectionLog { param([string]$Message, [string]$Level = 'INFO') }
+        $null = $DisplayName, $PackageIdentifier, $Publisher
+        function Write-WinGetDetectionLog {
+            [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Stub matches the generated detection log signature.')]
+            param([string]$Message, [string]$Level = 'INFO')
+        }
         . ([scriptblock]::Create($helperDefinitions.Value))
 
         # Only WebView2 Runtime and Edge Update present -> must NOT detect Edge
@@ -102,7 +106,11 @@ Describe 'Get-WinGetDetectionScriptContent' {
         $helperDefinitions.Success | Should -BeTrue
 
         $PackageIdentifier = 'Test.Package'
-        function Write-WinGetDetectionLog { param([string]$Message, [string]$Level = 'INFO') }
+        $null = $PackageIdentifier
+        function Write-WinGetDetectionLog {
+            [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Stub matches the generated detection log signature.')]
+            param([string]$Message, [string]$Level = 'INFO')
+        }
         . ([scriptblock]::Create($helperDefinitions.Value))
 
         Mock Get-ItemProperty {
@@ -132,7 +140,10 @@ Describe 'Get-WinGetDetectionScriptContent' {
         $Publisher = $json.publisher
         $scriptContent = Get-WinGetDetectionScriptContent -PackageIdentifier $PackageIdentifier -DisplayName $DisplayName -Publisher $Publisher -RegistryDisplayNames $json.detection.registryDisplayNames
         . ([scriptblock]::Create([regex]::Match($scriptContent, '(?m)^\$RegistryDisplayNames = .*$').Value))
-        function Write-WinGetDetectionLog { param([string]$Message, [string]$Level = 'INFO') }
+        function Write-WinGetDetectionLog {
+            [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Stub matches the generated detection log signature.')]
+            param([string]$Message, [string]$Level = 'INFO')
+        }
         . ([scriptblock]::Create([regex]::Match($scriptContent, '(?ms)^function Test-InstalledApplicationRegistry \{.*?^\}').Value))
         Mock Get-ItemProperty {
             param($Path)

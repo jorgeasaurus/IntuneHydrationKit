@@ -1,4 +1,4 @@
-function Test-HydrationKitObject {
+﻿function Test-HydrationKitObject {
     <#
     .SYNOPSIS
         Tests if an object was created by the Intune Hydration Kit

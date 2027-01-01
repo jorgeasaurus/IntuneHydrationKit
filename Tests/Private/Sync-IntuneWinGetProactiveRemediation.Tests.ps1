@@ -521,7 +521,9 @@ Describe 'Sync-IntuneWinGetProactiveRemediation' {
 
     It 'Should record a failed result and continue syncing the remaining scope when POST fails' {
         Mock Invoke-HydrationGraphRequest {
+            [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Stub matches the Invoke-HydrationGraphRequest signature.')]
             param($Method, $Uri, $Body)
+            $null = $Uri
 
             switch ($Method) {
                 'GET' { return @{ value = @() } }

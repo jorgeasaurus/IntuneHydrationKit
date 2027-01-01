@@ -3,7 +3,10 @@
 BeforeAll {
     . $PSScriptRoot/../../Private/WinGet/Get-WinGetRemediationFingerprint.ps1
 
-    function New-WinGetRemediationScriptContent { param($PackageIdentifiers, $Scope, $ScriptType) }
+    function New-WinGetRemediationScriptContent {
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Stub matches the real function signature.')]
+        param($PackageIdentifiers, $Scope, $ScriptType)
+    }
 }
 
 Describe 'Get-WinGetRemediationFingerprint' {

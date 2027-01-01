@@ -326,6 +326,7 @@ Describe 'Invoke-GroupBatchImport delete mode' {
                 $script:Deletes = 0
                 function Get-MgContext { @{ Environment = 'Global' } }
                 function Invoke-MgGraphRequest {
+                    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Stub matches the Invoke-MgGraphRequest signature.')]
                     param($Method, $Uri, $Body, $Headers, $ErrorAction)
                     if ($Method -eq 'GET') { return @{ value = @(@{ id = 'g1'; displayName = '[IHD] G'; description = 'Imported by Intune Hydration Kit' }) } }
                     $script:Deletes++

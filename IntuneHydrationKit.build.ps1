@@ -30,7 +30,7 @@ $ModuleFolders = @(
 )
 
 # Synopsis: Remove build artifacts
-Task Clean {
+Add-BuildTask Clean {
     if (Test-Path -Path $BuildPath) {
         Write-Build Yellow "Removing build directory: $BuildPath"
         Remove-Item -Path $BuildPath -Recurse -Force
@@ -38,7 +38,7 @@ Task Clean {
 }
 
 # Synopsis: Run PSScriptAnalyzer
-Task Analyze {
+Add-BuildTask Analyze {
     Write-Build White "Running PSScriptAnalyzer..."
 
     $settingsPath = Join-Path -Path $SourcePath -ChildPath 'PSScriptAnalyzerSettings.psd1'
@@ -76,8 +76,16 @@ Task Analyze {
 
         Write-Build Yellow "PSScriptAnalyzer found $errorCount errors and $warningCount warnings"
 
-        if ($errorCount -gt 0) {
-            throw "PSScriptAnalyzer found $errorCount errors. Please fix them before building."
+        # Existing function names use plural nouns, including exported Import-HydrationSettings
+        # and Test-IntunePrerequisites. Renaming them is a breaking change, so this rule stays
+        # allowlisted until those names can change in a dedicated release.
+        $allowedWarningRules = @(
+            'PSUseSingularNouns'
+        )
+        $blockingWarnings = @($results | Where-Object { $_.Severity -eq 'Warning' -and $_.RuleName -notin $allowedWarningRules })
+
+        if ($errorCount -gt 0 -or $blockingWarnings.Count -gt 0) {
+            throw "PSScriptAnalyzer found $errorCount errors and $($blockingWarnings.Count) blocking warnings. Please fix them before building."
         }
     } else {
         Write-Build Green "PSScriptAnalyzer found no issues"
@@ -85,7 +93,7 @@ Task Analyze {
 }
 
 # Synopsis: Run Pester tests
-Task Test {
+Add-BuildTask Test {
     Write-Build White "Running Pester tests..."
 
     # Ensure test results directory exists
@@ -118,7 +126,7 @@ Task Test {
 }
 
 # Synopsis: Fail when Public/ exports are out of sync with IntuneHydrationKit.psd1 and .psm1
-Task ExportSync {
+Add-BuildTask ExportSync {
     & pwsh -NoLogo -NoProfile -File (Join-Path -Path $SourcePath -ChildPath 'scripts/Sync-PublicFunctionExports.ps1') -CheckOnly
     if ($LASTEXITCODE -ne 0) {
         throw 'Public function exports are out of sync. Run scripts/Sync-PublicFunctionExports.ps1 and commit the result.'
@@ -126,7 +134,7 @@ Task ExportSync {
 }
 
 # Synopsis: Fail when Templates/catalog.manifest.json does not match Templates/
-Task CatalogManifest {
+Add-BuildTask CatalogManifest {
     & pwsh -NoLogo -NoProfile -File (Join-Path -Path $SourcePath -ChildPath 'scripts/Update-TemplateCatalogManifest.ps1') -CheckOnly
     if ($LASTEXITCODE -ne 0) {
         throw 'Templates/catalog.manifest.json is stale. Run scripts/Update-TemplateCatalogManifest.ps1 and commit the result.'
@@ -134,7 +142,7 @@ Task CatalogManifest {
 }
 
 # Synopsis: Build the module for distribution
-Task Build Clean, CatalogManifest, {
+Add-BuildTask Build Clean, CatalogManifest, {
     Write-Build White "Building module to: $ModuleBuildPath"
 
     # Create build directory
@@ -176,7 +184,7 @@ Task Build Clean, CatalogManifest, {
 }
 
 # Synopsis: Publish module to PSGallery
-Task Publish Build, {
+Add-BuildTask Publish Build, {
     Write-Build White "Publishing to PSGallery..."
 
     $apiKey = $env:PSGALLERY_API_KEY
@@ -195,7 +203,7 @@ Task Publish Build, {
 }
 
 # Synopsis: Get module version from manifest
-Task GetVersion {
+Add-BuildTask GetVersion {
     $manifestPath = Join-Path -Path $SourcePath -ChildPath 'IntuneHydrationKit.psd1'
     $manifestData = Import-PowerShellDataFile -Path $manifestPath
     $version = $manifestData.ModuleVersion
@@ -211,7 +219,7 @@ Task GetVersion {
 }
 
 # Synopsis: Get release notes from manifest
-Task GetReleaseNotes {
+Add-BuildTask GetReleaseNotes {
     $manifestPath = Join-Path -Path $SourcePath -ChildPath 'IntuneHydrationKit.psd1'
     $manifestData = Import-PowerShellDataFile -Path $manifestPath
     $releaseNotes = $manifestData.PrivateData.PSData.ReleaseNotes
@@ -219,20 +227,27 @@ Task GetReleaseNotes {
     Write-Build White "Release Notes:"
     Write-Build Gray $releaseNotes
 
-    # Output for GitHub Actions (escape newlines)
+    # Output for GitHub Actions using a unique heredoc delimiter so multiline notes stay intact
     if ($env:GITHUB_OUTPUT) {
-        $escapedNotes = $releaseNotes -replace "`n", '%0A' -replace "`r", ''
-        "release_notes=$escapedNotes" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+        $delimiter = 'EOF_{0}' -f [guid]::NewGuid().ToString('N')
+        while ($releaseNotes -and $releaseNotes.Contains($delimiter)) {
+            $delimiter = 'EOF_{0}' -f [guid]::NewGuid().ToString('N')
+        }
+        @(
+            "release_notes<<$delimiter"
+            $releaseNotes
+            $delimiter
+        ) | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8NoBOM
     }
 
     return $releaseNotes
 }
 
 # Synopsis: Default task - run tests and build
-Task . Analyze, ExportSync, Test, Build
+Add-BuildTask . Analyze, ExportSync, Test, Build
 
 # Synopsis: CI task - full validation without publishing
-Task CI Analyze, ExportSync, Test, Build
+Add-BuildTask CI Analyze, ExportSync, Test, Build
 
 # Synopsis: Release task - build and publish
-Task Release Analyze, ExportSync, Test, Publish
+Add-BuildTask Release Analyze, ExportSync, Test, Publish

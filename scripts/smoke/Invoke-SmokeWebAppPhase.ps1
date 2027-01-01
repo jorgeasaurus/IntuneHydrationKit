@@ -31,6 +31,7 @@
 .EXAMPLE
     ./scripts/smoke/Invoke-SmokeWebAppPhase.ps1 -Slice core -Phase create -Mode offline -OutDir ./smoke-out -WebAppPath ./webapp -StatePath "$env:RUNNER_TEMP/webapp-fake-tenant.json"
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI and GitHub Actions scripts write operator progress and workflow commands to the console.')]
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]

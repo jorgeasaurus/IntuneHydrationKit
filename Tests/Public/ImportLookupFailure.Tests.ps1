@@ -30,6 +30,9 @@ BeforeDiscovery {
         @{ Name = 'Import-IntuneRemediation'; Parameters = @{ RemoveExisting = $true } }
         @{ Name = 'Import-IntuneWindowsUpdatePolicy'; Parameters = @{ RemoveExisting = $true } }
     )
+
+    $null = $importers.Count
+    $null = $deleteImporters.Count
 }
 
 BeforeAll {

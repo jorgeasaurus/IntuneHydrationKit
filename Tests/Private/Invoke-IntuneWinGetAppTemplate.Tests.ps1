@@ -59,12 +59,13 @@ Describe 'Invoke-IntuneWinGetAppTemplate' {
         It 'throws terminating error when packageIdentifier is missing' {
             InModuleScope IntuneHydrationKit -Parameters @{ WorkingRoot = $script:testWorkingRoot } {
                 param($WorkingRoot)
+                $workingDirectory = $WorkingRoot
 
                 $template = [pscustomobject]@{
                     templateId = 'test-app'
                 }
 
-                { Invoke-IntuneWinGetAppTemplate -Template $template -DisplayName 'Test App' -WorkingDirectory $WorkingRoot } |
+                { Invoke-IntuneWinGetAppTemplate -Template $template -DisplayName 'Test App' -WorkingDirectory $workingDirectory } |
                     Should -Throw '*missing or blank packageIdentifier*'
             }
         }
@@ -72,13 +73,14 @@ Describe 'Invoke-IntuneWinGetAppTemplate' {
         It 'throws terminating error when packageIdentifier is blank' {
             InModuleScope IntuneHydrationKit -Parameters @{ WorkingRoot = $script:testWorkingRoot } {
                 param($WorkingRoot)
+                $workingDirectory = $WorkingRoot
 
                 $template = [pscustomobject]@{
                     templateId        = 'test-app'
                     packageIdentifier = ''
                 }
 
-                { Invoke-IntuneWinGetAppTemplate -Template $template -DisplayName 'Test App' -WorkingDirectory $WorkingRoot } |
+                { Invoke-IntuneWinGetAppTemplate -Template $template -DisplayName 'Test App' -WorkingDirectory $workingDirectory } |
                     Should -Throw '*missing or blank packageIdentifier*'
             }
         }
@@ -86,13 +88,14 @@ Describe 'Invoke-IntuneWinGetAppTemplate' {
         It 'throws terminating error when packageIdentifier is whitespace-only' {
             InModuleScope IntuneHydrationKit -Parameters @{ WorkingRoot = $script:testWorkingRoot } {
                 param($WorkingRoot)
+                $workingDirectory = $WorkingRoot
 
                 $template = [pscustomobject]@{
                     templateId        = 'test-app'
                     packageIdentifier = '   '
                 }
 
-                { Invoke-IntuneWinGetAppTemplate -Template $template -DisplayName 'Test App' -WorkingDirectory $WorkingRoot } |
+                { Invoke-IntuneWinGetAppTemplate -Template $template -DisplayName 'Test App' -WorkingDirectory $workingDirectory } |
                     Should -Throw '*missing or blank packageIdentifier*'
             }
         }

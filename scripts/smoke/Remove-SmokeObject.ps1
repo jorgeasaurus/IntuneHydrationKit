@@ -43,6 +43,7 @@
 .EXAMPLE
     ./scripts/smoke/Remove-SmokeObject.ps1 -Tag '[smokeps]', '[smokeweb]' -AccessToken $token -OutFile ./smoke-out/sweep.final.json
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI and GitHub Actions scripts write operator progress and workflow commands to the console.')]
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter(Mandatory)]

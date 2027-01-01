@@ -37,6 +37,7 @@
 .EXAMPLE
     ./scripts/smoke/Compare-SmokeInventory.ps1 -Before before.json -After after.json -Tag '[smokeps]', '[smokeweb]' -OutFile ./smoke-out/inventory-diff.module-core.json
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI and GitHub Actions scripts write operator progress and workflow commands to the console.')]
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
