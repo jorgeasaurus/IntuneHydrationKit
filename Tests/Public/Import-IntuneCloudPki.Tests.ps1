@@ -23,6 +23,8 @@ BeforeAll {
     }
     $script:RootCertBase64 = New-TestCertificateBase64 -Subject 'CN=IHD Test Root'
     $script:IssuingCertBase64 = New-TestCertificateBase64 -Subject 'CN=IHD Test Issuing'
+    $script:RootCertThumbprint = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([System.Convert]::FromBase64String($script:RootCertBase64)).Thumbprint
+    $script:IssuingCertThumbprint = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new([System.Convert]::FromBase64String($script:IssuingCertBase64)).Thumbprint
 
     $script:Marker = 'Imported by Intune Hydration Kit'
     $script:ScepUrl = 'https://{{CloudPKIFQDN}}/TrafficGateway/PassThroughRoutingService/CloudPki/CloudPkiService/Scep/issuing-1'
@@ -65,6 +67,7 @@ BeforeAll {
             certificationAuthorityStatus    = $Status
             certificationAuthorityIssuerId  = $IssuerId
             certificateDownloadUrl          = "data:application/x-x509-ca-cert;base64,$(if ($Type -eq 'rootCertificationAuthority') { $script:RootCertBase64 } else { $script:IssuingCertBase64 })"
+            thumbprint                      = $(if ($Type -eq 'rootCertificationAuthority') { $script:RootCertThumbprint } else { $script:IssuingCertThumbprint })
             scepServerUrl                   = $script:ScepUrl
         }
     }
@@ -166,12 +169,13 @@ Describe 'Import-IntuneCloudPki' {
             return , @([pscustomobject]@{ ServicePlanName = 'INTUNE_A'; SkuPartNumber = 'INTUNE_A' })
         } -ModuleName IntuneHydrationKit
         Mock Get-GraphPagedResults {
+            # Match Get-GraphPagedResults: emit one array object, including when the list is empty.
             if ($Uri -like 'beta/deviceManagement/cloudCertificationAuthority*') {
                 if ($script:CloudPkiTest.FailCaList) { throw 'CA list failed' }
-                return $script:CloudPkiTest.Cas
+                return , @($script:CloudPkiTest.Cas)
             }
             if ($Uri -like 'beta/deviceManagement/deviceConfigurations*') {
-                return $script:CloudPkiTest.Profiles
+                return , @($script:CloudPkiTest.Profiles)
             }
             throw "Unexpected list: $Uri"
         } -ModuleName IntuneHydrationKit
@@ -190,6 +194,7 @@ Describe 'Import-IntuneCloudPki' {
                     cloudCertificationAuthorityType = $content.cloudCertificationAuthorityType
                     certificationAuthorityStatus    = $script:CloudPkiTest.CreatedCaStatus
                     certificateDownloadUrl          = "data:application/x-x509-ca-cert;base64,$(if ($content.cloudCertificationAuthorityType -eq 'rootCertificationAuthority') { $script:CloudPkiTest.RootCertBase64 } else { $script:CloudPkiTest.IssuingCertBase64 })"
+                    thumbprint                      = $(if ($content.cloudCertificationAuthorityType -eq 'rootCertificationAuthority') { $script:RootCertThumbprint } else { $script:IssuingCertThumbprint })
                     scepServerUrl                   = $script:CloudPkiTest.ScepUrl
                 }
                 $script:CloudPkiTest.Cas = @($script:CloudPkiTest.Cas) + $created
@@ -351,6 +356,33 @@ Describe 'Import-IntuneCloudPki' {
             ($state.Creates | Where-Object { $_.Body.displayName -like '*Trusted Issuing CA Certificate' }).Body.destinationStore | Should -BeExactly 'computerCertStoreIntermediate'
         }
 
+        It 'Should reuse every existing CA when the paged list returns one array object' {
+            $state = Set-CloudPkiTestState -Cas @(
+                (New-TestCa -Id 'root-1' -Name '[IHD] Cloud PKI Root CA' -Type 'rootCertificationAuthority')
+                (New-TestCa -Id 'issuing-1' -Name '[IHD] Cloud PKI Issuing CA' -Type 'issuingCertificationAuthority' -IssuerId 'root-1')
+            )
+
+            $results = @(Import-IntuneCloudPki -Platform Windows)
+
+            @($results | Where-Object { $_.Type -eq 'CloudPkiCertificationAuthority' } | ForEach-Object { $_.Action }) | Should -Be @('Skipped', 'Skipped')
+            @($state.Creates | Where-Object { $_.Uri -eq 'beta/deviceManagement/cloudCertificationAuthority' }) | Should -HaveCount 0
+        }
+
+        It 'Should keep an existing trusted profile when the paged configuration list returns one array object' {
+            $state = Set-CloudPkiTestState -Cas @(
+                (New-TestCa -Id 'root-1' -Name '[IHD] Cloud PKI Root CA' -Type 'rootCertificationAuthority')
+                (New-TestCa -Id 'issuing-1' -Name '[IHD] Cloud PKI Issuing CA' -Type 'issuingCertificationAuthority' -IssuerId 'root-1')
+            ) -Profiles @(
+                [pscustomobject]@{ '@odata.type' = '#microsoft.graph.windows81TrustedRootCertificate'; id = 'trusted-win'; displayName = '[IHD] Windows - Cloud PKI Trusted Root Certificate'; description = $script:Marker }
+                [pscustomobject]@{ '@odata.type' = '#microsoft.graph.windows81ScepCertificateProfile'; id = 'other-scep'; displayName = 'Unrelated SCEP'; description = 'Admin profile' }
+            )
+
+            $results = @(Import-IntuneCloudPki -Platform Windows)
+
+            ($results | Where-Object { $_.Name -eq '[IHD] Windows - Cloud PKI Trusted Root Certificate' }).Action | Should -BeExactly 'Skipped'
+            @($state.Creates | Where-Object { $_.Body.displayName -eq '[IHD] Windows - Cloud PKI Trusted Root Certificate' }) | Should -HaveCount 0
+        }
+
         It 'Should reuse existing CAs and trusted root profiles for the dependent profiles' {
             $state = Set-CloudPkiTestState -Cas @(
                 (New-TestCa -Id 'root-1' -Name '[IHD] Cloud PKI Root CA' -Type 'rootCertificationAuthority')
@@ -474,6 +506,18 @@ Describe 'Import-IntuneCloudPki' {
             $root = $results | Where-Object { $_.Name -eq '[IHD] Cloud PKI Root CA' }
             $root.Action | Should -BeExactly 'Skipped'
             $root.Status | Should -BeLike 'Not deleted: 1 issuing CA(s) are still anchored to this root CA*'
+        }
+
+        It 'Should delete every matching kit CA when the paged CA list returns one array object' {
+            $state = Set-CloudPkiTestState -Cas @(
+                (New-TestCa -Id 'root-1' -Name '[IHD] Cloud PKI Root CA' -Type 'rootCertificationAuthority')
+                (New-TestCa -Id 'issuing-1' -Name '[IHD] Cloud PKI Issuing CA' -Type 'issuingCertificationAuthority' -Status 'revoked' -IssuerId 'root-1')
+            )
+
+            $results = @(Import-IntuneCloudPki -RemoveExisting)
+
+            @($state.Deletes) | Should -Be @('beta/deviceManagement/cloudCertificationAuthority/issuing-1', 'beta/deviceManagement/cloudCertificationAuthority/root-1')
+            @($results | Where-Object { $_.Type -eq 'CloudPkiCertificationAuthority' } | ForEach-Object { $_.Action }) | Should -Be @('Deleted', 'Deleted')
         }
 
         It 'Should delete a revoked issuing CA and then its root CA' {

@@ -133,12 +133,10 @@ jobs:
             | @tsv
           ' "$committed_releases")
 
-          # Restore kit-local PolicyManifest.json for overlaid beta platforms when that
-          # branch does not ship a manifest. Main-sourced platforms keep upstream deletions.
+          # Restore the kit-local PolicyManifest.json for each overlaid beta whose
+          # pinned branch does not ship a manifest. Main may already have copied a
+          # manifest into that folder, so restore even when the file is present.
           while IFS= read -r -d '' manifest; do
-            if [[ -f "$manifest" ]]; then
-              continue
-            fi
             relative_manifest="${manifest#"$BASELINE_PATH"/}"
             folder="${relative_manifest%%/*}"
             beta_upstream_path="build/openintunebaseline-upstream-${folder}"
