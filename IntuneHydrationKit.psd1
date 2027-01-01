@@ -2,7 +2,7 @@
     # Module manifest for IntuneHydrationKit
 
     # Version number of this module
-    ModuleVersion     = '1.6.2'
+    ModuleVersion     = '1.6.3'
 
     # ID used to uniquely identify this module
     GUID              = 'f755f41b-d5fc-48db-8b11-62b7ed71b1cd'
@@ -88,6 +88,13 @@
 
             # Release notes for this module
             ReleaseNotes = @'
+
+## v1.6.3
+
+- **New templates and baselines**: Added Microsoft 365 Apps and Defender for Endpoint security baselines, Cloud PKI issuing CA and SCEP certificate profiles, Endpoint Privilege Management, Windows remediations starter pack, Windows feature/quality/hotpatch update policies and maintenance windows, Apple DDM software updates, Apple ADE enrollment profiles, OpenIntuneBaseline iOS v1.0 beta and macOS v2.0-beta refresh, macOS custom compliance, Conditional Access compliant device and app protection templates, and second/final compliance warning notifications (#166-#179).
+- **Native ARM64 WinGet bootstrap**: WinGet install and uninstall scripts now download native ARM64 App Installer and VC++ runtime on Windows on ARM devices, with x64 fallback (#195).
+- **WinGet bootstrap hardening and lock file**: Serializes SYSTEM bootstrap with an exclusive Program Files lock file restricted to SYSTEM and Administrators, validates Microsoft Authenticode signatures on downloaded installers, checks machine WinGet paths before SYSTEM runs winget.exe, and uses exact upgrade detection (#198, #201, #202).
+- **Auth, docs, and CI**: Cross-platform browser launcher with exit check (#197), enrollment log and sample fixes (#196), paged Graph and 429 retry tests (#199), PSScriptAnalyzer CI gate, workflow hygiene, and README overlap warnings (#200).
 
 ## v1.6.2
 

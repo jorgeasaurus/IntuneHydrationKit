@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "moduleVersion": "1.6.2",
+  "moduleVersion": "1.6.3",
   "hashAlgorithm": "sha256 of the text as UTF-8 without BOM and with LF line endings; .png files as raw bytes",
   "importKeys": ["appProtection", "appleUpdates", "cisBaselines", "cloudPki", "complianceTemplates", "conditionalAccess", "deviceFilters", "dynamicGroups", "endpointPrivilegeManagement", "enrollmentProfiles", "maintenanceWindows", "mobileApps", "notificationTemplates", "openIntuneBaseline", "remediations", "securityBaselines", "staticGroups", "windowsUpdates"],
   "graphScopes": ["Application.Read.All", "DeviceManagementApps.ReadWrite.All", "DeviceManagementConfiguration.ReadWrite.All", "DeviceManagementManagedDevices.ReadWrite.All", "DeviceManagementScripts.ReadWrite.All", "DeviceManagementServiceConfig.ReadWrite.All", "Directory.ReadWrite.All", "Group.ReadWrite.All", "LicenseAssignment.Read.All", "Organization.Read.All", "Policy.Read.All", "Policy.ReadWrite.ConditionalAccess"],
