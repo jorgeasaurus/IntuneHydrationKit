@@ -258,5 +258,17 @@ Describe 'Invoke-HydrationGraphRequest' {
             Should -Invoke Start-Sleep -Exactly 0 -Scope It
             Should -Invoke Update-HydrationGraphTokenIfNeeded -Exactly 1 -Scope It
         }
+
+        It 'Should throw ArgumentException when -NoRetry is combined with -Create' {
+            Mock Invoke-HydrationGraphCreate { }
+            Mock Invoke-MgGraphRequest { }
+
+            {
+                Invoke-HydrationGraphRequest -Method POST -Uri 'beta/groups' -Body '{}' -Create -NoRetry
+            } | Should -Throw '*cannot be combined with -Create*'
+
+            Should -Invoke Invoke-HydrationGraphCreate -Exactly 0 -Scope It
+            Should -Invoke Invoke-MgGraphRequest -Exactly 0 -Scope It
+        }
     }
 }

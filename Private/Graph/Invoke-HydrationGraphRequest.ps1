@@ -156,6 +156,9 @@ function Invoke-HydrationGraphRequest {
     Write-Debug "Invoking Graph request Method='$Method', Uri='$uriForLogging', $bodySummary."
 
     if ($Create) {
+        if ($NoRetry) {
+            throw [System.ArgumentException]::new('The -NoRetry switch cannot be combined with -Create.')
+        }
         if ($Method -ne 'POST') {
             throw "-Create needs -Method POST, not '$Method'."
         }

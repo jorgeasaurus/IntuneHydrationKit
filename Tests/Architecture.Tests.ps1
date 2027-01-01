@@ -1285,6 +1285,29 @@ function Test-HiddenNesting {
             (Invoke-AiLintRuleFixture -Source $nestedInHashAndArg -RuleName 'Measure-MaxNestingDepth').Count | Should -Be 1
         }
 
+        It 'Measure-CognitiveComplexity: counts logical operator sequences in assignments, returns, and arguments without double-counting branch conditions' {
+            $exprLogicalAst = [System.Management.Automation.Language.Parser]::ParseInput(@'
+function Test-LogicalExpressions {
+    param([bool]$A, [bool]$B, [bool]$C, [bool]$D)
+    $x = $A -and $B -or $C
+    Write-Output ($A -and $B -and $C)
+    if ($A -and $B -or $C) {
+        return ($B -or $C -and $D)
+    }
+    return $x
+}
+'@, 'Private/Sample/Test-LogicalExpressions.ps1', [ref]$null, [ref]$null)
+            $fnAst = $exprLogicalAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
+            $metrics = Get-FunctionMetrics -FunctionAst $fnAst
+            # Breakdown:
+            # $x = $A -and $B -or $C          -> +2 (and, or)
+            # Write-Output ($A -and $B -and $C)-> +1 (and chain)
+            # if ($A -and $B -or $C)          -> +1 (if) + 2 (and, or) = +3 (NOT double-counted)
+            # return ($B -or $C -and $D)      -> +2 (or, and)
+            # Total = 8
+            $metrics.CognitiveComplexity | Should -Be 8
+        }
+
         It 'Measure-MaxFunctionLines: flags oversized function and accepts concise or here-string-only function' {
             $bodyLines = (1..130 | ForEach-Object { "    `$v$_ = $_" }) -join "`n"
             $bad = "function Test-GodFunction {`n    param([int]`$Seed)`n$bodyLines`n    return `$Seed`n}"
@@ -1318,12 +1341,36 @@ function Format-SharedHelper {
     return $Value.ToUpperInvariant()
 }
 '@
+                Set-Content -Path (Join-Path $tempRepo 'Private/Convert-TransformedHelper.ps1') -Value @'
+function Convert-TransformedHelper {
+    param([string]$Value)
+    $trimmed = $Value.Trim()
+    return Write-Output $trimmed
+}
+'@
+                Set-Content -Path (Join-Path $tempRepo 'Private/Invoke-DoLoopHelper.ps1') -Value @'
+function Invoke-DoLoopHelper {
+    param([int]$Max)
+    $i = 0
+    do { $i++ } while ($i -lt $Max)
+    return Write-Output $i
+}
+'@
+                Set-Content -Path (Join-Path $tempRepo 'Private/Invoke-TernaryHelper.ps1') -Value @'
+function Invoke-TernaryHelper {
+    param([string]$Value)
+    return Write-Output ($Value ? $Value : 'fallback')
+}
+'@
                 Set-Content -Path (Join-Path $tempRepo 'Public/Invoke-CallerA.ps1') -Value @'
 function Invoke-CallerA {
     $a = Invoke-FakeWrapper -Uri 'users'
     $b = Get-RealHelper -Name 'x'
     $c = Format-SharedHelper -Value 'y'
-    return "$a$b$c"
+    $d = Convert-TransformedHelper -Value 'z'
+    $e = Invoke-DoLoopHelper -Max 2
+    $f = Invoke-TernaryHelper -Value 'w'
+    return "$a$b$c$d$e$f"
 }
 '@
                 Set-Content -Path (Join-Path $tempRepo 'Public/Invoke-CallerB.ps1') -Value @'
@@ -1383,6 +1430,52 @@ function Invoke-Op {
             $res1[0].Message | Should -Match 'Delete'
             (Invoke-AiLintRuleFixture -Source $badDiscriminator -RuleName 'Measure-SwitchExhaustiveness').Count | Should -Be 1
             (Invoke-AiLintRuleFixture -Source $good -RuleName 'Measure-SwitchExhaustiveness').Count | Should -Be 0
+
+            $badDotNetEnum = @'
+function Format-Color {
+    param([ConsoleColor]$Color)
+    switch ($Color) {
+        ([ConsoleColor]::Red) { 'r' }
+        'Blue' { 'b' }
+    }
+}
+'@
+            $badLocalEnum = @'
+enum HydrationStep {
+    Groups
+    Baselines
+    Apps
+}
+function Invoke-Step {
+    param([HydrationStep]$Step)
+    switch ($Step) {
+        'Groups' { 1 }
+        'Baselines' { 2 }
+    }
+}
+'@
+            $goodLocalEnum = @'
+enum HydrationStep {
+    Groups
+    Baselines
+}
+function Invoke-Step {
+    param([HydrationStep]$Step)
+    switch ($Step) {
+        'Groups' { 1 }
+        'Baselines' { 2 }
+    }
+}
+'@
+            $dotNetEnumRes = Invoke-AiLintRuleFixture -Source $badDotNetEnum -RuleName 'Measure-SwitchExhaustiveness'
+            $dotNetEnumRes.Count | Should -Be 1
+            $dotNetEnumRes[0].Message | Should -Match "enum 'ConsoleColor'"
+
+            $localEnumRes = Invoke-AiLintRuleFixture -Source $badLocalEnum -RuleName 'Measure-SwitchExhaustiveness'
+            $localEnumRes.Count | Should -Be 1
+            $localEnumRes[0].Message | Should -Match 'Apps'
+
+            (Invoke-AiLintRuleFixture -Source $goodLocalEnum -RuleName 'Measure-SwitchExhaustiveness').Count | Should -Be 0
         }
 
         It 'Measure-UntypedParameter and Measure-DynamicDomainAddMember: flag violations and accept typed explicit schemas' {
@@ -1428,11 +1521,12 @@ function Invoke-Safe {
             (Invoke-AiLintRuleFixture -Source $good -RuleName 'Measure-NoEmptyCatchBlock').Count | Should -Be 0
         }
 
-        It 'Measure-ScriptScopeStateMutation: flags writes, increments, collection mutations, Set-Variable -Scope Script, and spoofed owner paths; allows reads and exact approved owners' {
+        It 'Measure-ScriptScopeStateMutation: flags writes, typed writes, increments, collection mutations, Set-Variable -Scope Script, and spoofed owner paths; allows reads and exact approved owners' {
             $bad = @'
 function Set-RogueState {
     param([string]$Value)
     $script:ImportPrefix = $Value
+    [int]$script:TypedCounter = 1
     $script:HydrationState['TenantId'] = $Value
     $script:Counter++
     $script:HydrationState.Errors.Add($Value)
@@ -1450,7 +1544,7 @@ function Set-HydrationConnectionState {
     $script:HydrationState['TenantId'] = $TenantId
 }
 '@
-            (Invoke-AiLintRuleFixture -Source $bad -RuleName 'Measure-ScriptScopeStateMutation' -FilePath 'Private/Imports/Rogue.ps1').Count | Should -Be 5
+            (Invoke-AiLintRuleFixture -Source $bad -RuleName 'Measure-ScriptScopeStateMutation' -FilePath 'Private/Imports/Rogue.ps1').Count | Should -Be 6
             (Invoke-AiLintRuleFixture -Source $ownerWrite -RuleName 'Measure-ScriptScopeStateMutation' -FilePath 'Private/Imports/Set-HydrationConnectionState.ps1').Count | Should -Be 1
             (Invoke-AiLintRuleFixture -Source $readOnly -RuleName 'Measure-ScriptScopeStateMutation' -FilePath 'Private/Imports/Reader.ps1').Count | Should -Be 0
             (Invoke-AiLintRuleFixture -Source $ownerWrite -RuleName 'Measure-ScriptScopeStateMutation' -FilePath 'Private/Auth/Set-HydrationConnectionState.ps1').Count | Should -Be 0
@@ -1488,6 +1582,7 @@ function Invoke-Transport {
 }
 '@
             (Invoke-AiLintRuleFixture -Source $bad -RuleName 'Measure-GraphTransportBoundary' -FilePath 'Public/Imports/Leaky.ps1').Count | Should -Be 3
+            (Invoke-AiLintRuleFixture -Source $bad -RuleName 'Measure-GraphTransportBoundary' -FilePath 'Public/Imports/Private/Graph/Invoke-Leaky.ps1').Count | Should -Be 3
             (Invoke-AiLintRuleFixture -Source $bad -RuleName 'Measure-RetryTimeoutMagicNumber' -FilePath 'Public/Imports/Leaky.ps1').Count | Should -Be 6
             (Invoke-AiLintRuleFixture -Source $good -RuleName 'Measure-GraphTransportBoundary' -FilePath 'Private/Graph/Invoke-Transport.ps1').Count | Should -Be 0
             (Invoke-AiLintRuleFixture -Source $good -RuleName 'Measure-RetryTimeoutMagicNumber' -FilePath 'Private/Graph/Invoke-Transport.ps1').Count | Should -Be 0

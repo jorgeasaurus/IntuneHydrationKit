@@ -117,6 +117,11 @@ function Test-ScriptScopeTargetAst {
             $cursor = $cursor.Target
             continue
         }
+        if ($cursor -is [System.Management.Automation.Language.ConvertExpressionAst] -or
+            $cursor -is [System.Management.Automation.Language.AttributedExpressionAst]) {
+            $cursor = $cursor.Child
+            continue
+        }
         if ($cursor -is [System.Management.Automation.Language.ParenExpressionAst] -and
             $cursor.Pipeline -is [System.Management.Automation.Language.PipelineAst] -and
             $cursor.Pipeline.PipelineElements.Count -eq 1 -and
@@ -493,6 +498,33 @@ function Get-FunctionMetrics {
         }
 
         if ($Node -is [System.Management.Automation.Language.BinaryExpressionAst]) {
+            if ($Node.Operator -in $logicalOps) {
+                $state.CognitiveComplexity += (& $countLogicalSequences $Node)
+                $walkLogicalLeaves = $null
+                $walkLogicalLeaves = {
+                    param($expr)
+                    if ($null -eq $expr) { return }
+                    if ($expr -is [System.Management.Automation.Language.BinaryExpressionAst] -and $expr.Operator -in $logicalOps) {
+                        & $walkLogicalLeaves $expr.Left
+                        & $walkLogicalLeaves $expr.Right
+                        return
+                    }
+                    if ($expr -is [System.Management.Automation.Language.ParenExpressionAst] -and
+                        $expr.Pipeline -is [System.Management.Automation.Language.PipelineAst] -and
+                        $expr.Pipeline.PipelineElements.Count -eq 1 -and
+                        $expr.Pipeline.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                        & $walkLogicalLeaves $expr.Pipeline.PipelineElements[0].Expression
+                        return
+                    }
+                    if ($expr -is [System.Management.Automation.Language.UnaryExpressionAst]) {
+                        & $walkLogicalLeaves $expr.Child
+                        return
+                    }
+                    & $walkStatements $expr $Nesting
+                }
+                & $walkLogicalLeaves $Node
+                return
+            }
             & $walkStatements $Node.Left $Nesting
             & $walkStatements $Node.Right $Nesting
             return
@@ -708,6 +740,17 @@ function Measure-SwitchExhaustiveness {
     $domainDiscriminatorPattern = '(?i)^(operation|action|mode|platform|status|state|environment|cloud|scope|category|tasktype|baselinetype|result|method|outcome|kind|phase)$'
     $violations = [System.Collections.Generic.List[Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord]]::new()
 
+    $localEnums = @{}
+    foreach ($typeDef in $ScriptBlockAst.FindAll({
+                param($node)
+                $node -is [System.Management.Automation.Language.TypeDefinitionAst] -and $node.IsEnum
+            }, $true)) {
+        $memberNames = @($typeDef.Members | ForEach-Object { $_.Name })
+        if ($memberNames.Count -gt 0) {
+            $localEnums[$typeDef.Name] = $memberNames
+        }
+    }
+
     $switches = $ScriptBlockAst.FindAll({
             param($node)
             $node -is [System.Management.Automation.Language.SwitchStatementAst]
@@ -735,13 +778,14 @@ function Measure-SwitchExhaustiveness {
             $discriminatorName = $condVars[0].VariablePath.UserPath
         }
 
-        # Check enclosing function's ValidateSet for direct parameter switches
+        # Check enclosing function's ValidateSet or enum type constraint for direct parameter switches
         $enclosingFn = $sw.Parent
         while ($null -ne $enclosingFn -and $enclosingFn -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) {
             $enclosingFn = $enclosingFn.Parent
         }
 
-        $validateSetValues = @()
+        $closedValues = @()
+        $closedSource = $null
         if ($null -ne $enclosingFn -and $condVars.Count -eq 1 -and $memberExprs.Count -eq 0) {
             $varName = $condVars[0].VariablePath.UserPath
             $params = @()
@@ -757,7 +801,26 @@ function Measure-SwitchExhaustiveness {
                         $attr.TypeName.Name -eq 'ValidateSet') {
                         foreach ($posArg in $attr.PositionalArguments) {
                             if ($posArg -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
-                                $validateSetValues += $posArg.Value
+                                $closedValues += $posArg.Value
+                            }
+                        }
+                        if ($closedValues.Count -gt 0) {
+                            $closedSource = 'ValidateSet'
+                        }
+                    } elseif ($attr -is [System.Management.Automation.Language.TypeConstraintAst] -and $closedValues.Count -eq 0) {
+                        $typeFullName = $attr.TypeName.FullName
+                        $typeShortName = $attr.TypeName.Name
+                        if ($localEnums.ContainsKey($typeFullName)) {
+                            $closedValues = @($localEnums[$typeFullName])
+                            $closedSource = "enum '$typeFullName'"
+                        } elseif ($localEnums.ContainsKey($typeShortName)) {
+                            $closedValues = @($localEnums[$typeShortName])
+                            $closedSource = "enum '$typeShortName'"
+                        } else {
+                            $reflectionType = $attr.TypeName.GetReflectionType()
+                            if ($null -ne $reflectionType -and $reflectionType.IsEnum) {
+                                $closedValues = @([System.Enum]::GetNames($reflectionType))
+                                $closedSource = "enum '$($reflectionType.Name)'"
                             }
                         }
                     }
@@ -765,19 +828,23 @@ function Measure-SwitchExhaustiveness {
             }
         }
 
-        # Collect handled literal clause labels
+        # Collect handled literal or static enum member clause labels
         $handledLabels = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         foreach ($clause in $sw.Clauses) {
             if ($clause.Item1 -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
                 [void]$handledLabels.Add($clause.Item1.Value)
+            } elseif ($clause.Item1 -is [System.Management.Automation.Language.MemberExpressionAst] -and
+                      $clause.Item1.Static -and
+                      $clause.Item1.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+                [void]$handledLabels.Add($clause.Item1.Member.Value)
             }
         }
 
-        if ($validateSetValues.Count -gt 0) {
-            $missing = @($validateSetValues | Where-Object { -not $handledLabels.Contains($_) })
+        if ($closedValues.Count -gt 0) {
+            $missing = @($closedValues | Where-Object { -not $handledLabels.Contains($_) })
             if ($missing.Count -gt 0 -and -not $hasDefault) {
                 $violations.Add((New-AiLintDiagnostic `
-                            -Message "Non-exhaustive switch on ValidateSet parameter '`$$discriminatorName': missing case(s) [$($missing -join ', ')] and no 'default' branch." `
+                            -Message "Non-exhaustive switch on $closedSource parameter '`$$discriminatorName': missing case(s) [$($missing -join ', ')] and no 'default' branch." `
                             -Extent $sw.Extent `
                             -RuleName 'Measure-SwitchExhaustiveness' `
                             -Severity 'Error'))
@@ -1093,7 +1160,7 @@ function Measure-GraphTransportBoundary {
     $violations = [System.Collections.Generic.List[Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord]]::new()
     $normalized = ConvertTo-AiLintRelativePath -FilePath $ScriptBlockAst.Extent.File
     $transportDir = $script:AiLintConfig.ApprovedGraphTransportDir
-    if ($normalized -match "(?i)(?:^|/)$([regex]::Escape($transportDir))/") {
+    if ($normalized -match "(?i)^$([regex]::Escape($transportDir))/") {
         return $violations.ToArray()
     }
 
@@ -1444,6 +1511,9 @@ function Find-SingleCallerPassThroughWrappers {
                     $n -is [System.Management.Automation.Language.ForEachStatementAst] -or
                     $n -is [System.Management.Automation.Language.ForStatementAst] -or
                     $n -is [System.Management.Automation.Language.WhileStatementAst] -or
+                    $n -is [System.Management.Automation.Language.DoWhileStatementAst] -or
+                    $n -is [System.Management.Automation.Language.DoUntilStatementAst] -or
+                    $n -is [System.Management.Automation.Language.TernaryExpressionAst] -or
                     $n -is [System.Management.Automation.Language.TryStatementAst]
                 }, $true).Count -gt 0
 
@@ -1462,6 +1532,43 @@ function Find-SingleCallerPassThroughWrappers {
                         $n -is [System.Management.Automation.Language.CommandAst]
                     }, $true))
             if ($innerCommands.Count -ne 1) { continue }
+
+            # Require genuine unchanged parameter-forwarding pass-through (no transforming logic/expressions)
+            $hasTransformation = $fn.Body.FindAll({
+                    param($n)
+                    $n -is [System.Management.Automation.Language.BinaryExpressionAst] -or
+                    $n -is [System.Management.Automation.Language.UnaryExpressionAst] -or
+                    $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -or
+                    $n -is [System.Management.Automation.Language.MemberExpressionAst] -or
+                    $n -is [System.Management.Automation.Language.IndexExpressionAst] -or
+                    $n -is [System.Management.Automation.Language.ConvertExpressionAst] -or
+                    $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -or
+                    $n -is [System.Management.Automation.Language.SubExpressionAst] -or
+                    $n -is [System.Management.Automation.Language.ArrayExpressionAst] -or
+                    $n -is [System.Management.Automation.Language.ScriptBlockExpressionAst]
+                }, $true).Count -gt 0
+            if ($hasTransformation) { continue }
+
+            $assignments = @($fn.Body.FindAll({
+                        param($n)
+                        $n -is [System.Management.Automation.Language.AssignmentStatementAst]
+                    }, $true))
+            $hasNonSplatAssignment = $false
+            foreach ($assign in $assignments) {
+                $rhsExpr = $null
+                if ($assign.Right -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                    $rhsExpr = $assign.Right.Expression
+                } elseif ($assign.Right -is [System.Management.Automation.Language.PipelineAst] -and
+                          $assign.Right.PipelineElements.Count -eq 1 -and
+                          $assign.Right.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                    $rhsExpr = $assign.Right.PipelineElements[0].Expression
+                }
+                if ($rhsExpr -isnot [System.Management.Automation.Language.HashtableAst]) {
+                    $hasNonSplatAssignment = $true
+                    break
+                }
+            }
+            if ($hasNonSplatAssignment) { continue }
 
             $rawLines = $fn.Body.Extent.Text -split '\r?\n'
             $codeLines = @($rawLines | Where-Object {
