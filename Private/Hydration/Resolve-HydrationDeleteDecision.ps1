@@ -38,7 +38,7 @@ function Resolve-HydrationDeleteDecision {
         [string]$OwnershipFailureMessage = 'not created by Intune Hydration Kit'
     )
 
-    if ((${KnownTemplateNames}?.Count ?? 0) -eq 0) {
+    if ($null -eq $KnownTemplateNames -or $KnownTemplateNames.Count -eq 0) {
         return New-HydrationDeleteDecision -Kind Skip -Reason TemplateNameSetMissing -Message 'template names are required for safe deletion' -MatchesTemplateName $false
     }
 
@@ -57,7 +57,7 @@ function Resolve-HydrationDeleteDecision {
         return $IsOwned ? (New-HydrationDeleteDecision -Kind Delete) : (New-HydrationDeleteDecision -Kind Skip -Reason NotHydrationKitObject -Message $OwnershipFailureMessage -MatchesTemplateName $true)
     }
 
-    if ([string]::IsNullOrWhiteSpace($Description) -and [string]::IsNullOrWhiteSpace($Notes)) {
+    if ([string]::IsNullOrWhiteSpace("$Description$Notes")) {
         return New-HydrationDeleteDecision -Kind NeedsMarkerVerification
     }
 

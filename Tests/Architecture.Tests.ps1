@@ -273,6 +273,30 @@ BeforeAll {
 
         return $found
     }
+
+    function Get-NullConditionalOperatorViolation {
+        param(
+            [Parameter(Mandatory)]
+            [System.Management.Automation.Language.Ast]$Ast,
+
+            [Parameter(Mandatory)]
+            [string]$RelativePath
+        )
+
+        $found = [System.Collections.Generic.List[string]]::new()
+        $nodes = $Ast.FindAll({
+                param($n)
+                ($n -is [System.Management.Automation.Language.MemberExpressionAst] -or
+                 $n -is [System.Management.Automation.Language.IndexExpressionAst]) -and
+                $n.NullConditional
+            }, $true)
+
+        foreach ($node in $nodes) {
+            $found.Add("$($RelativePath):$($node.Extent.StartLineNumber) uses PowerShell 7.1+ null-conditional operator '$($node.Extent.Text)' (experimental in PS 7.0)")
+        }
+
+        return $found
+    }
 }
 
 Describe 'Architecture Contracts' {
@@ -712,6 +736,26 @@ Describe 'Architecture Contracts' {
             }
 
             $violations | Should -BeNullOrEmpty
+        }
+
+        It 'Should not use PowerShell 7.1+ null-conditional operators (?./?[) in module source files to preserve PowerShell 7.0 compatibility' {
+            $sourceFiles = @(
+                Get-ChildItem -Path (Join-Path $script:RepoRoot 'Public') -Filter '*.ps1' -File -Recurse
+                Get-ChildItem -Path (Join-Path $script:RepoRoot 'Private') -Filter '*.ps1' -File -Recurse
+                Get-Item -Path (Join-Path $script:RepoRoot 'IntuneHydrationKit.psm1')
+                Get-Item -Path (Join-Path $script:RepoRoot 'Invoke-IntuneHydration.ps1')
+            )
+
+            $violations = [System.Collections.Generic.List[string]]::new()
+            foreach ($file in $sourceFiles) {
+                $ast = Get-ParsedFileAst -Path $file.FullName
+                $relPath = [System.IO.Path]::GetRelativePath($script:RepoRoot, $file.FullName).Replace('\', '/')
+                foreach ($v in @(Get-NullConditionalOperatorViolation -Ast $ast -RelativePath $relPath)) {
+                    $violations.Add($v)
+                }
+            }
+
+            $violations | Should -BeNullOrEmpty -Because ($violations -join "`n")
         }
 
         It 'Should not leak uncaptured Graph request responses to pipeline output in Public/ or Private/' {
@@ -1608,6 +1652,70 @@ function Invoke-DynamicAndUnknown {
             $dynUnknownRes.Count | Should -Be 2
             ($dynUnknownRes.Message -join "`n") | Should -Match 'Non-literal clause'
             ($dynUnknownRes.Message -join "`n") | Should -Match "Unknown closed union 'NonExistentUnion'"
+
+            # Auto-detect Select-HydrationExistingMatch -AsLookupResult, but NOT without -AsLookupResult or nested inside arguments
+            $selectAsLookupMissing = @'
+function Invoke-SelectLookup {
+    param([object[]]$Items)
+    $r = Select-HydrationExistingMatch -Candidates $Items -Name 'Test' -AsLookupResult
+    switch ($r.Kind) {
+        'Found' { $r.Item }
+    }
+}
+'@
+            $selectPlainAndNested = @'
+function Invoke-NestedFactoryNonUnion {
+    param([object[]]$Items)
+    $plain = Select-HydrationExistingMatch -Candidates $Items -Name 'Test'
+    switch ($plain.Kind) {
+        'RootCA' { 1 }
+    }
+    $nested = Get-Foo -Seed (New-HydrationLookupResult -Kind NotFound).Kind
+    switch ($nested.Kind) {
+        'RootCA' { 2 }
+    }
+}
+'@
+            $orphanedAnnotation = @'
+function Invoke-OrphanedAnnotation {
+    param([string]$Value)
+    # exhaustive: DeleteDecision
+    Write-Verbose $Value
+}
+'@
+            $selectRes = Invoke-AiLintRuleFixture -Source $selectAsLookupMissing -RuleName 'Measure-UnionSwitchExhaustiveness'
+            $selectRes.Count | Should -Be 1
+            $selectRes[0].Message | Should -Match 'NotFound, Failed'
+
+            (Invoke-AiLintRuleFixture -Source $selectPlainAndNested -RuleName 'Measure-UnionSwitchExhaustiveness').Count | Should -Be 0
+
+            $orphanRes = Invoke-AiLintRuleFixture -Source $orphanedAnnotation -RuleName 'Measure-UnionSwitchExhaustiveness'
+            $orphanRes.Count | Should -Be 1
+            $orphanRes[0].Message | Should -Match "Orphaned '# exhaustive:' annotation"
+        }
+
+        It 'Get-NullConditionalOperatorViolation: flags ?. and ?[ operators and accepts explicit null checks' {
+            $badAst = [System.Management.Automation.Language.Parser]::ParseInput(@'
+function Test-Ps71Only {
+    param([object]$Item, [object[]]$Items)
+    $a = ${Item}?.id
+    $b = ${Items}?[0]
+    return @($a, $b)
+}
+'@, 'Private/Sample/Test-Ps71Only.ps1', [ref]$null, [ref]$null)
+            $goodAst = [System.Management.Automation.Language.Parser]::ParseInput(@'
+function Test-Ps70Safe {
+    param([object]$Item, [object[]]$Items)
+    $a = if ($null -ne $Item) { $Item.id } else { $null }
+    $b = if ($null -ne $Items -and $Items.Count -gt 0) { $Items[0] } else { $null }
+    return @($a, $b)
+}
+'@, 'Private/Sample/Test-Ps70Safe.ps1', [ref]$null, [ref]$null)
+
+            $badHits = @(Get-NullConditionalOperatorViolation -Ast $badAst -RelativePath 'Private/Sample/Test-Ps71Only.ps1')
+            $badHits.Count | Should -Be 2
+            ($badHits -join "`n") | Should -Match 'null-conditional operator'
+            (Get-NullConditionalOperatorViolation -Ast $goodAst -RelativePath 'Private/Sample/Test-Ps70Safe.ps1').Count | Should -Be 0
         }
 
         It 'Measure-UntypedParameter and Measure-DynamicDomainAddMember: flag violations and accept typed explicit schemas' {

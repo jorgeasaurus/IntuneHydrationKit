@@ -45,4 +45,20 @@ Describe 'Select-HydrationExistingMatch' {
 
         $match.id | Should -Be 'tagged'
     }
+
+    It 'Should preserve PowerShell -eq matching in non-strict mode while enforcing ordinal equality in strict mode' {
+        $softHyphenCandidate = [pscustomobject]@{
+            id          = 'soft-hyphen'
+            displayName = "[IHD] Windows`u{00AD} Devices"
+            description = 'Imported by Intune Hydration Kit'
+        }
+
+        $nonStrict = Select-HydrationExistingMatch -Candidates @($softHyphenCandidate) -Name '[IHD] Windows Devices' -AsLookupResult
+        $nonStrict.Kind | Should -BeExactly 'Found'
+        $nonStrict.Id | Should -BeExactly 'soft-hyphen'
+        $nonStrict.MatchType | Should -BeExactly 'Normalized'
+
+        $strict = Select-HydrationExistingMatch -Candidates @($softHyphenCandidate) -Name '[IHD] Windows Devices' -CaseSensitive -AsLookupResult
+        $strict.Kind | Should -BeExactly 'NotFound'
+    }
 }

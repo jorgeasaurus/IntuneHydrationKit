@@ -5,10 +5,11 @@ function Select-HydrationExistingMatch {
     .DESCRIPTION
         Canonical implementation of the dual-lookup match policy: candidates are
         matched on the prefixed name or the legacy unprefixed name. A run with a
-        custom import prefix (strict mode) accepts the prefixed name only. When
-        -PreferTagged is set, a candidate carrying the hydration kit marker wins
-        over any untagged match. Returns $null when nothing matches, or a typed
-        IntuneHydrationKit.LookupResult union when -AsLookupResult is specified.
+        custom import prefix (strict mode) accepts the prefixed name only with
+        ordinal comparison; non-strict mode preserves PowerShell -eq matching.
+        When -PreferTagged is set, a candidate carrying the hydration kit marker
+        wins over any untagged match. Returns $null when nothing matches, or a
+        typed IntuneHydrationKit.LookupResult union when -AsLookupResult is specified.
     .PARAMETER Candidates
         Objects returned from a Graph list/filter call.
     .PARAMETER Name
@@ -61,13 +62,18 @@ function Select-HydrationExistingMatch {
     )
 
     $strictMode = $script:StrictImportPrefix -eq $true
-    $comparison = ($CaseSensitive -or $strictMode) ? [System.StringComparison]::Ordinal : [System.StringComparison]::OrdinalIgnoreCase
     $acceptLegacy = -not $strictMode -and -not [string]::IsNullOrWhiteSpace($LegacyName) -and $LegacyName -ne $Name
+    $nameEquals = ($CaseSensitive -or $strictMode) ? {
+        param([string]$Left, [string]$Right)
+        [string]::Equals($Left, $Right, [System.StringComparison]::Ordinal)
+    } : {
+        param([string]$Left, [string]$Right)
+        $Left -eq $Right
+    }
 
     $nameMatches = @($Candidates | Where-Object {
             $candidateName = [string]$_.$NameProperty
-            [string]::Equals($candidateName, $Name, $comparison) -or
-            ($acceptLegacy -and [string]::Equals($candidateName, $LegacyName, $comparison))
+            (& $nameEquals $candidateName $Name) -or ($acceptLegacy -and (& $nameEquals $candidateName $LegacyName))
         })
 
     $selected = $null
@@ -86,7 +92,7 @@ function Select-HydrationExistingMatch {
         $matchType = 'LegacyUnprefixed'
         if ([string]::Equals($matchedName, $Name, [System.StringComparison]::Ordinal)) {
             $matchType = 'Exact'
-        } elseif ([string]::Equals($matchedName, $Name, [System.StringComparison]::OrdinalIgnoreCase)) {
+        } elseif ($matchedName -eq $Name) {
             $matchType = 'Normalized'
         }
         $lookupResult = New-HydrationLookupResult -Kind Found -Item $selected -DisplayName $matchedName -MatchType $matchType

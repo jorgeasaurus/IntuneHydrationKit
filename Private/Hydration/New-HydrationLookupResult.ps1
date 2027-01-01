@@ -73,6 +73,13 @@ function New-HydrationLookupResult {
         [string]$ErrorCode = $null
     )
 
+    $itemId = $null
+    $itemName = $null
+    if ($null -ne $Item) {
+        $itemId = $Item.id
+        $itemName = $Item.displayName ?? $Item.name
+    }
+
     $properties = [ordered]@{
         PSTypeName = 'IntuneHydrationKit.LookupResult'
         Kind       = $Kind
@@ -81,8 +88,6 @@ function New-HydrationLookupResult {
     # exhaustive: LookupResult
     switch ($Kind) {
         'Found' {
-            $itemId = ${Item}?.id
-            $itemName = ${Item}?.displayName ?? ${Item}?.name
             $properties['Item'] = $Item
             $properties['Id'] = if ($Id) { $Id } elseif ($itemId) { [string]$itemId }
             $properties['DisplayName'] = if ($DisplayName) { $DisplayName } elseif ($itemName) { [string]$itemName }

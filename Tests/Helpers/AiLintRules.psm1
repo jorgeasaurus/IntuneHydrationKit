@@ -958,6 +958,45 @@ function Measure-UnionSwitchExhaustiveness {
         return $current
     }
 
+    $resolveTopLevelRhsCommand = {
+        param([System.Management.Automation.Language.Ast]$RhsAst)
+        $cursor = $RhsAst
+        while ($null -ne $cursor) {
+            if ($cursor -is [System.Management.Automation.Language.PipelineAst] -and $cursor.PipelineElements.Count -gt 0) {
+                $cursor = $cursor.PipelineElements[-1]
+                continue
+            }
+            if ($cursor -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                $cursor = $cursor.Expression
+                continue
+            }
+            if ($cursor -is [System.Management.Automation.Language.ParenExpressionAst]) {
+                $cursor = $cursor.Pipeline
+                continue
+            }
+            break
+        }
+        if ($cursor -is [System.Management.Automation.Language.CommandAst]) {
+            return $cursor
+        }
+        return $null
+    }
+
+    $testSwitchParamEnabled = {
+        param(
+            [System.Management.Automation.Language.CommandAst]$CmdAst,
+            [string]$ParamName
+        )
+        foreach ($elem in $CmdAst.CommandElements) {
+            if ($elem -is [System.Management.Automation.Language.CommandParameterAst] -and
+                $elem.ParameterName -ieq $ParamName) {
+                if ($null -eq $elem.Argument) { return $true }
+                return ($elem.Argument.Extent.Text.Trim() -ine '$false')
+            }
+        }
+        return $false
+    }
+
     $resolveVarUnionMap = {
         param([System.Management.Automation.Language.FunctionDefinitionAst]$FnAst)
         $map = @{}
@@ -989,21 +1028,21 @@ function Measure-UnionSwitchExhaustiveness {
                 $n.Left -is [System.Management.Automation.Language.VariableExpressionAst]
             }, $true)
         foreach ($assign in $assignments) {
-            $rhsCmds = @($assign.Right.FindAll({
-                        param($n)
-                        $n -is [System.Management.Automation.Language.CommandAst]
-                    }, $true))
-            foreach ($cmd in $rhsCmds) {
-                $cmdName = Get-NormalizedCommandName -CommandAst $cmd
-                if ($cmdName -and $script:ClosedUnionFactoryMap.ContainsKey($cmdName)) {
-                    $map[$assign.Left.VariablePath.UserPath] = $script:ClosedUnionFactoryMap[$cmdName]
-                    break
-                }
+            $topCmd = & $resolveTopLevelRhsCommand $assign.Right
+            if ($null -eq $topCmd) { continue }
+            $cmdName = Get-NormalizedCommandName -CommandAst $topCmd
+            if (-not $cmdName) { continue }
+            if ($script:ClosedUnionFactoryMap.ContainsKey($cmdName)) {
+                $map[$assign.Left.VariablePath.UserPath] = $script:ClosedUnionFactoryMap[$cmdName]
+            } elseif ($cmdName -ieq 'Select-HydrationExistingMatch' -and (& $testSwitchParamEnabled $topCmd 'AsLookupResult')) {
+                $map[$assign.Left.VariablePath.UserPath] = 'LookupResult'
             }
         }
 
         return $map
     }
+
+    $consumedAnnotationOffsets = [System.Collections.Generic.HashSet[int]]::new()
 
     $switches = $ScriptBlockAst.FindAll({
             param($node)
@@ -1018,6 +1057,7 @@ function Measure-UnionSwitchExhaustiveness {
         foreach ($tok in $commentTokens) {
             if ($tok.Extent.StartLineNumber -eq $switchLine -or $tok.Extent.StartLineNumber -eq ($switchLine - 1)) {
                 if ($tok.Text -match '#\s*exhaustive:\s*([A-Za-z0-9_]+)') {
+                    [void]$consumedAnnotationOffsets.Add($tok.Extent.StartOffset)
                     $requested = $Matches[1]
                     if (-not $script:ClosedUnionRegistry.Contains($requested)) {
                         $violations.Add((New-AiLintDiagnostic `
@@ -1115,6 +1155,16 @@ function Measure-UnionSwitchExhaustiveness {
             $violations.Add((New-AiLintDiagnostic `
                         -Message "Non-exhaustive switch on closed union '$unionName': missing variant(s) [$($missing -join ', ')] (hasDefault=$hasDefault; default cannot swallow unhandled union variants)." `
                         -Extent $sw.Extent `
+                        -RuleName 'Measure-UnionSwitchExhaustiveness' `
+                        -Severity 'Error'))
+        }
+    }
+
+    foreach ($tok in $commentTokens) {
+        if ($tok.Text -match '#\s*exhaustive:' -and -not $consumedAnnotationOffsets.Contains($tok.Extent.StartOffset)) {
+            $violations.Add((New-AiLintDiagnostic `
+                        -Message "Orphaned '# exhaustive:' annotation '$($tok.Text.Trim())' is not attached to a switch statement on the same or next line." `
+                        -Extent $tok.Extent `
                         -RuleName 'Measure-UnionSwitchExhaustiveness' `
                         -Severity 'Error'))
         }

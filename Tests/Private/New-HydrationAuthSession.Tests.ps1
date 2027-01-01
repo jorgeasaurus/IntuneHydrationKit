@@ -181,13 +181,91 @@ Describe 'New-HydrationAuthSession' {
             $disconnected = InModuleScope IntuneHydrationKit {
                 $null = Set-HydrationConnectionState -Disconnect
                 [pscustomobject]@{
-                    Connected   = $script:HydrationState.Connected
-                    AuthSession = $script:HydrationState.AuthSession
+                    Connected          = $script:HydrationState.Connected
+                    TenantId           = $script:HydrationState.TenantId
+                    Environment        = $script:HydrationState.Environment
+                    AccessToken        = $script:HydrationState.AccessToken
+                    AccessTokenAppOnly = $script:HydrationState.AccessTokenAppOnly
+                    AccessTokenScopes  = @($script:HydrationState.AccessTokenScopes)
+                    AuthSession        = $script:HydrationState.AuthSession
                 }
             }
             $disconnected.Connected | Should -BeFalse
+            $disconnected.TenantId | Should -BeNullOrEmpty
+            $disconnected.Environment | Should -BeNullOrEmpty
+            $disconnected.AccessToken | Should -BeFalse
+            $disconnected.AccessTokenAppOnly | Should -BeFalse
+            $disconnected.AccessTokenScopes | Should -BeNullOrEmpty
             $disconnected.AuthSession.Kind | Should -BeExactly 'Disconnected'
             $disconnected.AuthSession.PSObject.Properties['TenantId'] | Should -BeNullOrEmpty
+        }
+
+        It 'Should keep AuthSession synchronized across Update-HydrationGraphTokenIfNeeded refresh and invalid_grant failure' {
+            Import-Module $script:ManifestPath -Force
+
+            $initialExpiry = [DateTimeOffset]::UtcNow.AddMinutes(2)
+            $refreshedExpiry = [DateTimeOffset]::UtcNow.AddMinutes(55)
+            $refreshedExpiryUnix = $refreshedExpiry.ToUnixTimeSeconds()
+            $header = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('{"alg":"none"}')).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+            $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("{`"exp`":$refreshedExpiryUnix}")).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+            $refreshedJwt = "$header.$payload."
+
+            Mock Get-MgContext {
+                [pscustomobject]@{
+                    TenantId = '12345678-1234-1234-1234-123456789abc'
+                    AuthType = 'UserProvidedAccessToken'
+                }
+            } -ModuleName IntuneHydrationKit
+            Mock Connect-MgGraph { } -ModuleName IntuneHydrationKit
+            Mock Invoke-HydrationOAuthTokenRequest {
+                [pscustomobject]@{
+                    access_token  = $refreshedJwt
+                    refresh_token = 'rotated-refresh-token'
+                }
+            } -ModuleName IntuneHydrationKit
+
+            $afterRefresh = InModuleScope IntuneHydrationKit -Parameters @{ InitialExpiry = $initialExpiry } {
+                $initialRefresh = [System.Security.SecureString]::new()
+                foreach ($char in 'initial-refresh'.ToCharArray()) {
+                    $initialRefresh.AppendChar($char)
+                }
+                $initialRefresh.MakeReadOnly()
+                $null = Set-HydrationConnectionState `
+                    -TenantId '12345678-1234-1234-1234-123456789abc' `
+                    -Environment Global `
+                    -RefreshToken $initialRefresh `
+                    -TokenExpiresAt $InitialExpiry `
+                    -TokenAuthorityHost 'https://login.microsoftonline.com' `
+                    -TokenClientId '14d82eec-204b-4c2f-b7e8-296a70dab67e' `
+                    -TokenScopes @('https://graph.microsoft.com/User.Read', 'offline_access')
+
+                $didRefresh = Update-HydrationGraphTokenIfNeeded -BufferSeconds 300
+                [pscustomobject]@{
+                    DidRefresh  = $didRefresh
+                    AuthSession = $script:HydrationState.AuthSession
+                }
+            }
+
+            $afterRefresh.DidRefresh | Should -BeTrue
+            $afterRefresh.AuthSession.Kind | Should -BeExactly 'Interactive'
+            $afterRefresh.AuthSession.HasRefreshToken | Should -BeTrue
+            $afterRefresh.AuthSession.TokenExpiresAt.ToUnixTimeSeconds() | Should -Be $refreshedExpiryUnix
+
+            Mock Invoke-HydrationOAuthTokenRequest {
+                throw 'AADSTS70000: invalid_grant refresh token revoked'
+            } -ModuleName IntuneHydrationKit
+
+            $afterRevoke = InModuleScope IntuneHydrationKit {
+                $didRefresh = Update-HydrationGraphTokenIfNeeded -Force -WarningAction SilentlyContinue
+                [pscustomobject]@{
+                    DidRefresh  = $didRefresh
+                    AuthSession = $script:HydrationState.AuthSession
+                }
+            }
+
+            $afterRevoke.DidRefresh | Should -BeFalse
+            $afterRevoke.AuthSession.Kind | Should -BeExactly 'Interactive'
+            $afterRevoke.AuthSession.HasRefreshToken | Should -BeFalse
         }
     }
 }
