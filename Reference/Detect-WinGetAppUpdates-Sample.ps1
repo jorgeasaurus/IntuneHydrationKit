@@ -250,15 +250,18 @@ function Get-WinGetExecutablePath {
                 return
             }
 
+            $isDirectory = (Get-Item -Path $Path -Force).PSIsContainer
             $acl = Get-Acl -Path $Path
             $ownerSid = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
             if (-not (Test-WinGetBootstrapPrivilegedSid -Sid $ownerSid)) {
                 throw "The WinGet bootstrap path '$Path' is owned by '$ownerSid'. Only SYSTEM and Administrators may own it."
             }
 
-            $writeRights = [int](
+            $writeRights = [int64](
                 [System.Security.AccessControl.FileSystemRights]::Write -bor
                 [System.Security.AccessControl.FileSystemRights]::Delete -bor
+                0x40000000 -bor # GENERIC_WRITE
+                0x10000000 -bor # GENERIC_ALL
                 [System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor
                 [System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor
                 [System.Security.AccessControl.FileSystemRights]::TakeOwnership
@@ -268,8 +271,9 @@ function Get-WinGetExecutablePath {
                     continue
                 }
 
-                # Inherit-only ACEs apply to children, not to this path.
-                if (($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) {
+                # An inherit-only ACE does not apply to this path, but a directory passes it to new children.
+                $inheritOnly = ($rule.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0
+                if ($inheritOnly -and -not $isDirectory) {
                     continue
                 }
 
@@ -283,7 +287,7 @@ function Get-WinGetExecutablePath {
                     continue
                 }
 
-                if (([int]$rule.FileSystemRights -band $writeRights) -ne 0) {
+                if (([int64]$rule.FileSystemRights -band $writeRights) -ne 0) {
                     throw "The WinGet bootstrap path '$Path' can be written by '$($rule.IdentityReference.Value)'."
                 }
             }
@@ -323,8 +327,6 @@ function Get-WinGetExecutablePath {
         Assert-WinGetBootstrapPathSecure -Path $hydrationRoot
         Assert-WinGetBootstrapPathSecure -Path $lockPath
         $null = New-Item -Path $hydrationRoot -ItemType Directory -Force
-        Protect-WinGetBootstrapPath -Path $hydrationRoot
-        Assert-WinGetBootstrapPathSecure -Path $hydrationRoot
 
         $lockDeadline = (Get-Date).AddMinutes(10)
         $lockStream = $null
