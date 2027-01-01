@@ -182,7 +182,6 @@ function Get-WinGetExecutablePath {
                 [string]$Path
             )
 
-            # The signature of an MSIX bundle covers every file in it, so a check of the bundle is enough.
             $signature = Get-AuthenticodeSignature -FilePath $Path
             $signer = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { 'none' }
             if ("$($signature.Status)" -ne 'Valid' -or $signer -notmatch '(?:^|, )O=Microsoft Corporation(?:,|$)') {
@@ -209,20 +208,6 @@ function Get-WinGetExecutablePath {
             }
         }
 
-        function Protect-WinGetBootstrapLock {
-            [CmdletBinding()]
-            param(
-                [Parameter(Mandatory)]
-                [string]$Path
-            )
-
-            # Standard users can read Program Files, and an open handle of theirs would block the lock.
-            # Only SYSTEM and Administrators keep access.
-            $security = New-Object -TypeName System.Security.AccessControl.FileSecurity
-            $security.SetSecurityDescriptorSddlForm('D:P(A;;FA;;;SY)(A;;FA;;;BA)', [System.Security.AccessControl.AccessControlSections]::Access)
-            Set-Acl -Path $Path -AclObject $security
-        }
-
         $stagingRoot = Join-Path -Path $hydrationRoot -ChildPath 'WinGetBootstrap'
         $bundlePath = Join-Path -Path $stagingRoot -ChildPath 'Microsoft.DesktopAppInstaller.msixbundle'
         $bundleExtractPath = Join-Path -Path $stagingRoot -ChildPath 'bundle'
@@ -233,26 +218,30 @@ function Get-WinGetExecutablePath {
             Select-Object -First 1
         $bootstrapArchitecture = if ($osArchitecture -eq 'ARM64') { 'arm64' } else { 'x64' }
 
-        # Intune can run two scripts at the same time, and both use these folders. A lock file is used and not
-        # a global mutex, because a standard user could create the mutex first and block SYSTEM.
+        # Intune can run two scripts at the same time, and both use these folders.
         $null = New-Item -Path $hydrationRoot -ItemType Directory -Force
-        $lockPath = Join-Path -Path $hydrationRoot -ChildPath 'WinGetBootstrap.lock'
-        $lockDeadline = (Get-Date).AddMinutes(10)
-        $lockStream = $null
-        while (-not $lockStream) {
-            try {
-                $lockStream = [System.IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
-            } catch [System.IO.IOException] {
-                if ((Get-Date) -ge $lockDeadline) {
-                    throw "Another WinGet bootstrap did not finish in time: $($_.Exception.Message)"
-                }
-                Start-Sleep -Seconds 2
-            }
-        }
-
+        $mutexName = 'Global\IntuneHydrationKit-WinGetBootstrap'
+        $mutex = $null
+        $mutexAcquired = $false
         try {
-            # The lock is held, so nobody can open the file before its access is limited.
-            Protect-WinGetBootstrapLock -Path $lockPath
+            $mutex = New-Object -TypeName System.Threading.Mutex -ArgumentList @($false, $mutexName)
+            try {
+                $mutexAcquired = $mutex.WaitOne([TimeSpan]::FromMinutes(10))
+            } catch {
+                $abandoned = $_.Exception
+                while ($abandoned -and -not ($abandoned -is [System.Threading.AbandonedMutexException])) {
+                    $abandoned = $abandoned.InnerException
+                }
+                if ($abandoned -is [System.Threading.AbandonedMutexException]) {
+                    $mutexAcquired = $true
+                } else {
+                    throw
+                }
+            }
+            if (-not $mutexAcquired) {
+                throw 'Another WinGet bootstrap did not finish in time.'
+            }
+
             if (Test-WinGetExecutable -Path $machineWingetExe) {
                 return
             }
@@ -275,6 +264,7 @@ function Get-WinGetExecutablePath {
             Assert-MicrosoftSignature -Path $bundlePath
             [System.IO.Compression.ZipFile]::ExtractToDirectory($bundlePath, $bundleExtractPath)
             $msixPath = Get-AppInstallerMsixPath -Path $bundleExtractPath -Architecture $bootstrapArchitecture
+            Assert-MicrosoftSignature -Path $msixPath.FullName
             if ($bootstrapArchitecture -eq 'arm64' -and $msixPath.Name -notlike '*_arm64*') {
                 # The emulated x64 winget.exe needs the x64 VC++ runtime.
                 $null = Install-VCRedist -Architecture 'x64'
@@ -290,7 +280,12 @@ function Get-WinGetExecutablePath {
             $null = Write-RemediationLog -Message "Bootstrapped WinGet ($($msixPath.Name)) to '$machineWingetRoot'."
         } finally {
             Remove-Item -Path $stagingRoot -Recurse -Force -ErrorAction SilentlyContinue
-            $lockStream.Dispose()
+            if ($mutexAcquired -and $mutex) {
+                $mutex.ReleaseMutex()
+            }
+            if ($mutex) {
+                $mutex.Dispose()
+            }
         }
     }
 
@@ -322,27 +317,70 @@ function Get-WinGetExecutablePath {
 $wingetPath = Get-WinGetExecutablePath
 Write-RemediationLog -Message "Resolved winget executable: $wingetPath"
 
-$upgradeOutput = & $wingetPath upgrade --scope $scope --accept-source-agreements 2>&1 | Out-String
-Write-RemediationLog -Message "Upgrade scan completed for $scopeLabel scope."
+function Test-WinGetUpgradeAvailable {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$PackageIdentifier
+    )
+
+    # Query this package only. A full "winget upgrade" table cuts long IDs, and "winget upgrade --id"
+    # would install the upgrade. "winget list --upgrade-available" only reads.
+    $previousErrorAction = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $packageOutput = & $wingetPath list --id $PackageIdentifier --exact --upgrade-available --scope $scope --accept-source-agreements 2>&1 | Out-String
+        $listExitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorAction
+    }
+
+    # APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE and APPINSTALLER_CLI_ERROR_NO_APPLICATIONS_FOUND
+    if ($listExitCode -eq -1978335189 -or $listExitCode -eq -1978335212) {
+        return $false
+    }
+
+    if ($listExitCode -ne 0) {
+        $null = Write-RemediationLog -Message "Upgrade lookup for $PackageIdentifier failed with exit code $listExitCode." -Level 'WARN'
+        return $false
+    }
+
+    if ($packageOutput -match 'No installed package found|No applicable update|No available upgrade found') {
+        return $false
+    }
+
+    # --exact already limited the query to this package. Do not require the full ID in the table:
+    # WinGet can still cut a long value in a narrow console.
+    return -not [string]::IsNullOrWhiteSpace($packageOutput)
+}
+
+Write-RemediationLog -Message "Checking allowlisted packages for upgrades in $scopeLabel scope."
 $completedUpgrades = [System.Collections.Generic.List[string]]::new()
 $failedUpgrades = [System.Collections.Generic.List[string]]::new()
 foreach ($packageIdentifier in $packageIdentifiers) {
-    $escapedPackageIdentifier = [regex]::Escape($packageIdentifier)
-    if ($upgradeOutput -notmatch $escapedPackageIdentifier) {
+    if (-not (Test-WinGetUpgradeAvailable -PackageIdentifier $packageIdentifier)) {
         continue
     }
 
     Write-RemediationLog -Message "Upgrade available for $packageIdentifier. Starting remediation."
-    & $wingetPath upgrade --id "$packageIdentifier" --exact --silent --force --scope $scope --accept-package-agreements --accept-source-agreements 2>&1 | Out-String | ForEach-Object {
-        if (-not [string]::IsNullOrWhiteSpace($_)) {
-            Write-RemediationLog -Message $_
+    $previousErrorAction = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        & $wingetPath upgrade --id "$packageIdentifier" --exact --silent --force --scope $scope --accept-package-agreements --accept-source-agreements 2>&1 | Out-String | ForEach-Object {
+            if (-not [string]::IsNullOrWhiteSpace($_)) {
+                Write-RemediationLog -Message $_
+            }
         }
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorAction
     }
-
-    $exitCode = $LASTEXITCODE
     if ($exitCode -eq 0 -or $exitCode -eq -1978335189) {
         $completedUpgrades.Add($packageIdentifier)
         Write-RemediationLog -Message "Upgrade completed for $packageIdentifier with exit code $exitCode."
+    } elseif ($exitCode -eq -1978335212) {
+        Write-RemediationLog -Message "No applicable upgrade found for $packageIdentifier (exit code $exitCode)."
     } else {
         $failedUpgrades.Add("$packageIdentifier ($exitCode)")
         Write-RemediationLog -Message "Upgrade failed for $packageIdentifier with exit code $exitCode." -Level 'WARN'

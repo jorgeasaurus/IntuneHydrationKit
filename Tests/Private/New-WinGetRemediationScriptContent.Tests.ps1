@@ -52,15 +52,26 @@ function Get-WinGetExecutablePath {
 }
 
 Describe 'New-WinGetRemediationScriptContent' {
+    It 'Should query each package by exact ID instead of matching the winget upgrade table' {
+        foreach ($scriptType in @('Detection', 'Remediation')) {
+            $script = New-WinGetRemediationScriptContent -PackageIdentifiers @('Microsoft.Edge') -Scope system -ScriptType $scriptType
+            $script | Should -Match 'list --id \$PackageIdentifier --exact --upgrade-available'
+            $script | Should -Not -Match 'Get-WinGetPackageMatch'
+            $script | Should -Not -Match 'wingetPath upgrade --scope \$scope --accept-source-agreements'
+        }
+    }
+
     It 'Should not match prefix-colliding package IDs like Microsoft.EdgeWebView2Runtime or Anthropic.ClaudeCode in Detection' {
         $script = New-WinGetRemediationScriptContent -PackageIdentifiers @('Microsoft.Edge', 'Anthropic.Claude') -Scope system -ScriptType Detection
 
         $fakeWinGet = @'
-Write-Output 'Name                                Id                              Version   Available Source'
-Write-Output '----------------------------------------------------------------------------------------------'
-Write-Output 'Microsoft Edge WebView2 Runtime     Microsoft.EdgeWebView2Runtime   131.0     132.0     winget'
-Write-Output 'Claude Code                         Anthropic.ClaudeCode            1.0.0     1.1.0     winget'
-$global:LASTEXITCODE = 0
+if ($args[0] -ne 'list' -or $args -notcontains '--exact' -or $args -notcontains '--upgrade-available') {
+    Write-Output "UNEXPECTED $($args -join ' ')"
+    $global:LASTEXITCODE = 99
+    return
+}
+Write-Output 'No installed package found matching input criteria.'
+$global:LASTEXITCODE = -1978335212
 '@
         $result = Invoke-GeneratedRemediationScript -ScriptContent $script -FakeWinGetScriptBody $fakeWinGet
 
@@ -68,15 +79,20 @@ $global:LASTEXITCODE = 0
         $result.Output | Should -Match 'No upgrades needed'
         $result.Output | Should -Not -Match 'Upgrade available for Microsoft\.Edge'
         $result.Output | Should -Not -Match 'Upgrade available for Anthropic\.Claude'
+        $result.Output | Should -Not -Match 'UNEXPECTED'
     }
 
-    It 'Should still detect exact package IDs surrounded by whitespace in Detection' {
+    It 'Should still detect exact package IDs in Detection' {
         $script = New-WinGetRemediationScriptContent -PackageIdentifiers @('Microsoft.Edge') -Scope system -ScriptType Detection
 
         $fakeWinGet = @'
-Write-Output 'Name             Id               Version Available Source'
-Write-Output 'Microsoft Edge   Microsoft.Edge   131.0   132.0     winget'
-$global:LASTEXITCODE = 0
+if ($args[0] -eq 'list' -and $args -contains '--id' -and $args -contains 'Microsoft.Edge' -and $args -contains '--exact') {
+    Write-Output 'Microsoft Edge   Microsoft.Edge   131.0   132.0     winget'
+    $global:LASTEXITCODE = 0
+    return
+}
+Write-Output "UNEXPECTED $($args -join ' ')"
+$global:LASTEXITCODE = 99
 '@
         $result = Invoke-GeneratedRemediationScript -ScriptContent $script -FakeWinGetScriptBody $fakeWinGet
 
@@ -88,14 +104,13 @@ $global:LASTEXITCODE = 0
         $script = New-WinGetRemediationScriptContent -PackageIdentifiers @('Microsoft.Edge', 'Anthropic.Claude') -Scope system -ScriptType Remediation
 
         $fakeWinGet = @'
-if ($args -contains '--id') {
+if ($args[0] -eq 'upgrade') {
     Write-Output "UNEXPECTED_UPGRADE $($args -join ' ')"
     $global:LASTEXITCODE = 99
     return
 }
-Write-Output 'Microsoft Edge WebView2 Runtime Microsoft.EdgeWebView2Runtime 131.0 132.0 winget'
-Write-Output 'Claude Code Anthropic.ClaudeCode 1.0.0 1.1.0 winget'
-$global:LASTEXITCODE = 0
+Write-Output 'No installed package found matching input criteria.'
+$global:LASTEXITCODE = -1978335212
 '@
         $result = Invoke-GeneratedRemediationScript -ScriptContent $script -FakeWinGetScriptBody $fakeWinGet
 
@@ -108,13 +123,18 @@ $global:LASTEXITCODE = 0
         $script = New-WinGetRemediationScriptContent -PackageIdentifiers @('Anthropic.Claude') -Scope system -ScriptType Remediation
 
         $fakeWinGet = @'
+if ($args[0] -eq 'list') {
+    Write-Output 'Claude Anthropic.Claude 1.0.0 1.1.0 winget'
+    $global:LASTEXITCODE = 0
+    return
+}
 if ($args -contains '--id') {
     Write-Output 'No installed package found matching input criteria.'
     $global:LASTEXITCODE = -1978335212
     return
 }
-Write-Output 'Claude Anthropic.Claude 1.0.0 1.1.0 winget'
-$global:LASTEXITCODE = 0
+Write-Output "UNEXPECTED $($args -join ' ')"
+$global:LASTEXITCODE = 99
 '@
         $result = Invoke-GeneratedRemediationScript -ScriptContent $script -FakeWinGetScriptBody $fakeWinGet
 
@@ -126,14 +146,15 @@ $global:LASTEXITCODE = 0
     Context 'When WinGet cuts a long package ID' {
         BeforeAll {
             $script:LongIds = @('Microsoft.VCRedist.2015+.x64.Contoso', 'Microsoft.VCRedist.2015+.x86.Contoso')
-            # Only the x64 package has an upgrade. The table cannot tell the two apart.
-            $script:CutTableWinGet = @'
+            # Only the x64 package has an upgrade. The list output still cuts the long ID.
+            $script:CutIdWinGet = @'
 if ($args[0] -eq 'list') {
     $global:LASTEXITCODE = 0
-    if ($args[2] -like '*x64*') {
-        Write-Output "Microsoft Visual C++ (x64) $($args[2]) 14.1 14.2 winget"
+    if ($args -contains '--id' -and $args[2] -like '*x64*') {
+        Write-Output "Microsoft Visual C++ (x64) Microsoft.VCRedist.2015+ELLIPSIS 14.1 14.2 winget"
     } else {
         Write-Output 'No installed package found matching input criteria.'
+        $global:LASTEXITCODE = -1978335212
     }
     return
 }
@@ -142,8 +163,8 @@ if ($args -contains '--id') {
     $global:LASTEXITCODE = 0
     return
 }
-Write-Output 'Microsoft Visual C++ (x64) Microsoft.VCRedist.2015+ELLIPSIS 14.1 14.2 winget'
-$global:LASTEXITCODE = 0
+Write-Output "UNEXPECTED $($args -join ' ')"
+$global:LASTEXITCODE = 99
 '@
         }
 
@@ -153,17 +174,18 @@ $global:LASTEXITCODE = 0
         ) {
             $ellipsis = -join ($CodePoints | ForEach-Object { [char]$_ })
             $script = New-WinGetRemediationScriptContent -PackageIdentifiers $LongIds -Scope system -ScriptType Detection
-            $fake = $CutTableWinGet.Replace('ELLIPSIS', $ellipsis)
+            $fake = $CutIdWinGet.Replace('ELLIPSIS', $ellipsis)
             $result = Invoke-GeneratedRemediationScript -ScriptContent $script -FakeWinGetScriptBody $fake
 
             $result.ExitCode | Should -Be 1
             $result.Output | Should -Match 'Pending upgrades: Microsoft\.VCRedist\.2015\+\.x64\.Contoso\s'
             $result.Output | Should -Not -Match 'x86'
+            $result.Output | Should -Not -Match 'UNEXPECTED'
         }
 
         It 'Should upgrade only the package that an exact lookup confirms' {
             $script = New-WinGetRemediationScriptContent -PackageIdentifiers $LongIds -Scope system -ScriptType Remediation
-            $fake = $CutTableWinGet.Replace('ELLIPSIS', [string][char]0x2026)
+            $fake = $CutIdWinGet.Replace('ELLIPSIS', [string][char]0x2026)
             $result = Invoke-GeneratedRemediationScript -ScriptContent $script -FakeWinGetScriptBody $fake
 
             $result.ExitCode | Should -Be 0
@@ -175,8 +197,8 @@ $global:LASTEXITCODE = 0
             $script = New-WinGetRemediationScriptContent -PackageIdentifiers $LongIds[0] -Scope system -ScriptType Detection
             $fake = @'
 if ($args[0] -eq 'list') { $global:LASTEXITCODE = -1978335230; return }
-Write-Output "Visual C++ Microsoft.VCRedist$([char]0x2026) 14.1 14.2 winget"
-$global:LASTEXITCODE = 0
+Write-Output "UNEXPECTED $($args -join ' ')"
+$global:LASTEXITCODE = 99
 '@
             $result = Invoke-GeneratedRemediationScript -ScriptContent $script -FakeWinGetScriptBody $fake
 

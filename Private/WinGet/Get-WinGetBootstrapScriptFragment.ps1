@@ -150,7 +150,6 @@ function Get-WinGetExecutablePath {
                 [string]`$Path
             )
 
-            # The signature of an MSIX bundle covers every file in it, so a check of the bundle is enough.
             `$signature = Get-AuthenticodeSignature -FilePath `$Path
             `$signer = if (`$signature.SignerCertificate) { `$signature.SignerCertificate.Subject } else { 'none' }
             if ("`$(`$signature.Status)" -ne 'Valid' -or `$signer -notmatch '(?:^|, )O=Microsoft Corporation(?:,|`$)') {
@@ -177,20 +176,6 @@ function Get-WinGetExecutablePath {
             }
         }
 
-        function Protect-WinGetBootstrapLock {
-            [CmdletBinding()]
-            param(
-                [Parameter(Mandatory)]
-                [string]`$Path
-            )
-
-            # Standard users can read Program Files, and an open handle of theirs would block the lock.
-            # Only SYSTEM and Administrators keep access.
-            `$security = New-Object -TypeName System.Security.AccessControl.FileSecurity
-            `$security.SetSecurityDescriptorSddlForm('D:P(A;;FA;;;SY)(A;;FA;;;BA)', [System.Security.AccessControl.AccessControlSections]::Access)
-            Set-Acl -Path `$Path -AclObject `$security
-        }
-
         `$stagingRoot = Join-Path -Path `$hydrationRoot -ChildPath 'WinGetBootstrap'
         `$bundlePath = Join-Path -Path `$stagingRoot -ChildPath 'Microsoft.DesktopAppInstaller.msixbundle'
         `$bundleExtractPath = Join-Path -Path `$stagingRoot -ChildPath 'bundle'
@@ -201,26 +186,30 @@ function Get-WinGetExecutablePath {
             Select-Object -First 1
         `$bootstrapArchitecture = if (`$osArchitecture -eq 'ARM64') { 'arm64' } else { 'x64' }
 
-        # Intune can run two scripts at the same time, and both use these folders. A lock file is used and not
-        # a global mutex, because a standard user could create the mutex first and block SYSTEM.
+        # Intune can run two scripts at the same time, and both use these folders.
         `$null = New-Item -Path `$hydrationRoot -ItemType Directory -Force
-        `$lockPath = Join-Path -Path `$hydrationRoot -ChildPath 'WinGetBootstrap.lock'
-        `$lockDeadline = (Get-Date).AddMinutes(10)
-        `$lockStream = `$null
-        while (-not `$lockStream) {
-            try {
-                `$lockStream = [System.IO.File]::Open(`$lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
-            } catch [System.IO.IOException] {
-                if ((Get-Date) -ge `$lockDeadline) {
-                    throw "Another WinGet bootstrap did not finish in time: `$(`$_.Exception.Message)"
-                }
-                Start-Sleep -Seconds 2
-            }
-        }
-
+        `$mutexName = 'Global\IntuneHydrationKit-WinGetBootstrap'
+        `$mutex = `$null
+        `$mutexAcquired = `$false
         try {
-            # The lock is held, so nobody can open the file before its access is limited.
-            Protect-WinGetBootstrapLock -Path `$lockPath
+            `$mutex = New-Object -TypeName System.Threading.Mutex -ArgumentList @(`$false, `$mutexName)
+            try {
+                `$mutexAcquired = `$mutex.WaitOne([TimeSpan]::FromMinutes(10))
+            } catch {
+                `$abandoned = `$_.Exception
+                while (`$abandoned -and -not (`$abandoned -is [System.Threading.AbandonedMutexException])) {
+                    `$abandoned = `$abandoned.InnerException
+                }
+                if (`$abandoned -is [System.Threading.AbandonedMutexException]) {
+                    `$mutexAcquired = `$true
+                } else {
+                    throw
+                }
+            }
+            if (-not `$mutexAcquired) {
+                throw 'Another WinGet bootstrap did not finish in time.'
+            }
+
             if (Test-WinGetExecutable -Path `$machineWingetExe) {
                 return
             }
@@ -243,6 +232,7 @@ function Get-WinGetExecutablePath {
             Assert-MicrosoftSignature -Path `$bundlePath
             [System.IO.Compression.ZipFile]::ExtractToDirectory(`$bundlePath, `$bundleExtractPath)
             `$msixPath = Get-AppInstallerMsixPath -Path `$bundleExtractPath -Architecture `$bootstrapArchitecture
+            Assert-MicrosoftSignature -Path `$msixPath.FullName
             if (`$bootstrapArchitecture -eq 'arm64' -and `$msixPath.Name -notlike '*_arm64*') {
                 # The emulated x64 winget.exe needs the x64 VC++ runtime.
                 `$null = Install-VCRedist -Architecture 'x64'
@@ -258,7 +248,12 @@ function Get-WinGetExecutablePath {
             `$null = $LogFunctionName -Message "Bootstrapped WinGet (`$(`$msixPath.Name)) to '`$machineWingetRoot'."
         } finally {
             Remove-Item -Path `$stagingRoot -Recurse -Force -ErrorAction SilentlyContinue
-            `$lockStream.Dispose()
+            if (`$mutexAcquired -and `$mutex) {
+                `$mutex.ReleaseMutex()
+            }
+            if (`$mutex) {
+                `$mutex.Dispose()
+            }
         }
     }
 

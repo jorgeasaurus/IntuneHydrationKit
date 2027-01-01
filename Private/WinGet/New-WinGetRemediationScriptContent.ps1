@@ -132,33 +132,6 @@ $bootstrapFragment
 `$wingetPath = Get-WinGetExecutablePath
 Write-RemediationLog -Message "Resolved winget executable: `$wingetPath"
 
-function Get-WinGetPackageMatch {
-    [CmdletBinding()]
-    [OutputType([string])]
-    param(
-        [Parameter(Mandatory)]
-        [string]`$PackageIdentifier,
-
-        [Parameter(Mandatory)]
-        [AllowEmptyString()]
-        [string]`$Table
-    )
-
-    if (`$Table -match "(?m)(?:^|\s)`$([regex]::Escape(`$PackageIdentifier))(?:\s|`$)") {
-        return 'Exact'
-    }
-
-    # WinGet cuts a long value and adds an ellipsis. The ellipsis can be decoded as other characters
-    # outside ASCII, so look for any of those after the start of the identifier.
-    foreach (`$cutValue in [regex]::Matches(`$Table, '(?:^|\s)([!-~]+)[^\x00-\x7F]')) {
-        if (`$PackageIdentifier.StartsWith(`$cutValue.Groups[1].Value, [System.StringComparison]::OrdinalIgnoreCase)) {
-            return 'Truncated'
-        }
-    }
-
-    return 'None'
-}
-
 function Test-WinGetUpgradeAvailable {
     [CmdletBinding()]
     [OutputType([bool])]
@@ -167,13 +140,8 @@ function Test-WinGetUpgradeAvailable {
         [string]`$PackageIdentifier
     )
 
-    `$packageMatch = Get-WinGetPackageMatch -PackageIdentifier `$PackageIdentifier -Table `$upgradeOutput
-    if (`$packageMatch -ne 'Truncated') {
-        return `$packageMatch -eq 'Exact'
-    }
-
-    # More than one package can start with the cut identifier, so ask for this one only. "winget upgrade --id"
-    # would install the upgrade; "winget list" only reads. Its exit code can be 0 with no upgrade, so look for a row.
+    # Query this package only. A full "winget upgrade" table cuts long IDs, and "winget upgrade --id"
+    # would install the upgrade. "winget list --upgrade-available" only reads.
     `$previousErrorAction = `$ErrorActionPreference
     try {
         `$ErrorActionPreference = 'Continue'
@@ -182,26 +150,26 @@ function Test-WinGetUpgradeAvailable {
     } finally {
         `$ErrorActionPreference = `$previousErrorAction
     }
+
+    # APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE and APPINSTALLER_CLI_ERROR_NO_APPLICATIONS_FOUND
+    if (`$listExitCode -eq -1978335189 -or `$listExitCode -eq -1978335212) {
+        return `$false
+    }
+
     if (`$listExitCode -ne 0) {
         `$null = Write-RemediationLog -Message "Upgrade lookup for `$PackageIdentifier failed with exit code `$listExitCode." -Level 'WARN'
         return `$false
     }
 
-    return (Get-WinGetPackageMatch -PackageIdentifier `$PackageIdentifier -Table `$packageOutput) -ne 'None'
+    if (`$packageOutput -match 'No installed package found|No applicable update|No available upgrade found') {
+        return `$false
+    }
+
+    # --exact already limited the query to this package. Do not require the full ID in the table:
+    # WinGet can still cut a long value in a narrow console.
+    return -not [string]::IsNullOrWhiteSpace(`$packageOutput)
 }
 
-`$previousErrorAction = `$ErrorActionPreference
-try {
-    `$ErrorActionPreference = 'Continue'
-    `$upgradeOutput = & `$wingetPath upgrade --scope `$scope --accept-source-agreements 2>&1 | Out-String
-    `$scanExitCode = `$LASTEXITCODE
-} finally {
-    `$ErrorActionPreference = `$previousErrorAction
-}
-if (`$scanExitCode -ne 0 -and `$scanExitCode -ne -1978335189 -and `$scanExitCode -ne -1978335212) {
-    Write-RemediationLog -Message "Upgrade scan failed for `$scopeLabel scope with exit code `$scanExitCode." -Level 'ERROR'
-    exit 1
-}
-Write-RemediationLog -Message "Upgrade scan completed for `$scopeLabel scope."
+Write-RemediationLog -Message "Checking allowlisted packages for upgrades in `$scopeLabel scope."
 "@ + [Environment]::NewLine + $scriptSuffix
 }

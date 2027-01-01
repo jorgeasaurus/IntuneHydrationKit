@@ -17,6 +17,10 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
         $result | Should -Match 'function Get-UserWinGetExecutablePath'
         $result | Should -Match 'function Install-WinGetSystemBootstrap'
         $result | Should -Match 'System\.IO\.Compression\.ZipFile'
+        $result.Contains('Global\IntuneHydrationKit-WinGetBootstrap') | Should -BeTrue
+        $result | Should -Match 'Get-AuthenticodeSignature'
+        $result | Should -Match 'SecurityProtocol -bor \[Net.SecurityProtocolType\]::Tls12'
+        $result | Should -Not -Match 'WinGetBootstrap\.lock'
         $result | Should -Match "Write-TestLog -Message 'Bootstrapping WinGet for tests\.'"
         $result.Contains('$machineWingetRoot = Join-Path -Path $hydrationRoot -ChildPath ''WinGet''') | Should -BeTrue
         $result.Contains('$stagingRoot = Join-Path -Path $hydrationRoot -ChildPath ''WinGetBootstrap''') | Should -BeTrue
@@ -131,11 +135,8 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
 
             $fragment = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
             $fragment = $fragment.Replace('[System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem', '$true')
-            # File access rules need Windows and an administrator. The last test in this context uses the real ones.
-            $lockCall = 'Protect-WinGetBootstrapLock -Path $lockPath'
-            $fragment.Contains($lockCall) | Should -BeTrue
-            $fragment = $fragment.Replace($lockCall, '$script:Events.Add(''protect lock'')')
             $script:SystemFragment = $fragment.Replace('$versionOutput = & $Path --version 2>&1', '$global:LASTEXITCODE = 0; $versionOutput = ''v1.0''')
+            $script:BootstrapMutexName = 'Global\IntuneHydrationKit-WinGetBootstrap'
         }
 
         BeforeEach {
@@ -221,11 +222,12 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             Get-WinGetExecutablePath | Should -Be $WinGetExe
 
             @($Events | Where-Object { $_ -notlike 'log *' }) | Should -Be @(
-                'protect lock'
                 'download vc_redist.x64.exe', 'signature vc_redist.x64.exe', 'run vc_redist.x64.exe'
                 'download Microsoft.DesktopAppInstaller.msixbundle', 'signature Microsoft.DesktopAppInstaller.msixbundle'
+                'signature AppInstaller_x64.msix'
             )
             Join-Path $Root 'WinGetBootstrap' | Should -Not -Exist
+            $WinGetExe | Should -Exist
         }
 
         It 'Should download without a progress bar and keep the preference of the script' {
@@ -258,47 +260,71 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             ($Events -join "`n") | Should -Match 'VC\+\+ bootstrap failed: .*valid Microsoft signature'
         }
 
+        It 'Should refuse an App Installer package with <Case>' -ForEach @(
+            @{ Case = 'a changed file'; Status = 'HashMismatch'; Subject = 'CN=Microsoft Corporation, O=Microsoft Corporation, C=US' }
+            @{ Case = 'no signature'; Status = 'NotSigned'; Subject = $null }
+            @{ Case = 'another signer'; Status = 'Valid'; Subject = 'CN=Microsoft Corporation, O=Contoso, C=US' }
+        ) {
+            $Signatures['AppInstaller_x64.msix'] = @{ Status = $Status; Subject = $Subject }
+
+            { Get-WinGetExecutablePath } | Should -Throw '*does not have a valid Microsoft signature*'
+            $WinGetExe | Should -Not -Exist
+            Join-Path $Root 'WinGetBootstrap' | Should -Not -Exist
+        }
+
         It 'Should wait for another bootstrap and use its result' {
-            $null = New-Item -Path (Split-Path $WinGetExe) -ItemType Directory -Force
-            $script:OtherLock = [System.IO.File]::Open((Join-Path $Root 'WinGetBootstrap.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-            function Start-Sleep {
-                param($Seconds)
-                $script:Events.Add('wait')
-                Set-Content -Path $script:WinGetExe -Value 'stub'
-                $script:OtherLock.Dispose()
+            $readyPath = Join-Path $TestDrive ('mutex-ready-' + [guid]::NewGuid().ToString('N'))
+            $releasePath = Join-Path $TestDrive ('mutex-release-' + [guid]::NewGuid().ToString('N'))
+            $runspace = [runspacefactory]::CreateRunspace()
+            $runspace.Open()
+            $holder = [powershell]::Create()
+            $holder.Runspace = $runspace
+            $null = $holder.AddScript({
+                    param($MutexName, $ReadyPath, $ReleasePath, $WinGetExePath)
+                    $mutex = New-Object -TypeName System.Threading.Mutex -ArgumentList @($false, $MutexName)
+                    $null = $mutex.WaitOne()
+                    Set-Content -Path $ReadyPath -Value 'ready'
+                    while (-not (Test-Path -Path $ReleasePath)) {
+                        Start-Sleep -Milliseconds 50
+                    }
+                    $wingetDirectory = Split-Path -Path $WinGetExePath
+                    if (-not (Test-Path -Path $wingetDirectory)) {
+                        $null = New-Item -Path $wingetDirectory -ItemType Directory -Force
+                    }
+                    Set-Content -Path $WinGetExePath -Value 'stub'
+                    $mutex.ReleaseMutex()
+                    $mutex.Dispose()
+                }).AddArgument($BootstrapMutexName).AddArgument($readyPath).AddArgument($releasePath).AddArgument($WinGetExe)
+            $holderHandle = $holder.BeginInvoke()
+
+            $deadline = (Get-Date).AddSeconds(10)
+            while (-not (Test-Path -Path $readyPath) -and (Get-Date) -lt $deadline) {
+                Start-Sleep -Milliseconds 50
             }
+            Test-Path -Path $readyPath | Should -BeTrue
+
+            $releaser = [powershell]::Create()
+            $null = $releaser.AddScript({
+                    param($ReleasePath)
+                    Start-Sleep -Milliseconds 400
+                    Set-Content -Path $ReleasePath -Value 'go'
+                }).AddArgument($releasePath)
+            $releaserHandle = $releaser.BeginInvoke()
 
             try {
                 Get-WinGetExecutablePath | Should -Be $WinGetExe
             } finally {
-                $script:OtherLock.Dispose()
+                $null = $holder.EndInvoke($holderHandle)
+                $null = $releaser.EndInvoke($releaserHandle)
+                $holder.Dispose()
+                $releaser.Dispose()
+                $runspace.Dispose()
             }
-            $Events | Should -Be @('wait', 'protect lock')
+
+            $Events | Where-Object { $_ -like 'download *' } | Should -BeNullOrEmpty
         }
 
-        It 'Should let only SYSTEM and Administrators open the lock file' -Skip:(-not ($IsWindows -and ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators'))) {
-            $body = [regex]::Match($SystemFragment, '(?ms)^        function Protect-WinGetBootstrapLock \{.*?^        \}').Value
-            $file = Join-Path $TestDrive 'lock.ps1'
-            $lock = Join-Path $TestDrive 'WinGetBootstrap.lock'
-            Set-Content -Path $file -Value @"
-`$ErrorActionPreference = 'Stop'
-$body
-`$stream = [System.IO.File]::Open('$lock', 'OpenOrCreate', 'ReadWrite', 'None')
-Protect-WinGetBootstrapLock -Path '$lock'
-`$stream.Dispose()
-[System.IO.File]::Open('$lock', 'OpenOrCreate', 'ReadWrite', 'None').Dispose()
-"@
-            # Intune runs the scripts in Windows PowerShell 5.1.
-            $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file 2>&1 | Out-String
-            $LASTEXITCODE | Should -Be 0 -Because $output
-
-            $acl = Get-Acl -Path $lock
-            $acl.AreAccessRulesProtected | Should -BeTrue
-            $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]).IdentityReference.Value |
-                Sort-Object | Should -Be @('S-1-5-18', 'S-1-5-32-544')
-        }
-
-        It 'Should release the lock after a failure' {
+        It 'Should release the mutex after a failure' {
             $Signatures['Microsoft.DesktopAppInstaller.msixbundle'] = @{ Status = 'NotSigned'; Subject = $null }
             { Get-WinGetExecutablePath } | Should -Throw
             $Signatures.Clear()
@@ -313,9 +339,11 @@ Protect-WinGetBootstrapLock -Path '$lock'
             $content = New-WinGetRemediationScriptContent -PackageIdentifiers @('Contoso.App') -Scope 'system' -ScriptType $scriptType
             $content | Should -Match '\$null = Install-WinGetSystemBootstrap'
             $content.Contains('@($env:PROCESSOR_ARCHITEW6432, $env:PROCESSOR_ARCHITECTURE)') | Should -BeTrue
+            $content.Contains('Global\IntuneHydrationKit-WinGetBootstrap') | Should -BeTrue
+            $content | Should -Match 'SecurityProtocol -bor \[Net.SecurityProtocolType\]::Tls12'
             $content | Should -Match "\`$ErrorActionPreference = 'Continue'"
-            $content | Should -Match '\$scanExitCode = \$LASTEXITCODE'
-            $content | Should -Match 'Upgrade scan failed for \$scopeLabel scope with exit code \$scanExitCode'
+            $content | Should -Match 'list --id \$PackageIdentifier --exact --upgrade-available'
+            $content | Should -Not -Match 'wingetPath upgrade --scope \$scope --accept-source-agreements'
 
             $parseErrors = $null
             $null = [System.Management.Automation.Language.Parser]::ParseInput($content, [ref]$null, [ref]$parseErrors)
