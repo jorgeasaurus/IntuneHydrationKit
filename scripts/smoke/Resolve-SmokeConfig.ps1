@@ -22,6 +22,7 @@
 .EXAMPLE
     ./scripts/smoke/Resolve-SmokeConfig.ps1 -EventName $env:GITHUB_EVENT_NAME -Mode $env:INPUT_MODE ... -OutputPath $env:GITHUB_OUTPUT
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI and GitHub Actions scripts write operator progress and workflow commands to the console.')]
 [CmdletBinding()]
 [OutputType([System.Collections.Specialized.OrderedDictionary])]
 param(

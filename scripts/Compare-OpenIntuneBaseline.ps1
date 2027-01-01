@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Compares bundled OpenIntuneBaseline templates against the upstream repository.
 .DESCRIPTION
@@ -41,6 +41,7 @@
     ./scripts/Compare-OpenIntuneBaseline.ps1 -OutputPath ./build/openintunebaseline-comparison.json
     # Write a JSON summary for CI automation
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI and GitHub Actions scripts write operator progress and workflow commands to the console.')]
 [CmdletBinding()]
 param(
     [Parameter()]

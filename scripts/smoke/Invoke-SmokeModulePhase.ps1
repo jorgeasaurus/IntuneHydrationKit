@@ -33,6 +33,7 @@
 .EXAMPLE
     ./scripts/smoke/Invoke-SmokeModulePhase.ps1 -Slice core -Phase create -Mode live -OutDir ./smoke-out -AccessToken $token -TenantId $env:EXPECTED_TENANT_ID -ToolSha $env:GITHUB_SHA
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI and GitHub Actions scripts write operator progress and workflow commands to the console.')]
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]

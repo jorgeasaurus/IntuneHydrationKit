@@ -66,7 +66,7 @@ These counts reflect the bundled template set at the time of the latest validate
 | WinGet Win32 Apps | 29 | [Bundled Windows WinGet app catalog](#windows-winget-app-catalog) packaged as Intune Win32 apps |
 | Windows Remediations | 2 | Unassigned Windows remediation script packages (Disk Cleanup, Time Synchronization) with bundled detection and remediation scripts; skipped when Windows Enterprise E3/E5, Education A3/A5, or VDA licensing is missing |
 | Notification Templates | 3 | Compliance notification message templates (First Alert, Second Alert, Final Alert) |
-| Enrollment Profiles | 6 | Autopilot deployment profiles, Enrollment Status Page, Autopilot device preparation, and Apple ADE profiles for iOS/iPadOS and macOS (skipped when no Apple Business Manager enrollment token is configured). The default Enrollment Status Page keeps `SkipUserStatusPage=0`, which blocks required Win32 apps on userless devices (bulk provisioning package or shared devices) because the device stays in the AccountSetup phase. For those devices, use an ESP with `SkipUserStatusPage` set to `1`, or exclude them from the default ESP |
+| Enrollment Profiles | 6 | Autopilot deployment profiles, Enrollment Status Page, Autopilot device preparation, and Apple ADE profiles for iOS/iPadOS and macOS (skipped when no Apple Business Manager enrollment token is configured). The default Enrollment Status Page template has no `SkipUserStatusPage` field. Userless devices (bulk provisioning package or shared devices) can stay in the AccountSetup phase, which blocks required Win32 apps. Exclude those devices from the default ESP, or deploy a custom OMA-URI profile that sets `./Device/Vendor/MSFT/DMClient/Provider/MS DM Server/FirstSyncStatus/SkipUserStatusPage` to Boolean `true`. Microsoft Learn documents that node as a device-scope bool that skips the MDM user progress page after Microsoft Entra join ([DMClient CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/dmclient-csp)). |
 | Cloud PKI Certificates | 14 | [Microsoft Cloud PKI](https://learn.microsoft.com/en-us/intune/cloud-pki/) root and issuing CA, plus unassigned trusted root certificate, trusted issuing CA certificate, and SCEP user certificate profiles for Windows, macOS, iOS/iPadOS, and Android Enterprise fully managed. Requires the Cloud PKI license; skipped when it is missing |
 | Conditional Access | 23 | [Starter pack policy templates](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policy-common) (created disabled) |
 | Windows Updates | 4 | Unassigned Windows feature update policies pinning Windows 11 25H2 and 26H2, plus Windows quality update policies (standard and hotpatch). Need a Windows license with the Windows Autopatch entitlement (Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 F3, or Microsoft 365 Business Premium) and are skipped without one. Hotpatch also needs Windows 11 Enterprise 24H2 or later with virtualization-based security (VBS) running |
@@ -118,7 +118,20 @@ The bundled macOS baseline is OpenIntuneBaseline v2.0-beta (16 settings catalog 
 
 The v2.0 `MacOS - OIB - SC - Updates - D - Update Configuration - v2.0` policy uses the same DDM setting (`ddm-latestsoftwareupdate`) as the macOS Apple Software Updates policies. Assign only one of them to a device, because Intune reports a conflict when two policies configure the same setting on a device.
 
-Do not assign the Microsoft Defender for Endpoint security baseline to the same devices as the OpenIntuneBaseline Defender, Attack Surface Reduction, or Internet Explorer policies, or the BitLocker startup PIN policy. Those Windows policies overlap, and Intune reports assignment conflicts.
+These OpenIntuneBaseline policies share setting definition IDs with the Microsoft Defender for Endpoint security baseline. If you assign the baseline and one of these policies to the same devices, compare the overlapping setting values first. Intune reports a conflict when the same setting has different values ([Manage endpoint security policies](https://learn.microsoft.com/en-us/intune/device-configuration/endpoint-security/manage-policies)):
+
+- `Win - OIB - ES - Encryption - D - BitLocker (OS Disk) - v3.7`
+- `Win - OIB - ES - Defender Antivirus - D - AV Configuration - v4.0`
+- `Win - OIB - ES - Attack Surface Reduction - D - ASR Rules (Audit Mode) - v3.1`
+- `Win - OIB - ES - Attack Surface Reduction - D - ASR Rules (L2) - v3.7`
+- `Win - OIB - ES - Windows Firewall - D - Firewall Configuration - v3.1`
+- `Win - OIB - SC - Microsoft Edge - D - Security - v4.0`
+- `Win - OIB - SC - Internet Explorer (Legacy) - D - Security - v4.0`
+- `Win - OIB - SC - Defender Antivirus - D - Additional Configuration - v4.0`
+- `Win - OIB - SC - Device Security - D - Security Hardening - v4.0`
+- `Win - OIB - SC - Device Security - U - Device Guard, Credential Guard and HVCI - v3.7`
+
+Assignment overlap for the Defender for Endpoint baseline is limited to the policies listed above. The OpenIntuneBaseline Defender update rings and `Win - OIB - ES - Defender Antivirus - D - Security Experience - v4.0` use different setting definition IDs.
 
 ### Deletion Safety
 

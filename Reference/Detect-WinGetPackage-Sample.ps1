@@ -14,7 +14,7 @@ function Write-WinGetDetectionLog {
         [string]$Level = 'INFO'
     )
 
-    Write-Host "[$Level] $Message"
+    Write-Verbose "[$Level] $Message"
 }
 
 function Get-WinGetExecutablePath {
@@ -293,9 +293,9 @@ function Get-WinGetExecutablePath {
 $Winget = Get-WinGetExecutablePath
 $installed = & $Winget list --id "$PackageIdentifier" --source winget --accept-source-agreements 2>&1
 if ($installed -match $PackageIdentifierPattern) {
-    Write-Host "$PackageIdentifier is installed"
+    Write-Output "$PackageIdentifier is installed"
     exit 0
 } else {
-    Write-Host "$PackageIdentifier is not installed"
+    Write-Output "$PackageIdentifier is not installed"
     exit 1
 }

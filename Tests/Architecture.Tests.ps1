@@ -935,7 +935,7 @@ Describe 'Architecture Contracts' {
 
             $allowedWarningCeilings = @{
                 PSUseSingularNouns            = 34
-                PSUseBOMForUnicodeEncodedFile = 6
+                PSUseBOMForUnicodeEncodedFile = 0
             }
 
             $disallowed = @($results | Where-Object { $_.Severity -eq 'Warning' -and -not $allowedWarningCeilings.ContainsKey($_.RuleName) })

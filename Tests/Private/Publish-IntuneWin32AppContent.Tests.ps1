@@ -114,12 +114,14 @@ Describe 'Publish-IntuneWin32AppContent' {
         Mock Start-Sleep {}
 
         Mock Send-IntuneWinAzureStorageChunkedUpload {
+            [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Stub matches the Send-IntuneWinAzureStorageChunkedUpload signature.')]
             param(
                 [string]$FilePath,
                 [string]$UploadUri,
                 [scriptblock]$RenewUploadUri
             )
 
+            $null = $FilePath
             $script:renewedUploadUri = & $RenewUploadUri $UploadUri
             [pscustomobject]@{ ChunkCount = 3 }
         }

@@ -22,6 +22,7 @@
 .EXAMPLE
     ./scripts/smoke/Assert-SmokeDeletePlan.ps1 -ResultsPath ./smoke-out/results/smoke-results.module.core.delete-plan.json -Tag '[smokeps]'
 #>
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'CLI and GitHub Actions scripts write operator progress and workflow commands to the console.')]
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]

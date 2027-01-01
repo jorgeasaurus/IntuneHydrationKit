@@ -78,13 +78,13 @@
             Tags         = @('Intune', 'Microsoft365', 'Graph', 'Baseline', 'Compliance', 'Security', 'Autopilot', 'MDM', 'Endpoint', 'MEM', 'Azure', 'EntraID', 'ConditionalAccess', 'DeviceManagement', 'PSEdition_Core')
 
             # License URI for this module
-            LicenseUri   = 'https://github.com/jorgeasaurus/Intune-Hydration-Kit/blob/main/LICENSE'
+            LicenseUri   = 'https://github.com/jorgeasaurus/IntuneHydrationKit/blob/main/LICENSE'
 
             # Project URI for this module
             ProjectUri   = 'https://intunehydrationkit.com'
 
             # Icon URI for the module (used in PSGallery)
-            IconUri = 'https://raw.githubusercontent.com/jorgeasaurus/Intune-Hydration-Kit/main/media/IHTLogoClearLight.png'
+            IconUri = 'https://raw.githubusercontent.com/jorgeasaurus/IntuneHydrationKit/main/media/IHTLogoClearLight.png'
 
             # Release notes for this module
             ReleaseNotes = @'

@@ -932,7 +932,9 @@ Describe 'Test-IntunePrerequisites' {
             @{ ServicePlanName = 'ATA' }
         ) {
             Mock Invoke-MgGraphRequest {
+                [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Stub matches the Invoke-MgGraphRequest signature.')]
                 param($Method, $Uri)
+                $null = $Method
 
                 if ($Uri -like '*organization*') {
                     return @{ value = @(@{ displayName = 'Test' }) }
