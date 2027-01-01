@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Windows remediations license check recognizes Microsoft 365 F3**: `Test-WindowsRemediationLicense` now matches the `WIN10_ENT_LOC_F1` service plan that Microsoft 365 F3 carries, so an F3 tenant no longer skips the remediations import.
 - **Cloud PKI existing-object lookups**: `Import-IntuneCloudPki` assigns `Get-GraphPagedResults` directly and filters the assigned list, so existing CAs and certificate profiles are matched instead of treated as one nested array.
 - **OpenIntuneBaseline beta manifest restore**: The weekly parity check always restores the kit-local `PolicyManifest.json` for a pinned beta whose branch does not ship one, even when `main` already copied a manifest into that folder.
 - **Native ARM64 WinGet bootstrap**: WinGet install and uninstall scripts select native ARM64 App Installer and VC++ runtime on Windows on ARM with x64 fallback (#195).

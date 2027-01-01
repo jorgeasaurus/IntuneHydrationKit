@@ -39,6 +39,8 @@ function Test-WindowsRemediationLicense {
         # Windows Virtual Desktop Access (VDA) E3/E5
         'WIN10_VDA_E3',
         'WIN10_VDA_E5',
+        # Microsoft 365 F3 carries Windows Enterprise as the local-only plan
+        'WIN10_ENT_LOC_F1',
         # Microsoft 365 E3/E5/F3 (include Windows Enterprise)
         'SPE_E3',
         'SPE_E5',

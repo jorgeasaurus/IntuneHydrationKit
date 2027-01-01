@@ -43,6 +43,27 @@ Describe 'Test-WindowsRemediationLicense' {
             Test-WindowsRemediationLicense | Should -BeTrue
         }
 
+        It 'Should recognize Microsoft 365 F3 from its Windows Enterprise local-only service plan' {
+            Mock -CommandName Invoke-MgGraphRequest -MockWith {
+                @{
+                    value = @(
+                        @{
+                            skuPartNumber    = 'SPE_F1'
+                            capabilityStatus = 'Enabled'
+                            servicePlans     = @(
+                                @{ servicePlanName = 'EXCHANGE_S_DESKLESS'; provisioningStatus = 'Success' }
+                                @{ servicePlanName = 'INTUNE_A'; provisioningStatus = 'Success' }
+                                @{ servicePlanName = 'WIN10_ENT_LOC_F1'; provisioningStatus = 'Success' }
+                                @{ servicePlanName = 'Windows_Autopatch'; provisioningStatus = 'Success' }
+                            )
+                        }
+                    )
+                }
+            }
+
+            Test-WindowsRemediationLicense | Should -BeTrue
+        }
+
         It 'Should accept a qualifying SKU in Warning grace period' {
             Mock -CommandName Invoke-MgGraphRequest -MockWith {
                 @{
