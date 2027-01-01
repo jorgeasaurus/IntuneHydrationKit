@@ -14,6 +14,7 @@ BeforeAll {
     . (Join-Path $script:ModuleRoot 'Private/Auth/Get-HydrationOAuthCallbackResult.ps1')
     . (Join-Path $script:ModuleRoot 'Private/Auth/ConvertFrom-HydrationJwtPayload.ps1')
     . (Join-Path $script:ModuleRoot 'Private/Auth/Get-HydrationTenantIdFromAccessToken.ps1')
+    . (Join-Path $script:ModuleRoot 'Private/Auth/Start-HydrationBrowser.ps1')
     . (Join-Path $script:ModuleRoot 'Private/Auth/Get-HydrationTokenViaBrowser.ps1')
     . (Join-Path $script:ModuleRoot 'Private/Auth/Connect-HydrationGraphViaBrowser.ps1')
     . (Join-Path $script:ModuleRoot 'Private/Auth/Set-HydrationConnectionState.ps1')
@@ -212,6 +213,103 @@ Describe 'Browser authentication helpers' {
         }
     }
 
+    Context 'Start-HydrationBrowser' {
+        BeforeAll {
+            function New-TestLauncherProcess {
+                param(
+                    [int]$ExitCode = 0,
+                    [bool]$Exits = $true
+                )
+
+                $process = [pscustomobject]@{
+                    ExitCode = $ExitCode
+                    Exits    = $Exits
+                }
+                $process | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value {
+                    param($Milliseconds)
+
+                    # An unbounded wait would stall sign-in while the browser stays open.
+                    if (-not $PSBoundParameters.ContainsKey('Milliseconds') -or $Milliseconds -le 0 -or $Milliseconds -gt 5000) {
+                        Start-Sleep -Seconds 10
+                    }
+                    return [bool]$this.Exits
+                }
+                return $process
+            }
+        }
+
+        BeforeEach {
+            $script:capturedStartProcessParams = @{}
+            Mock Start-Process {
+                foreach ($key in $PesterBoundParameters.Keys) {
+                    $script:capturedStartProcessParams[$key] = $PesterBoundParameters[$key]
+                }
+                New-TestLauncherProcess -ExitCode 0 -Exits $true
+            }
+        }
+
+        It 'Should open the sign-in address with Start-Process on Windows' {
+            Start-HydrationBrowser -Uri 'https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?client_id=test' -Platform Windows
+
+            $script:capturedStartProcessParams['FilePath'] | Should -Be 'https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?client_id=test'
+            [bool]$script:capturedStartProcessParams['WhatIf'] | Should -BeFalse
+            [bool]$script:capturedStartProcessParams['Confirm'] | Should -BeFalse
+            Should -Invoke Start-Process -Times 1 -Exactly
+        }
+
+        It 'Should open the sign-in address with open on macOS' {
+            Start-HydrationBrowser -Uri 'https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?client_id=test' -Platform macOS
+
+            $script:capturedStartProcessParams['FilePath'] | Should -Be 'open'
+            @($script:capturedStartProcessParams['ArgumentList']) | Should -Be @('https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?client_id=test')
+            [bool]$script:capturedStartProcessParams['Wait'] | Should -BeFalse
+            Should -Invoke Start-Process -Times 1 -Exactly
+        }
+
+        It 'Should open the sign-in address with xdg-open on Linux' {
+            Start-HydrationBrowser -Uri 'https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?client_id=test' -Platform Linux
+
+            $script:capturedStartProcessParams['FilePath'] | Should -Be 'xdg-open'
+            @($script:capturedStartProcessParams['ArgumentList']) | Should -Be @('https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?client_id=test')
+            [bool]$script:capturedStartProcessParams['Wait'] | Should -BeFalse
+            Should -Invoke Start-Process -Times 1 -Exactly
+        }
+
+        It 'Should return while the <Platform> launcher is still running' -ForEach @(
+            @{ Platform = 'macOS' }
+            @{ Platform = 'Linux' }
+        ) {
+            Mock Start-Process {
+                foreach ($key in $PesterBoundParameters.Keys) {
+                    $script:capturedStartProcessParams[$key] = $PesterBoundParameters[$key]
+                }
+                if ($Wait) {
+                    Start-Sleep -Seconds 10
+                }
+                New-TestLauncherProcess -Exits $false
+            }
+
+            $elapsed = [System.Diagnostics.Stopwatch]::StartNew()
+            Start-HydrationBrowser -Uri 'https://login.microsoftonline.com/authorize' -Platform $Platform
+            $elapsed.Stop()
+
+            $elapsed.Elapsed.TotalSeconds | Should -BeLessThan 2
+            [bool]$script:capturedStartProcessParams['Wait'] | Should -BeFalse
+        }
+
+        It 'Should throw when the <Platform> launcher exits with a failure code' -ForEach @(
+            @{ Platform = 'macOS'; Launcher = 'open' }
+            @{ Platform = 'Linux'; Launcher = 'xdg-open' }
+        ) {
+            Mock Start-Process {
+                New-TestLauncherProcess -ExitCode 3 -Exits $true
+            }
+
+            { Start-HydrationBrowser -Uri 'https://login.microsoftonline.com/authorize' -Platform $Platform } |
+                Should -Throw "*$Launcher*"
+        }
+    }
+
     Context 'Get-HydrationTokenViaBrowser' {
         It 'Should launch the browser with WhatIf and Confirm disabled even when WhatIfPreference is active' {
             $script:capturedStartProcessParams = @{}
@@ -241,11 +339,43 @@ Describe 'Browser authentication helpers' {
                 $ConfirmPreference = $originalConfirmPreference
             }
 
-            $script:capturedStartProcessParams['FilePath'] | Should -Match '^https://login\.microsoftonline\.com/organizations/oauth2/v2\.0/authorize\?'
+            $launchedUri = if ($script:capturedStartProcessParams['FilePath'] -like 'https://*') {
+                [string]$script:capturedStartProcessParams['FilePath']
+            } else {
+                [string](@($script:capturedStartProcessParams['ArgumentList'])[0])
+            }
+            $launchedUri | Should -Match '^https://login\.microsoftonline\.com/organizations/oauth2/v2\.0/authorize\?'
             $script:capturedStartProcessParams.ContainsKey('WhatIf') | Should -BeTrue
             [bool]$script:capturedStartProcessParams['WhatIf'] | Should -BeFalse
             $script:capturedStartProcessParams.ContainsKey('Confirm') | Should -BeTrue
             [bool]$script:capturedStartProcessParams['Confirm'] | Should -BeFalse
+        }
+
+        It 'Should use the current platform browser launcher' {
+            $script:capturedStartProcessParams = @{}
+            Mock Start-Process {
+                foreach ($key in $PesterBoundParameters.Keys) {
+                    $script:capturedStartProcessParams[$key] = $PesterBoundParameters[$key]
+                }
+                throw 'no browser'
+            }
+
+            {
+                Get-HydrationTokenViaBrowser `
+                    -ClientId 'client-id' `
+                    -TenantId 'organizations' `
+                    -AuthorityHost 'https://login.microsoftonline.com' `
+                    -Scopes @('https://graph.microsoft.com/User.Read') `
+                    -Timeout ([TimeSpan]::Zero)
+            } | Should -Throw 'Authentication timed out*'
+
+            if ($IsWindows) {
+                $script:capturedStartProcessParams['FilePath'] | Should -Match '^https://login\.microsoftonline\.com/'
+            } elseif ($IsMacOS) {
+                $script:capturedStartProcessParams['FilePath'] | Should -Be 'open'
+            } else {
+                $script:capturedStartProcessParams['FilePath'] | Should -Be 'xdg-open'
+            }
         }
     }
 
@@ -311,7 +441,10 @@ Describe 'Browser authentication helpers' {
         BeforeEach {
             $script:browser = $null
             Mock Write-Information { }
-            Mock Start-Process { Start-TestBrowser -AuthUri $FilePath -Path $script:paths }
+            Mock Start-Process {
+                $authUri = if ($FilePath -like 'https://*') { $FilePath } else { [string](@($ArgumentList)[0]) }
+                Start-TestBrowser -AuthUri $authUri -Path $script:paths
+            }
             Mock Invoke-HydrationOAuthTokenRequest { [pscustomobject]@{ access_token = "token-for-$($Body.code)" } }
         }
 
@@ -369,7 +502,8 @@ Describe 'Browser authentication helpers' {
 
         It 'Should show the sign-in address and keep waiting when no browser can be opened' {
             Mock Start-Process {
-                Start-TestBrowser -AuthUri $FilePath -Path '?code=abc&state={0}'
+                $authUri = if ($FilePath -like 'https://*') { $FilePath } else { [string](@($ArgumentList)[0]) }
+                Start-TestBrowser -AuthUri $authUri -Path '?code=abc&state={0}'
                 throw 'No such file or directory'
             }
 
