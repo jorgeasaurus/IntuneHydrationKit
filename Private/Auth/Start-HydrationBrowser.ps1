@@ -28,12 +28,32 @@ function Start-HydrationBrowser {
             Start-Process -FilePath $Uri -WhatIf:$false -Confirm:$false -ErrorAction Stop | Out-Null
         }
         'macOS' {
-            # open and xdg-open can stay running until the browser exits. Do not wait, or the
-            # callback listener never starts and the OAuth redirect is left unanswered.
-            Start-Process -FilePath 'open' -ArgumentList $Uri -WhatIf:$false -Confirm:$false -ErrorAction Stop | Out-Null
+            $launcher = 'open'
         }
         'Linux' {
-            Start-Process -FilePath 'xdg-open' -ArgumentList $Uri -WhatIf:$false -Confirm:$false -ErrorAction Stop | Out-Null
+            $launcher = 'xdg-open'
         }
+    }
+
+    if ($Platform -eq 'Windows') {
+        return
+    }
+
+    # open and xdg-open can stay running until the browser exits, so do not wait forever.
+    # A short bounded check still catches a launcher that starts and then fails immediately.
+    $process = Start-Process -FilePath $launcher -ArgumentList $Uri -PassThru -WhatIf:$false -Confirm:$false -ErrorAction Stop
+    if ($null -eq $process -or -not $process.PSObject.Methods['WaitForExit']) {
+        return
+    }
+
+    $exited = $false
+    try {
+        $exited = [bool]$process.WaitForExit(2000)
+    } catch {
+        return
+    }
+
+    if ($exited -and $null -ne $process.ExitCode -and [int]$process.ExitCode -ne 0) {
+        throw "$launcher exited with code $($process.ExitCode)."
     }
 }

@@ -214,13 +214,37 @@ Describe 'Browser authentication helpers' {
     }
 
     Context 'Start-HydrationBrowser' {
+        BeforeAll {
+            function New-TestLauncherProcess {
+                param(
+                    [int]$ExitCode = 0,
+                    [bool]$Exits = $true
+                )
+
+                $process = [pscustomobject]@{
+                    ExitCode = $ExitCode
+                    Exits    = $Exits
+                }
+                $process | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value {
+                    param($Milliseconds)
+
+                    # An unbounded wait would stall sign-in while the browser stays open.
+                    if (-not $PSBoundParameters.ContainsKey('Milliseconds') -or $Milliseconds -le 0 -or $Milliseconds -gt 5000) {
+                        Start-Sleep -Seconds 10
+                    }
+                    return [bool]$this.Exits
+                }
+                return $process
+            }
+        }
+
         BeforeEach {
             $script:capturedStartProcessParams = @{}
             Mock Start-Process {
                 foreach ($key in $PesterBoundParameters.Keys) {
                     $script:capturedStartProcessParams[$key] = $PesterBoundParameters[$key]
                 }
-                [pscustomobject]@{ ExitCode = 0 }
+                New-TestLauncherProcess -ExitCode 0 -Exits $true
             }
         }
 
@@ -262,6 +286,7 @@ Describe 'Browser authentication helpers' {
                 if ($Wait) {
                     Start-Sleep -Seconds 10
                 }
+                New-TestLauncherProcess -Exits $false
             }
 
             $elapsed = [System.Diagnostics.Stopwatch]::StartNew()
@@ -270,6 +295,18 @@ Describe 'Browser authentication helpers' {
 
             $elapsed.Elapsed.TotalSeconds | Should -BeLessThan 2
             [bool]$script:capturedStartProcessParams['Wait'] | Should -BeFalse
+        }
+
+        It 'Should throw when the <Platform> launcher exits with a failure code' -ForEach @(
+            @{ Platform = 'macOS'; Launcher = 'open' }
+            @{ Platform = 'Linux'; Launcher = 'xdg-open' }
+        ) {
+            Mock Start-Process {
+                New-TestLauncherProcess -ExitCode 3 -Exits $true
+            }
+
+            { Start-HydrationBrowser -Uri 'https://login.microsoftonline.com/authorize' -Platform $Platform } |
+                Should -Throw "*$Launcher*"
         }
     }
 
