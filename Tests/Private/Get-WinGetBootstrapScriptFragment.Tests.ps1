@@ -18,6 +18,10 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
         $result | Should -Match 'function Install-WinGetSystemBootstrap'
         $result | Should -Match 'System\.IO\.Compression\.ZipFile'
         $result.Contains('Global\IntuneHydrationKit-WinGetBootstrap') | Should -BeTrue
+        $result | Should -Match 'System\.Security\.AccessControl\.MutexSecurity'
+        $result | Should -Match "S-1-5-18"
+        $result | Should -Match "S-1-5-32-544"
+        $result | Should -Match 'if \(\$mutexAcquired\) \{\r?\n\s+Remove-Item -Path \$stagingRoot'
         $result | Should -Match 'Get-AuthenticodeSignature'
         $result | Should -Match 'SecurityProtocol -bor \[Net.SecurityProtocolType\]::Tls12'
         $result | Should -Not -Match 'WinGetBootstrap\.lock'
@@ -340,6 +344,8 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             $content | Should -Match '\$null = Install-WinGetSystemBootstrap'
             $content.Contains('@($env:PROCESSOR_ARCHITEW6432, $env:PROCESSOR_ARCHITECTURE)') | Should -BeTrue
             $content.Contains('Global\IntuneHydrationKit-WinGetBootstrap') | Should -BeTrue
+            $content | Should -Match 'System\.Security\.AccessControl\.MutexSecurity'
+            $content | Should -Match 'if \(\$mutexAcquired\) \{\r?\n\s+Remove-Item -Path \$stagingRoot'
             $content | Should -Match 'SecurityProtocol -bor \[Net.SecurityProtocolType\]::Tls12'
             $content | Should -Match "\`$ErrorActionPreference = 'Continue'"
             $content | Should -Match 'list --id \$PackageIdentifier --exact --upgrade-available'

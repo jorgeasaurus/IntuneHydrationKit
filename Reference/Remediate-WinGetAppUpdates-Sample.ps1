@@ -218,13 +218,45 @@ function Get-WinGetExecutablePath {
             Select-Object -First 1
         $bootstrapArchitecture = if ($osArchitecture -eq 'ARM64') { 'arm64' } else { 'x64' }
 
+        function New-WinGetBootstrapMutex {
+            [CmdletBinding()]
+            param(
+                [Parameter(Mandatory)]
+                [string]$Name
+            )
+
+            # MutexSecurity is Windows-only. The generated scripts run on Windows PowerShell 5.1.
+            if ($env:OS -ne 'Windows_NT') {
+                return New-Object -TypeName System.Threading.Mutex -ArgumentList @($false, $Name)
+            }
+
+            # Restrict the Global mutex to SYSTEM and Administrators, matching the old Program Files lock file.
+            $mutexSecurity = New-Object -TypeName System.Security.AccessControl.MutexSecurity
+            $allow = [System.Security.AccessControl.AccessControlType]::Allow
+            $fullControl = [System.Security.AccessControl.MutexRights]::FullControl
+            foreach ($sidValue in @('S-1-5-18', 'S-1-5-32-544')) {
+                $sid = New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $sidValue
+                $rule = New-Object -TypeName System.Security.AccessControl.MutexAccessRule -ArgumentList @($sid, $fullControl, $allow)
+                $mutexSecurity.AddAccessRule($rule)
+            }
+
+            $createdNew = $false
+            $mutex = New-Object -TypeName System.Threading.Mutex -ArgumentList @($false, $Name, [ref]$createdNew, $mutexSecurity)
+            if (-not $createdNew) {
+                # Fail if this identity cannot restrict a mutex that another process created first.
+                $mutex.SetAccessControl($mutexSecurity)
+            }
+
+            return $mutex
+        }
+
         # Intune can run two scripts at the same time, and both use these folders.
         $null = New-Item -Path $hydrationRoot -ItemType Directory -Force
         $mutexName = 'Global\IntuneHydrationKit-WinGetBootstrap'
         $mutex = $null
         $mutexAcquired = $false
         try {
-            $mutex = New-Object -TypeName System.Threading.Mutex -ArgumentList @($false, $mutexName)
+            $mutex = New-WinGetBootstrapMutex -Name $mutexName
             try {
                 $mutexAcquired = $mutex.WaitOne([TimeSpan]::FromMinutes(10))
             } catch {
@@ -279,7 +311,9 @@ function Get-WinGetExecutablePath {
             Copy-Item -Path (Join-Path -Path $msixExtractPath -ChildPath '*') -Destination $machineWingetRoot -Recurse -Force
             $null = Write-RemediationLog -Message "Bootstrapped WinGet ($($msixPath.Name)) to '$machineWingetRoot'."
         } finally {
-            Remove-Item -Path $stagingRoot -Recurse -Force -ErrorAction SilentlyContinue
+            if ($mutexAcquired) {
+                Remove-Item -Path $stagingRoot -Recurse -Force -ErrorAction SilentlyContinue
+            }
             if ($mutexAcquired -and $mutex) {
                 $mutex.ReleaseMutex()
             }
@@ -346,13 +380,16 @@ function Test-WinGetUpgradeAvailable {
         return $false
     }
 
-    if ($packageOutput -match 'No installed package found|No applicable update|No available upgrade found') {
-        return $false
+    # A successful list prints a header, a dash separator, and one or more package rows.
+    # Do not match status text: WinGet localizes those messages, and a long ID can be cut.
+    $packageLines = @($packageOutput -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    for ($lineIndex = 0; $lineIndex -lt $packageLines.Count; $lineIndex++) {
+        if ($packageLines[$lineIndex] -match '^[\-\s]+$' -and $packageLines[$lineIndex] -match '-') {
+            return ($lineIndex -lt ($packageLines.Count - 1))
+        }
     }
 
-    # --exact already limited the query to this package. Do not require the full ID in the table:
-    # WinGet can still cut a long value in a narrow console.
-    return -not [string]::IsNullOrWhiteSpace($packageOutput)
+    return $false
 }
 
 Write-RemediationLog -Message "Checking allowlisted packages for upgrades in $scopeLabel scope."

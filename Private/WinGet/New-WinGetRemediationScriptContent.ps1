@@ -161,13 +161,16 @@ function Test-WinGetUpgradeAvailable {
         return `$false
     }
 
-    if (`$packageOutput -match 'No installed package found|No applicable update|No available upgrade found') {
-        return `$false
+    # A successful list prints a header, a dash separator, and one or more package rows.
+    # Do not match status text: WinGet localizes those messages, and a long ID can be cut.
+    `$packageLines = @(`$packageOutput -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace(`$_) })
+    for (`$lineIndex = 0; `$lineIndex -lt `$packageLines.Count; `$lineIndex++) {
+        if (`$packageLines[`$lineIndex] -match '^[\-\s]+`$' -and `$packageLines[`$lineIndex] -match '-') {
+            return (`$lineIndex -lt (`$packageLines.Count - 1))
+        }
     }
 
-    # --exact already limited the query to this package. Do not require the full ID in the table:
-    # WinGet can still cut a long value in a narrow console.
-    return -not [string]::IsNullOrWhiteSpace(`$packageOutput)
+    return `$false
 }
 
 Write-RemediationLog -Message "Checking allowlisted packages for upgrades in `$scopeLabel scope."

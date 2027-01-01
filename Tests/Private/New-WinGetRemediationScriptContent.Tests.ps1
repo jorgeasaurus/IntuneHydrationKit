@@ -87,6 +87,8 @@ $global:LASTEXITCODE = -1978335212
 
         $fakeWinGet = @'
 if ($args[0] -eq 'list' -and $args -contains '--id' -and $args -contains 'Microsoft.Edge' -and $args -contains '--exact') {
+    Write-Output 'Name             Id               Version Available Source'
+    Write-Output '-----------------------------------------------------------'
     Write-Output 'Microsoft Edge   Microsoft.Edge   131.0   132.0     winget'
     $global:LASTEXITCODE = 0
     return
@@ -124,7 +126,9 @@ $global:LASTEXITCODE = -1978335212
 
         $fakeWinGet = @'
 if ($args[0] -eq 'list') {
-    Write-Output 'Claude Anthropic.Claude 1.0.0 1.1.0 winget'
+    Write-Output 'Name    Id                 Version Available Source'
+    Write-Output '----------------------------------------------------'
+    Write-Output 'Claude  Anthropic.Claude   1.0.0   1.1.0     winget'
     $global:LASTEXITCODE = 0
     return
 }
@@ -151,6 +155,8 @@ $global:LASTEXITCODE = 99
 if ($args[0] -eq 'list') {
     $global:LASTEXITCODE = 0
     if ($args -contains '--id' -and $args[2] -like '*x64*') {
+        Write-Output 'Name                         Id                              Version Available Source'
+        Write-Output '--------------------------------------------------------------------------------------'
         Write-Output "Microsoft Visual C++ (x64) Microsoft.VCRedist.2015+ELLIPSIS 14.1 14.2 winget"
     } else {
         Write-Output 'No installed package found matching input criteria.'
@@ -191,6 +197,24 @@ $global:LASTEXITCODE = 99
             $result.ExitCode | Should -Be 0
             $result.Output | Should -Match 'UPGRADED Microsoft\.VCRedist\.2015\+\.x64\.Contoso'
             $result.Output | Should -Not -Match 'UPGRADED Microsoft\.VCRedist\.2015\+\.x86\.Contoso'
+        }
+
+        It 'Should not treat a localized no-upgrade message as an available upgrade' {
+            $script = New-WinGetRemediationScriptContent -PackageIdentifiers @('Microsoft.Edge') -Scope system -ScriptType Detection
+            $fake = @'
+if ($args[0] -eq 'list') {
+    Write-Output 'Es wurde kein installiertes Paket gefunden, das den Eingabekriterien entspricht.'
+    $global:LASTEXITCODE = 0
+    return
+}
+Write-Output "UNEXPECTED $($args -join ' ')"
+$global:LASTEXITCODE = 99
+'@
+            $result = Invoke-GeneratedRemediationScript -ScriptContent $script -FakeWinGetScriptBody $fake
+
+            $result.ExitCode | Should -Be 0
+            $result.Output | Should -Match 'No upgrades needed'
+            $result.Output | Should -Not -Match 'Upgrade available for Microsoft\.Edge'
         }
 
         It 'Should log a failed lookup and not report an upgrade' {
