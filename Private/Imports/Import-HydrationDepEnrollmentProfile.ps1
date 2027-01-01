@@ -16,6 +16,9 @@ function Import-HydrationDepEnrollmentProfile {
         Legacy unprefixed template name.
     .PARAMETER TemplateFile
         Full path of the template file, recorded on each result as TemplatePath.
+    .PARAMETER DepTokens
+        Apple Business Manager enrollment tokens already resolved for this run.
+        When omitted, the helper looks up depOnboardingSettings itself.
     .OUTPUTS
         Hydration result objects.
     #>
@@ -31,7 +34,11 @@ function Import-HydrationDepEnrollmentProfile {
         [string]$TemplateBaseName,
 
         [Parameter()]
-        [string]$TemplateFile
+        [string]$TemplateFile,
+
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [object[]]$DepTokens
     )
 
     $odataType = [string]$Template.'@odata.type'
@@ -40,15 +47,20 @@ function Import-HydrationDepEnrollmentProfile {
     $platformLabel = if ($isIOSProfile) { 'iOS/iPadOS' } else { 'macOS' }
 
     try {
-        $depTokens = Get-GraphPagedResults -Uri "beta/deviceManagement/depOnboardingSettings"
+        if (-not $PSBoundParameters.ContainsKey('DepTokens')) {
+            $depTokenResult = Get-GraphPagedResults -Uri "beta/deviceManagement/depOnboardingSettings"
+            $DepTokens = @($depTokenResult | Where-Object { $null -ne $_ })
+        } else {
+            $DepTokens = @($DepTokens | Where-Object { $null -ne $_ })
+        }
 
-        if (-not $depTokens -or $depTokens.Count -eq 0) {
+        if (-not $DepTokens -or $DepTokens.Count -eq 0) {
             Write-HydrationLog -Message "  Skipped: $ProfileName - No Apple Business Manager (DEP) token configured" -Level Warning
             return New-HydrationResult -Name $ProfileName -TemplatePath $TemplateFile -Type $resultType -Action 'Skipped' -Status 'No DEP token configured'
         }
 
         # Flatten profiles across all DEP tokens, then apply the canonical match policy
-        $allDepProfiles = @(foreach ($depToken in $depTokens) {
+        $allDepProfiles = @(foreach ($depToken in $DepTokens) {
                 Get-GraphPagedResults -Uri "beta/deviceManagement/depOnboardingSettings/$($depToken.id)/enrollmentProfiles" | ForEach-Object { $_ }
             })
         $candidateProfiles = if (-not [string]::IsNullOrWhiteSpace($odataType)) {
@@ -82,7 +94,7 @@ function Import-HydrationDepEnrollmentProfile {
         $jsonBody = $payload | ConvertTo-Json -Depth 10
 
         # Create profile under the first DEP token
-        $depTokenId = $depTokens[0].id
+        $depTokenId = $DepTokens[0].id
         if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
             $null = Update-HydrationGraphTokenIfNeeded
         }

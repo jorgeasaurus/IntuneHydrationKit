@@ -101,10 +101,16 @@ function Get-WinGetExecutablePath {
     [CmdletBinding()]
     param()
 
-    $programDataRoot = if ([string]::IsNullOrWhiteSpace($env:ProgramData)) { 'C:\ProgramData' } else { $env:ProgramData }
-    $programDataWingetRoot = Join-Path -Path $programDataRoot -ChildPath 'Microsoft.DesktopAppInstaller'
-    $programDataWingetExe = Join-Path -Path $programDataWingetRoot -ChildPath 'winget.exe'
-    $isSystem = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name -eq 'NT AUTHORITY\SYSTEM'
+    # SYSTEM runs winget.exe and the VC++ installer from here, so the folder must not be writable by
+    # standard users. ProgramData and Windows\Temp let them create folders; Program Files does not.
+    # ProgramW6432 is the 64-bit Program Files when a 32-bit host runs the script.
+    $programFilesRoot = @($env:ProgramW6432, $env:ProgramFiles, 'C:\Program Files') |
+        Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+        Select-Object -First 1
+    $hydrationRoot = Join-Path -Path $programFilesRoot -ChildPath 'IntuneHydrationKit'
+    $machineWingetRoot = Join-Path -Path $hydrationRoot -ChildPath 'WinGet'
+    $machineWingetExe = Join-Path -Path $machineWingetRoot -ChildPath 'winget.exe'
+    $isSystem = [System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem
 
     function Test-WinGetExecutable {
         param(
@@ -124,92 +130,27 @@ function Get-WinGetExecutablePath {
         }
     }
 
-    function Install-WinGetSystemBootstrap {
+    function Get-UserWinGetExecutablePath {
         [CmdletBinding()]
         param()
 
-        function Get-AppInstallerMsixPath {
-            [CmdletBinding()]
-            param(
-                [Parameter(Mandatory)]
-                [string]$Path
-            )
-
-            foreach ($filter in @('AppInstaller*_x64*.msix', 'AppInstaller*.msix')) {
-                $msixPath = Get-ChildItem -Path $Path -Filter $filter -File -ErrorAction SilentlyContinue |
-                    Sort-Object -Property Name -Descending |
-                    Select-Object -First 1
-
-                if ($msixPath) {
-                    return $msixPath
-                }
-            }
-
-            throw 'Unable to locate App Installer MSIX payload inside the downloaded bundle.'
-        }
-
-        $tempRoot = [System.IO.Path]::GetTempPath()
-        if ([string]::IsNullOrWhiteSpace($tempRoot)) {
-            $tempRoot = if ([string]::IsNullOrWhiteSpace($env:TEMP)) { 'C:\Windows\Temp' } else { $env:TEMP }
-        }
-
-        $stagingRoot = Join-Path -Path $tempRoot -ChildPath 'IntuneHydrationKit-WinGetBootstrap'
-        $bundlePath = Join-Path -Path $stagingRoot -ChildPath 'Microsoft.DesktopAppInstaller.msixbundle'
-        $bundleExtractPath = Join-Path -Path $stagingRoot -ChildPath 'bundle'
-        $msixExtractPath = Join-Path -Path $stagingRoot -ChildPath 'appinstaller'
-        $vcRedistPath = Join-Path -Path $stagingRoot -ChildPath 'vc_redist.x64.exe'
-
-        Write-WinGetWrapperLog -Message 'Bootstrapping WinGet for SYSTEM context.'
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-
-        if (Test-Path -Path $stagingRoot) {
-            Remove-Item -Path $stagingRoot -Recurse -Force -ErrorAction SilentlyContinue
-        }
-
-        foreach ($directoryPath in @($stagingRoot, $bundleExtractPath, $msixExtractPath)) {
-            $null = New-Item -Path $directoryPath -ItemType Directory -Force
-        }
-
-        try {
-            Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile $vcRedistPath -UseBasicParsing -TimeoutSec 120
-            $vcRedist = Start-Process -FilePath $vcRedistPath -ArgumentList '/q /norestart' -Wait -PassThru
-            Write-WinGetWrapperLog -Message "VC++ bootstrap exited with code $($vcRedist.ExitCode)."
-        } catch {
-            Write-WinGetWrapperLog -Message "VC++ bootstrap failed: $($_.Exception.Message)" -Level 'WARN'
-        }
-
-        Invoke-WebRequest -Uri 'https://aka.ms/getwinget' -OutFile $bundlePath -UseBasicParsing -TimeoutSec 120
-        [System.IO.Compression.ZipFile]::ExtractToDirectory($bundlePath, $bundleExtractPath)
-        $msixPath = Get-AppInstallerMsixPath -Path $bundleExtractPath
-
-        if (Test-Path -Path $programDataWingetRoot) {
-            Remove-Item -Path $programDataWingetRoot -Recurse -Force -ErrorAction SilentlyContinue
-        }
-
-        $null = New-Item -Path $programDataWingetRoot -ItemType Directory -Force
-        [System.IO.Compression.ZipFile]::ExtractToDirectory($msixPath.FullName, $msixExtractPath)
-        Copy-Item -Path (Join-Path -Path $msixExtractPath -ChildPath '*') -Destination $programDataWingetRoot -Recurse -Force
-        Write-WinGetWrapperLog -Message "Bootstrapped WinGet to '$programDataWingetRoot'."
-    }
-
-    if (Test-WinGetExecutable -Path $programDataWingetExe) {
-        return $programDataWingetExe
-    }
-
-    if (-not $isSystem) {
         $command = Get-Command -Name 'winget.exe' -ErrorAction SilentlyContinue
         if ($command -and -not [string]::IsNullOrWhiteSpace($command.Source) -and (Test-WinGetExecutable -Path $command.Source)) {
             return $command.Source
         }
 
-        $searchPatterns = @(
-            (Join-Path -Path $env:LOCALAPPDATA -ChildPath 'Microsoft\WindowsApps\winget.exe'),
-            (Join-Path -Path $env:ProgramFiles -ChildPath 'WindowsApps\Microsoft.DesktopAppInstaller_*__8wekyb3d8bbwe\winget.exe')
-        )
+        $searchPatterns = [System.Collections.Generic.List[string]]::new()
 
-        if (${env:ProgramFiles(x86)}) {
-            $searchPatterns += Join-Path -Path ${env:ProgramFiles(x86)} -ChildPath 'WindowsApps\Microsoft.DesktopAppInstaller_*__8wekyb3d8bbwe\winget.exe'
+        if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
+            $searchPatterns.Add((Join-Path -Path $env:LOCALAPPDATA -ChildPath 'Microsoft\WindowsApps\winget.exe'))
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace($env:ProgramFiles)) {
+            $searchPatterns.Add((Join-Path -Path $env:ProgramFiles -ChildPath 'WindowsApps\Microsoft.DesktopAppInstaller_*__8wekyb3d8bbwe\winget.exe'))
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace(${env:ProgramFiles(x86)})) {
+            $searchPatterns.Add((Join-Path -Path ${env:ProgramFiles(x86)} -ChildPath 'WindowsApps\Microsoft.DesktopAppInstaller_*__8wekyb3d8bbwe\winget.exe'))
         }
 
         foreach ($pattern in $searchPatterns) {
@@ -222,11 +163,208 @@ function Get-WinGetExecutablePath {
                 return $candidateFiles[0].FullName
             }
         }
+
+        return $null
     }
 
-    Install-WinGetSystemBootstrap
-    if (Test-WinGetExecutable -Path $programDataWingetExe) {
-        return $programDataWingetExe
+    function Install-WinGetSystemBootstrap {
+        [CmdletBinding()]
+        param()
+
+        function Get-AppInstallerMsixPath {
+            [CmdletBinding()]
+            param(
+                [Parameter(Mandatory)]
+                [string]$Path,
+
+                [Parameter(Mandatory)]
+                [string]$Architecture
+            )
+
+            # An ARM64 device can run the x64 package under emulation, so it is the fallback there.
+            $filters = if ($Architecture -eq 'arm64') {
+                @('AppInstaller*_arm64*.msix', 'AppInstaller*_x64*.msix', 'AppInstaller*.msix')
+            } else {
+                @('AppInstaller*_x64*.msix', 'AppInstaller*.msix')
+            }
+
+            foreach ($filter in $filters) {
+                $msixPath = Get-ChildItem -Path $Path -Filter $filter -File -ErrorAction SilentlyContinue |
+                    Sort-Object -Property Name -Descending |
+                    Select-Object -First 1
+
+                if ($msixPath) {
+                    return $msixPath
+                }
+            }
+
+            throw 'Unable to locate App Installer MSIX payload inside the downloaded bundle.'
+        }
+
+        function Invoke-WinGetBootstrapDownload {
+            [CmdletBinding()]
+            param(
+                [Parameter(Mandatory)]
+                [string]$Uri,
+
+                [Parameter(Mandatory)]
+                [string]$OutFile
+            )
+
+            # Windows PowerShell 5.1 redraws its progress bar for each block, which slows a large download a lot.
+            $ProgressPreference = 'SilentlyContinue'
+            $downloadParams = @{
+                Uri        = $Uri
+                OutFile    = $OutFile
+                TimeoutSec = 120
+            }
+
+            if ($PSVersionTable.PSVersion.Major -lt 6) {
+                $downloadParams.UseBasicParsing = $true
+            }
+
+            Invoke-WebRequest @downloadParams
+        }
+
+        function Assert-MicrosoftSignature {
+            [CmdletBinding()]
+            param(
+                [Parameter(Mandatory)]
+                [string]$Path
+            )
+
+            # The signature of an MSIX bundle covers every file in it, so a check of the bundle is enough.
+            $signature = Get-AuthenticodeSignature -FilePath $Path
+            $signer = if ($signature.SignerCertificate) { $signature.SignerCertificate.Subject } else { 'none' }
+            if ("$($signature.Status)" -ne 'Valid' -or $signer -notmatch '(?:^|, )O=Microsoft Corporation(?:,|$)') {
+                throw "'$(Split-Path -Path $Path -Leaf)' does not have a valid Microsoft signature (status: $($signature.Status), signer: $signer)."
+            }
+        }
+
+        function Install-VCRedist {
+            [CmdletBinding()]
+            param(
+                [Parameter(Mandatory)]
+                [string]$Architecture
+            )
+
+            $vcRedistFileName = "vc_redist.$Architecture.exe"
+            $vcRedistPath = Join-Path -Path $stagingRoot -ChildPath $vcRedistFileName
+            try {
+                Invoke-WinGetBootstrapDownload -Uri "https://aka.ms/vs/17/release/$vcRedistFileName" -OutFile $vcRedistPath
+                Assert-MicrosoftSignature -Path $vcRedistPath
+                $vcRedist = Start-Process -FilePath $vcRedistPath -ArgumentList '/q /norestart' -Wait -PassThru
+                $null = Write-WinGetWrapperLog -Message "VC++ bootstrap exited with code $($vcRedist.ExitCode)."
+            } catch {
+                $null = Write-WinGetWrapperLog -Message "VC++ bootstrap failed: $($_.Exception.Message)" -Level 'WARN'
+            }
+        }
+
+        function Protect-WinGetBootstrapLock {
+            [CmdletBinding()]
+            param(
+                [Parameter(Mandatory)]
+                [string]$Path
+            )
+
+            # Standard users can read Program Files, and an open handle of theirs would block the lock.
+            # Only SYSTEM and Administrators keep access.
+            $security = New-Object -TypeName System.Security.AccessControl.FileSecurity
+            $security.SetSecurityDescriptorSddlForm('D:P(A;;FA;;;SY)(A;;FA;;;BA)', [System.Security.AccessControl.AccessControlSections]::Access)
+            Set-Acl -Path $Path -AclObject $security
+        }
+
+        $stagingRoot = Join-Path -Path $hydrationRoot -ChildPath 'WinGetBootstrap'
+        $bundlePath = Join-Path -Path $stagingRoot -ChildPath 'Microsoft.DesktopAppInstaller.msixbundle'
+        $bundleExtractPath = Join-Path -Path $stagingRoot -ChildPath 'bundle'
+        $msixExtractPath = Join-Path -Path $stagingRoot -ChildPath 'appinstaller'
+        # A 32-bit host on ARM64 reports x86 in PROCESSOR_ARCHITECTURE and the OS architecture in PROCESSOR_ARCHITEW6432.
+        $osArchitecture = @($env:PROCESSOR_ARCHITEW6432, $env:PROCESSOR_ARCHITECTURE) |
+            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+            Select-Object -First 1
+        $bootstrapArchitecture = if ($osArchitecture -eq 'ARM64') { 'arm64' } else { 'x64' }
+
+        # Intune can run two scripts at the same time, and both use these folders. A lock file is used and not
+        # a global mutex, because a standard user could create the mutex first and block SYSTEM.
+        $null = New-Item -Path $hydrationRoot -ItemType Directory -Force
+        $lockPath = Join-Path -Path $hydrationRoot -ChildPath 'WinGetBootstrap.lock'
+        $lockDeadline = (Get-Date).AddMinutes(10)
+        $lockStream = $null
+        while (-not $lockStream) {
+            try {
+                $lockStream = [System.IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
+            } catch [System.IO.IOException] {
+                if ((Get-Date) -ge $lockDeadline) {
+                    throw "Another WinGet bootstrap did not finish in time: $($_.Exception.Message)"
+                }
+                Start-Sleep -Seconds 2
+            }
+        }
+
+        try {
+            # The lock is held, so nobody can open the file before its access is limited.
+            Protect-WinGetBootstrapLock -Path $lockPath
+            if (Test-WinGetExecutable -Path $machineWingetExe) {
+                return
+            }
+
+            $null = Write-WinGetWrapperLog -Message 'Resolving WinGet for current execution context.'
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+            if (Test-Path -Path $stagingRoot) {
+                Remove-Item -Path $stagingRoot -Recurse -Force -ErrorAction SilentlyContinue
+            }
+
+            foreach ($directoryPath in @($stagingRoot, $bundleExtractPath, $msixExtractPath)) {
+                $null = New-Item -Path $directoryPath -ItemType Directory -Force
+            }
+
+            $null = Install-VCRedist -Architecture $bootstrapArchitecture
+
+            Invoke-WinGetBootstrapDownload -Uri 'https://aka.ms/getwinget' -OutFile $bundlePath
+            Assert-MicrosoftSignature -Path $bundlePath
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($bundlePath, $bundleExtractPath)
+            $msixPath = Get-AppInstallerMsixPath -Path $bundleExtractPath -Architecture $bootstrapArchitecture
+            if ($bootstrapArchitecture -eq 'arm64' -and $msixPath.Name -notlike '*_arm64*') {
+                # The emulated x64 winget.exe needs the x64 VC++ runtime.
+                $null = Install-VCRedist -Architecture 'x64'
+            }
+
+            if (Test-Path -Path $machineWingetRoot) {
+                Remove-Item -Path $machineWingetRoot -Recurse -Force -ErrorAction SilentlyContinue
+            }
+
+            $null = New-Item -Path $machineWingetRoot -ItemType Directory -Force
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($msixPath.FullName, $msixExtractPath)
+            Copy-Item -Path (Join-Path -Path $msixExtractPath -ChildPath '*') -Destination $machineWingetRoot -Recurse -Force
+            $null = Write-WinGetWrapperLog -Message "Bootstrapped WinGet ($($msixPath.Name)) to '$machineWingetRoot'."
+        } finally {
+            Remove-Item -Path $stagingRoot -Recurse -Force -ErrorAction SilentlyContinue
+            $lockStream.Dispose()
+        }
+    }
+
+    if (-not $isSystem) {
+        $userWingetExe = Get-UserWinGetExecutablePath
+        if (-not [string]::IsNullOrWhiteSpace($userWingetExe)) {
+            return $userWingetExe
+        }
+
+        if (Test-WinGetExecutable -Path $machineWingetExe) {
+            return $machineWingetExe
+        }
+
+        throw 'winget.exe could not be located for this user context. Ensure App Installer is installed for the signed-in user or pre-bootstrap WinGet in SYSTEM context.'
+    }
+
+    if (Test-WinGetExecutable -Path $machineWingetExe) {
+        return $machineWingetExe
+    }
+
+    $null = Install-WinGetSystemBootstrap
+    if (Test-WinGetExecutable -Path $machineWingetExe) {
+        return $machineWingetExe
     }
 
     throw 'winget.exe could not be located or bootstrapped successfully for this context.'
