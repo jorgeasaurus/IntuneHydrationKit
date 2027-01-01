@@ -29,7 +29,7 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
         $result | Should -Match 'Assert-WinGetBootstrapPathSecure -Path \$programFilesRoot'
         $result | Should -Match 'Assert-WinGetBootstrapPathSecure -Path \$hydrationRoot'
         $result | Should -Match 'Assert-WinGetBootstrapPathSecure -Path \$lockPath'
-        $result | Should -Match "File\]::Open\(\`$lockPath, 'OpenOrCreate', 'ReadWrite', 'None'\)"
+        $result | Should -Match "\`$lockStream = Open-WinGetBootstrapLock -Path \`$lockPath"
         $result | Should -Match 'if \(\$lockStream\) \{\r?\n\s+Remove-Item -Path \$stagingRoot'
         $result | Should -Match 'Get-AuthenticodeSignature'
         $result | Should -Match 'SecurityProtocol -bor \[Net.SecurityProtocolType\]::Tls12'
@@ -63,7 +63,10 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
         $result = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
 
         $result.Contains('WinGetBootstrap.lock') | Should -BeTrue
-        $result.Contains("[System.IO.File]::Open(`$lockPath, 'OpenOrCreate', 'ReadWrite', 'None')") | Should -BeTrue
+        $result.Contains('$lockStream = Open-WinGetBootstrapLock -Path $lockPath') | Should -BeTrue
+        $result | Should -Match 'function Open-WinGetBootstrapLock'
+        $result | Should -Match 'System\.IO\.FileMode\]::CreateNew'
+        $result | Should -Match 'System\.IO\.FileSystemAclExtensions'
         $result | Should -Match 'Start-Sleep -Seconds 2'
         $result | Should -Match 'Another WinGet bootstrap did not finish in time'
         $result.Contains('Global\IntuneHydrationKit-WinGetBootstrap') | Should -BeFalse
@@ -82,7 +85,7 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             )) {
             $content = Get-Content -LiteralPath (Join-Path $sampleRoot $sampleName) -Raw
             $content.Contains('WinGetBootstrap.lock') | Should -BeTrue -Because $sampleName
-            $content.Contains("[System.IO.File]::Open(`$lockPath, 'OpenOrCreate', 'ReadWrite', 'None')") | Should -BeTrue -Because $sampleName
+            $content.Contains('$lockStream = Open-WinGetBootstrapLock -Path $lockPath') | Should -BeTrue -Because $sampleName
             $content | Should -Match 'function Assert-WinGetBootstrapPathSecure' -Because $sampleName
             $content.Contains('Global\IntuneHydrationKit-WinGetBootstrap') | Should -BeFalse -Because $sampleName
             $content | Should -Not -Match 'New-WinGetBootstrapMutex' -Because $sampleName
