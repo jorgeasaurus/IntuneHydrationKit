@@ -1692,6 +1692,64 @@ function Invoke-OrphanedAnnotation {
             $orphanRes = Invoke-AiLintRuleFixture -Source $orphanedAnnotation -RuleName 'Measure-UnionSwitchExhaustiveness'
             $orphanRes.Count | Should -Be 1
             $orphanRes[0].Message | Should -Match "Orphaned '# exhaustive:' annotation"
+
+            # Nested function assignments must not overwrite outer function variable union mappings
+            $nestedFnIsolation = @'
+function Invoke-OuterDelete {
+    param([string]$Name)
+    $decision = Resolve-HydrationDeleteDecision -Name $Name
+    function Get-InnerLookup {
+        $decision = New-HydrationLookupResult -Kind NotFound -QueriedName $Name
+        return $decision
+    }
+    switch ($decision.Kind) {
+        'Delete'                  { 'delete' }
+        'NeedsMarkerVerification' { 'verify' }
+        'Skip'                    { 'skip' }
+        'VerificationFailed'      { 'fail' }
+    }
+}
+'@
+            (Invoke-AiLintRuleFixture -Source $nestedFnIsolation -RuleName 'Measure-UnionSwitchExhaustiveness').Count | Should -Be 0
+
+            # Auto-detect IntuneHydrationKit.HydrationResult / New-HydrationResult on .Action without annotation
+            $hydrationResultAutoMissing = @'
+function Invoke-ResultActionSwitch {
+    param(
+        [PSTypeName('IntuneHydrationKit.HydrationResult')]
+        [PSCustomObject]$Result
+    )
+    switch ($Result.Action) {
+        'Created' { 'ok' }
+        'Failed'  { 'err' }
+    }
+}
+function Invoke-ResultFromFactoryMissing {
+    $res = New-HydrationResult -Name 'Test' -Action 'Created' -Status 'OK'
+    switch ($res.Action) {
+        'Created' { 'ok' }
+    }
+}
+'@
+            $resultAutoRes = Invoke-AiLintRuleFixture -Source $hydrationResultAutoMissing -RuleName 'Measure-UnionSwitchExhaustiveness'
+            $resultAutoRes.Count | Should -Be 2
+            ($resultAutoRes[0].Message) | Should -Match "closed union 'HydrationResultAction'"
+            ($resultAutoRes[1].Message) | Should -Match "closed union 'HydrationResultAction'"
+
+            # Boolean comparison condition like ($Decision.Kind -eq 'Delete') must NOT trigger union variant checking
+            $booleanConditionSwitch = @'
+function Invoke-BooleanCondition {
+    param(
+        [PSTypeName('IntuneHydrationKit.DeleteDecision')]
+        [PSCustomObject]$Decision
+    )
+    switch ($Decision.Kind -eq 'Delete') {
+        $true  { 'yes' }
+        $false { 'no' }
+    }
+}
+'@
+            (Invoke-AiLintRuleFixture -Source $booleanConditionSwitch -RuleName 'Measure-UnionSwitchExhaustiveness').Count | Should -Be 0
         }
 
         It 'Get-NullConditionalOperatorViolation: flags ?. and ?[ operators and accepts explicit null checks' {

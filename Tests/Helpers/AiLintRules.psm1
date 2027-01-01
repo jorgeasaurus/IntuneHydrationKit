@@ -43,6 +43,7 @@ $script:ClosedUnionPSTypeMap = @{
     'IntuneHydrationKit.DeleteDecision'   = 'DeleteDecision'
     'IntuneHydrationKit.LookupResult'     = 'LookupResult'
     'IntuneHydrationKit.HydrationOutcome' = 'HydrationOutcome'
+    'IntuneHydrationKit.HydrationResult'  = 'HydrationResultAction'
 }
 
 $script:ClosedUnionFactoryMap = @{
@@ -51,6 +52,15 @@ $script:ClosedUnionFactoryMap = @{
     'Resolve-HydrationDeleteDecision'      = 'DeleteDecision'
     'Resolve-HydrationMarkedDeleteCandidate' = 'DeleteDecision'
     'New-HydrationLookupResult'            = 'LookupResult'
+    'New-HydrationResult'                  = 'HydrationResultAction'
+}
+
+$script:ClosedUnionDiscriminatorMap = @{
+    AuthSession           = 'Kind'
+    DeleteDecision        = 'Kind'
+    LookupResult          = 'Kind'
+    HydrationOutcome      = 'outcome'
+    HydrationResultAction = 'Action'
 }
 
 function ConvertTo-AiLintRelativePath {
@@ -1024,8 +1034,15 @@ function Measure-UnionSwitchExhaustiveness {
 
         $assignments = $FnAst.Body.FindAll({
                 param($n)
-                $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and
-                $n.Left -is [System.Management.Automation.Language.VariableExpressionAst]
+                if ($n -isnot [System.Management.Automation.Language.AssignmentStatementAst] -or
+                    $n.Left -isnot [System.Management.Automation.Language.VariableExpressionAst]) {
+                    return $false
+                }
+                $ownerFn = $n.Parent
+                while ($null -ne $ownerFn -and $ownerFn -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) {
+                    $ownerFn = $ownerFn.Parent
+                }
+                return ($ownerFn -eq $FnAst)
             }, $true)
         foreach ($assign in $assignments) {
             $topCmd = & $resolveTopLevelRhsCommand $assign.Right
@@ -1040,6 +1057,46 @@ function Measure-UnionSwitchExhaustiveness {
         }
 
         return $map
+    }
+
+    $resolveConditionMember = {
+        param([System.Management.Automation.Language.Ast]$CondAst)
+        $cursor = $CondAst
+        while ($null -ne $cursor) {
+            if ($cursor -is [System.Management.Automation.Language.PipelineAst] -and $cursor.PipelineElements.Count -eq 1) {
+                $cursor = $cursor.PipelineElements[0]
+                continue
+            }
+            if ($cursor -is [System.Management.Automation.Language.CommandExpressionAst]) {
+                $cursor = $cursor.Expression
+                continue
+            }
+            if ($cursor -is [System.Management.Automation.Language.ParenExpressionAst]) {
+                $cursor = $cursor.Pipeline
+                continue
+            }
+            if ($cursor -is [System.Management.Automation.Language.ConvertExpressionAst]) {
+                $cursor = $cursor.Child
+                continue
+            }
+            if ($cursor -is [System.Management.Automation.Language.SubExpressionAst] -and $cursor.SubExpression.Statements.Count -eq 1) {
+                $cursor = $cursor.SubExpression.Statements[0]
+                continue
+            }
+            if ($cursor -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -and
+                $cursor.NestedExpressions.Count -eq 1 -and
+                $cursor.Extent.Text -match '^"\$\(.+\)"$') {
+                $cursor = $cursor.NestedExpressions[0]
+                continue
+            }
+            break
+        }
+        if ($cursor -is [System.Management.Automation.Language.MemberExpressionAst] -and
+            $cursor.Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and
+            $cursor.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+            return $cursor
+        }
+        return $null
     }
 
     $consumedAnnotationOffsets = [System.Collections.Generic.HashSet[int]]::new()
@@ -1086,18 +1143,15 @@ function Measure-UnionSwitchExhaustiveness {
             }
             if ($null -ne $enclosingFn) {
                 $varUnionMap = & $resolveVarUnionMap $enclosingFn
-                $memberNodes = @($sw.Condition.FindAll({
-                            param($n)
-                            $n -is [System.Management.Automation.Language.MemberExpressionAst] -and
-                            $n.Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and
-                            $n.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
-                            $n.Member.Value -in @('Kind', 'outcome')
-                        }, $true))
-                foreach ($memberNode in $memberNodes) {
+                $memberNode = & $resolveConditionMember $sw.Condition
+                if ($null -ne $memberNode) {
                     $targetVar = $memberNode.Expression.VariablePath.UserPath
                     if ($varUnionMap.ContainsKey($targetVar)) {
-                        $unionName = $varUnionMap[$targetVar]
-                        break
+                        $candidateUnion = $varUnionMap[$targetVar]
+                        $expectedProp = $script:ClosedUnionDiscriminatorMap[$candidateUnion]
+                        if ($expectedProp -and $memberNode.Member.Value -ieq $expectedProp) {
+                            $unionName = $candidateUnion
+                        }
                     }
                 }
             }
