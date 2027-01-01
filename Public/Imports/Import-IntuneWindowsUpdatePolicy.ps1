@@ -83,7 +83,7 @@ function Import-IntuneWindowsUpdatePolicy {
         param(
             [Parameter(Mandatory)][string]$Endpoint,
             [Parameter(Mandatory)][hashtable]$Route,
-            [Parameter(Mandatory)][System.Collections.Generic.HashSet[string]]$KnownTemplateNames,
+            [Parameter(Mandatory)][AllowEmptyCollection()][AllowNull()][System.Collections.Generic.HashSet[string]]$KnownTemplateNames,
             [Parameter(Mandatory)][hashtable]$LicenseCache
         )
 

@@ -190,13 +190,12 @@ function Invoke-GroupBatchImport {
         param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$BatchResults)
 
         foreach ($entry in $BatchResults) {
-            if ($entry.Action -eq 'Created' -and $entry.Status -eq 'Success') {
-                $entry.Status = 'New group created'
-            } elseif ($entry.Action -eq 'Failed' -and $entry.Status -like 'Create indeterminate:*') {
-                $entry.Status = $entry.Status -replace '^Create indeterminate:', 'Creation indeterminate:'
-            } elseif ($entry.Action -eq 'Failed' -and $entry.Status -notlike 'Creation *') {
-                $entry.Status = "Creation failed: $($entry.Status)"
-            }
+            if ($entry.Action -eq 'Created' -and $entry.Status -eq 'Success') { $entry.Status = 'New group created'; continue }
+            if ($entry.Action -eq 'Skipped' -and $entry.Status -eq 'Already exists (race condition)') { $entry.Status = 'Group already exists (race condition)'; continue }
+            if ($entry.Action -ne 'Failed') { continue }
+            if ($entry.Status -like 'Create indeterminate:*') { $entry.Status = $entry.Status -replace '^Create indeterminate:', 'Creation indeterminate:' }
+            elseif ($entry.Status -like 'Create failed:*') { $entry.Status = $entry.Status -replace '^Create failed:', 'Creation failed:' }
+            elseif ($entry.Status -notlike 'Creation *') { $entry.Status = "Creation failed: $($entry.Status)" }
         }
         return $BatchResults
     }
@@ -247,11 +246,9 @@ function Invoke-GroupBatchImport {
     }
 
     if ($spOwnerGroups.Count -gt 0) {
-        $results += New-HydrationServicePrincipalOwnerGroup `
-            -GroupDefinitions $spOwnerGroups `
-            -Environment $mgContext.Environment `
-            -ResultTypeName $resultTypeName `
-            -ConfirmCreateServicePrincipal { $PSCmdlet.ShouldProcess('Intune Provisioning Client service principal', 'Create') }
+        $callerCmdlet = $PSCmdlet
+        $confirmSpCreate = { $callerCmdlet.ShouldProcess('Intune Provisioning Client service principal', 'Create') }.GetNewClosure()
+        $results += New-HydrationServicePrincipalOwnerGroup -GroupDefinitions $spOwnerGroups -Environment $mgContext.Environment -ResultTypeName $resultTypeName -ConfirmCreateServicePrincipal $confirmSpCreate
     }
 
     return $results

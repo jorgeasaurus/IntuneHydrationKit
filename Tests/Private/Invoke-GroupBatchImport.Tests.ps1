@@ -1151,7 +1151,27 @@ Describe 'Invoke-GroupBatchImport' {
 
             $result | Should -HaveCount 1
             $result[0].Action | Should -Be 'Skipped'
-            $result[0].Status | Should -BeLike '*race condition*'
+            $result[0].Status | Should -Be 'Group already exists (race condition)'
+        }
+
+        It 'Should not double-prefix Creation failed when batch create request is refused' {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
+                param($Body)
+                $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
+                if ($bodyObj.requests[0].method -eq 'GET') {
+                    return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
+                }
+                $exception = [System.Exception]::new('Bad Request')
+                $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 400
+                throw $exception
+            }
+
+            $result = Invoke-GroupBatchImport -GroupDefinitions $testGroupDefs -GroupType 'Dynamic' -WarningAction SilentlyContinue
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Failed'
+            $result[0].Status | Should -BeLike 'Creation failed: batch request refused:*'
+            $result[0].Status | Should -Not -BeLike '*Create failed:*'
         }
 
         It 'Should handle batch request exception' {

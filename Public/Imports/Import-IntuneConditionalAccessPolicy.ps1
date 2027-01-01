@@ -62,7 +62,7 @@ function Import-IntuneConditionalAccessPolicy {
     function Get-ConditionalAccessDeletePass {
         param(
             [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$CurrentItems,
-            [Parameter(Mandatory)][System.Collections.Generic.HashSet[string]]$TemplateNameSet,
+            [Parameter(Mandatory)][AllowEmptyCollection()][AllowNull()][System.Collections.Generic.HashSet[string]]$TemplateNameSet,
             [Parameter(Mandatory)][AllowEmptyCollection()][System.Collections.Generic.HashSet[string]]$LoggedSkipKeys,
             [Parameter(Mandatory)][AllowEmptyCollection()][System.Collections.Generic.HashSet[string]]$CompletedDeleteKeys
         )
@@ -94,7 +94,7 @@ function Import-IntuneConditionalAccessPolicy {
     function Invoke-ConditionalAccessDelete {
         param(
             [Parameter(Mandatory)][pscustomobject]$InitialExisting,
-            [Parameter(Mandatory)][System.Collections.Generic.HashSet[string]]$TemplateNameSet
+            [Parameter(Mandatory)][AllowEmptyCollection()][AllowNull()][System.Collections.Generic.HashSet[string]]$TemplateNameSet
         )
 
         $endpoint = 'beta/identity/conditionalAccess/policies'
