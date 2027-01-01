@@ -287,6 +287,75 @@ function Get-WinGetExecutablePath {
             Set-Acl -Path `$Path -AclObject `$security
         }
 
+        function Open-WinGetBootstrapLock {
+            [CmdletBinding()]
+            param(
+                [Parameter(Mandatory)]
+                [string]`$Path
+            )
+
+            if (`$env:OS -ne 'Windows_NT') {
+                return [System.IO.File]::Open(`$Path, 'OpenOrCreate', 'ReadWrite', 'None')
+            }
+
+            # A lock left by an earlier run can still be readable by standard users. Limit it before opening it.
+            if (Test-Path -Path `$Path) {
+                Protect-WinGetBootstrapPath -Path `$Path
+                return [System.IO.File]::Open(`$Path, 'Open', 'ReadWrite', 'None')
+            }
+
+            # Create a new lock with the SYSTEM/Administrators DACL, so it is never readable by standard users.
+            `$security = New-Object -TypeName System.Security.AccessControl.FileSecurity
+            `$security.SetSecurityDescriptorSddlForm('D:P(A;;FA;;;SY)(A;;FA;;;BA)', [System.Security.AccessControl.AccessControlSections]::Access)
+            `$rights = [System.Security.AccessControl.FileSystemRights]::Read -bor [System.Security.AccessControl.FileSystemRights]::Write
+
+            # Windows PowerShell 5.1 can pass FileSecurity to the FileStream constructor. PowerShell 7 uses FileSystemAclExtensions.
+            `$securityConstructor = [System.IO.FileStream].GetConstructor(@(
+                    [string],
+                    [System.IO.FileMode],
+                    [System.Security.AccessControl.FileSystemRights],
+                    [System.IO.FileShare],
+                    [int],
+                    [System.IO.FileOptions],
+                    [System.Security.AccessControl.FileSecurity]
+                ))
+            if (`$null -ne `$securityConstructor) {
+                return `$securityConstructor.Invoke(@(
+                        `$Path,
+                        [System.IO.FileMode]::CreateNew,
+                        `$rights,
+                        [System.IO.FileShare]::None,
+                        4096,
+                        [System.IO.FileOptions]::None,
+                        `$security
+                    ))
+            }
+
+            `$aclExtensions = 'System.IO.FileSystemAclExtensions' -as [type]
+            if (`$null -eq `$aclExtensions) {
+                try {
+                    `$null = Add-Type -AssemblyName System.IO.FileSystem.AccessControl -ErrorAction Stop
+                } catch {
+                    `$aclExtensions = `$null
+                }
+                `$aclExtensions = 'System.IO.FileSystemAclExtensions' -as [type]
+            }
+            if (`$null -eq `$aclExtensions) {
+                throw 'The WinGet bootstrap lock file security API is not available.'
+            }
+
+            `$fileInfo = New-Object -TypeName System.IO.FileInfo -ArgumentList `$Path
+            return `$aclExtensions::Create(
+                `$fileInfo,
+                [System.IO.FileMode]::CreateNew,
+                `$rights,
+                [System.IO.FileShare]::None,
+                4096,
+                [System.IO.FileOptions]::None,
+                `$security
+            )
+        }
+
         # Intune can run two scripts at the same time, and both use these folders.
         # An exclusive open of this Program Files lock serializes those runs. A named global mutex is
         # not used, because a standard user can create that mutex first and block SYSTEM.
@@ -300,10 +369,18 @@ function Get-WinGetExecutablePath {
         `$lockStream = `$null
         while (-not `$lockStream) {
             try {
-                `$lockStream = [System.IO.File]::Open(`$lockPath, 'OpenOrCreate', 'ReadWrite', 'None')
-            } catch [System.IO.IOException] {
+                `$lockStream = Open-WinGetBootstrapLock -Path `$lockPath
+            } catch {
+                # The FileStream constructor is invoked by reflection, which wraps its IOException.
+                `$openError = `$_.Exception
+                while (`$openError -and -not (`$openError -is [System.IO.IOException])) {
+                    `$openError = `$openError.InnerException
+                }
+                if (-not (`$openError -is [System.IO.IOException])) {
+                    throw
+                }
                 if ((Get-Date) -ge `$lockDeadline) {
-                    throw "Another WinGet bootstrap did not finish in time: `$(`$_.Exception.Message)"
+                    throw "Another WinGet bootstrap did not finish in time: `$(`$openError.Message)"
                 }
                 Start-Sleep -Seconds 2
             }
