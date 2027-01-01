@@ -295,7 +295,8 @@ function Import-IntuneCloudPki {
             if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
                 $null = Update-HydrationGraphTokenIfNeeded
             }
-            $tenantCas = @(Get-GraphPagedResults -Uri $caUri)
+            # Get-GraphPagedResults returns one array object; assign it directly so @() does not nest it.
+            $tenantCas = Get-GraphPagedResults -Uri $caUri
         } catch {
             $caListError = $_
             # Without the license the tenant has no Cloud PKI CAs to read; that is not a failed delete.
@@ -336,7 +337,8 @@ function Import-IntuneCloudPki {
         if ($script:HydrationState -and $script:HydrationState.RefreshToken -and $script:HydrationState.TokenExpiresAt) {
             $null = Update-HydrationGraphTokenIfNeeded
         }
-        $existingCas = @(Get-GraphPagedResults -Uri $caUri)
+        # Get-GraphPagedResults returns one array object; assign it directly so @() does not nest it.
+        $existingCas = Get-GraphPagedResults -Uri $caUri
     } catch {
         Write-Warning "Could not retrieve existing Cloud PKI CAs: $_"
         $caListFailed = $true
@@ -346,7 +348,9 @@ function Import-IntuneCloudPki {
     $existingProfiles = @()
     if ($profileEntries.Count -gt 0) {
         try {
-            $existingProfiles = @(Get-GraphPagedResults -Uri "$configurationUri`?`$select=id,displayName,description" | Where-Object { -not $_.'@odata.type' -or $profileTypes.Contains([string]$_.'@odata.type') })
+            # Assign first: piping the comma-wrapped array makes Where-Object see the whole collection.
+            $pagedProfiles = Get-GraphPagedResults -Uri "$configurationUri`?`$select=id,displayName,description"
+            $existingProfiles = @($pagedProfiles | Where-Object { -not $_.'@odata.type' -or $profileTypes.Contains([string]$_.'@odata.type') })
         } catch {
             Write-Warning "Could not retrieve existing device configurations: $_"
             $profileListFailed = $true
@@ -543,12 +547,12 @@ function Import-IntuneCloudPki {
 
     $missingCaState = New-DependencyState 'Unavailable' $null "no CA template in the $caFolderName folder"
     $rootState = if ($rootEntry) {
-        Invoke-CertificationAuthorityEntry -Entry $rootEntry -RequiredProperty 'certificateDownloadUrl'
+        Invoke-CertificationAuthorityEntry -Entry $rootEntry -RequiredProperty 'certificateDownloadUrl', 'thumbprint'
     } else {
         $missingCaState
     }
     $issuingState = if ($issuingEntry) {
-        Invoke-CertificationAuthorityEntry -Entry $issuingEntry -IssuerState $rootState -RequiredProperty 'scepServerUrl', 'certificateDownloadUrl'
+        Invoke-CertificationAuthorityEntry -Entry $issuingEntry -IssuerState $rootState -RequiredProperty 'scepServerUrl', 'certificateDownloadUrl', 'thumbprint'
     } else {
         $missingCaState
     }
@@ -584,7 +588,7 @@ function Import-IntuneCloudPki {
             $caState = if ($trustedEntry.CertSource -eq 'RootCA') { $rootState } else { $issuingState }
             $trustedStates[$trustedEntry.CertSource] = Invoke-ProfileEntry -Entry $trustedEntry -Dependencies @($caState) -Prepare {
                 param($body)
-                Set-BodyProperty -Body $body -Name 'trustedRootCertificate' -Value (Get-HydrationCloudPkiCertificateContent -CertificateDownloadUrl ([string]$caState.Object.certificateDownloadUrl))
+                Set-BodyProperty -Body $body -Name 'trustedRootCertificate' -Value (Get-HydrationCloudPkiCertificateContent -CertificateDownloadUrl ([string]$caState.Object.certificateDownloadUrl) -ExpectedThumbprint ([string]$caState.Object.thumbprint))
             }
         }
 

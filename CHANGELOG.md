@@ -16,9 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - **WinGet bootstrap lock file and path checks**: Replaced the named global mutex with an exclusive Program Files lock file restricted to SYSTEM and Administrators, and verify Program Files, hydration, and WinGet paths before SYSTEM executes machine winget.exe (#198, #201, #202).
+- **Cloud PKI CA certificate retrieval**: Trusted certificate profiles now reject plain HTTP downloads, require HTTPS after redirects, and accept a downloaded or data-URI certificate only when its SHA-1 thumbprint matches the `thumbprint` Graph returned for the CA.
 
 ### Fixed
 
+- **Cloud PKI existing-object lookups**: `Import-IntuneCloudPki` assigns `Get-GraphPagedResults` directly and filters the assigned list, so existing CAs and certificate profiles are matched instead of treated as one nested array.
+- **OpenIntuneBaseline beta manifest restore**: The weekly parity check always restores the kit-local `PolicyManifest.json` for a pinned beta whose branch does not ship one, even when `main` already copied a manifest into that folder.
 - **Native ARM64 WinGet bootstrap**: WinGet install and uninstall scripts select native ARM64 App Installer and VC++ runtime on Windows on ARM with x64 fallback (#195).
 - **Cross-platform browser sign-in launcher**: Interactive sign-in uses the platform opener with a 2-second exit check (#197).
 - **Enrollment logging, docs, and test coverage**: Updated enrollment logs, WinGet sample scripts, README counts, and added paged Graph and 429 retry tests (#196, #199).
