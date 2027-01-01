@@ -85,13 +85,14 @@ function Get-HydrationTokenViaBrowser {
 
         # Browsers and other local programs can send requests of their own, such as /favicon.ico. Answer those
         # and keep waiting for the OAuth callback. The short waits let Ctrl+C stop the sign-in.
+        $callbackPollIntervalMs = 250
         $deadline = [DateTime]::UtcNow + $Timeout
         $contextTask = $listener.GetContextAsync()
         while ($true) {
             if ([DateTime]::UtcNow -ge $deadline) {
                 throw "Authentication timed out after $($Timeout.TotalMinutes) minutes."
             }
-            if (-not $contextTask.Wait(250)) {
+            if (-not $contextTask.Wait($callbackPollIntervalMs)) {
                 continue
             }
 

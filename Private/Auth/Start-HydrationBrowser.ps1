@@ -46,9 +46,10 @@ function Start-HydrationBrowser {
         return
     }
 
+    $launcherExitCheckTimeoutMs = 2000
     $exited = $false
     try {
-        $exited = [bool]$process.WaitForExit(2000)
+        $exited = [bool]$process.WaitForExit($launcherExitCheckTimeoutMs)
     } catch {
         Write-Verbose "Could not wait for browser launcher '$launcher' exit status: $($_.Exception.Message)"
         return

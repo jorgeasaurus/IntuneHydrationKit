@@ -13,6 +13,8 @@ if (-not ('Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord'
     detection and monotonic baseline ratchet evaluation.
 #>
 
+$script:AiLintRepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+
 $script:AiLintConfig = @{
     MaxCognitiveComplexity    = 15
     MaxNestingDepth           = 4
@@ -20,12 +22,115 @@ $script:AiLintConfig = @{
     MaxBooleanParameters      = 4
     ApprovedStateOwnerFiles   = @(
         'IntuneHydrationKit.psm1'
-        'Set-HydrationConnectionState.ps1'
-        'Update-HydrationGraphTokenIfNeeded.ps1'
-        'Initialize-HydrationLogging.ps1'
+        'Private/Auth/Set-HydrationConnectionState.ps1'
+        'Private/Auth/Update-HydrationGraphTokenIfNeeded.ps1'
+        'Public/Logging/Initialize-HydrationLogging.ps1'
     )
     ApprovedGraphTransportDir = 'Private/Graph'
     FlagSilentSwallowCatch    = $true
+}
+
+function ConvertTo-AiLintRelativePath {
+    param(
+        [Parameter()]
+        [AllowEmptyString()]
+        [AllowNull()]
+        [string]$FilePath
+    )
+
+    if ([string]::IsNullOrWhiteSpace($FilePath)) {
+        return ''
+    }
+
+    if ([System.IO.Path]::IsPathRooted($FilePath)) {
+        $fullRepo = $script:AiLintRepoRoot.TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+        $normalizedFull = $FilePath.Replace('\', '/')
+        $normalizedRepo = $fullRepo.Replace('\', '/')
+        if ($normalizedFull.StartsWith("$normalizedRepo/", [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $normalizedFull.Substring($normalizedRepo.Length + 1)
+        }
+        return $normalizedFull
+    }
+
+    return ($FilePath.Replace('\', '/') -replace '^\./', '')
+}
+
+function Get-NormalizedCommandName {
+    param(
+        [Parameter(Mandatory)]
+        [System.Management.Automation.Language.CommandAst]$CommandAst
+    )
+
+    $rawName = $CommandAst.GetCommandName()
+    if ([string]::IsNullOrWhiteSpace($rawName)) {
+        return $null
+    }
+
+    if ($rawName -match '^[A-Za-z0-9_.-]+\\(.+)$') {
+        return $Matches[1]
+    }
+
+    return $rawName
+}
+
+function Get-NumericLiteralValue {
+    param(
+        [Parameter()]
+        [AllowNull()]
+        [System.Management.Automation.Language.Ast]$Node
+    )
+
+    if ($null -eq $Node) {
+        return $null
+    }
+
+    if ($Node -is [System.Management.Automation.Language.ConstantExpressionAst]) {
+        if ($Node.Value -is [int] -or $Node.Value -is [long] -or $Node.Value -is [double] -or $Node.Value -is [decimal]) {
+            return [double]$Node.Value
+        }
+    }
+
+    if ($Node -is [System.Management.Automation.Language.StringConstantExpressionAst]) {
+        $parsed = 0.0
+        if ([double]::TryParse($Node.Value.Trim(), [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$parsed)) {
+            return $parsed
+        }
+    }
+
+    return $null
+}
+
+function Test-ScriptScopeTargetAst {
+    param(
+        [Parameter()]
+        [AllowNull()]
+        [System.Management.Automation.Language.Ast]$Node
+    )
+
+    $cursor = $Node
+    while ($null -ne $cursor) {
+        if ($cursor -is [System.Management.Automation.Language.MemberExpressionAst]) {
+            $cursor = $cursor.Expression
+            continue
+        }
+        if ($cursor -is [System.Management.Automation.Language.IndexExpressionAst]) {
+            $cursor = $cursor.Target
+            continue
+        }
+        if ($cursor -is [System.Management.Automation.Language.ParenExpressionAst] -and
+            $cursor.Pipeline -is [System.Management.Automation.Language.PipelineAst] -and
+            $cursor.Pipeline.PipelineElements.Count -eq 1 -and
+            $cursor.Pipeline.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) {
+            $cursor = $cursor.Pipeline.PipelineElements[0].Expression
+            continue
+        }
+        break
+    }
+
+    return (
+        $cursor -is [System.Management.Automation.Language.VariableExpressionAst] -and
+        $cursor.VariablePath.IsScript
+    )
 }
 
 function Set-AiLintConfig {
@@ -293,10 +398,13 @@ function Get-FunctionMetrics {
                         # Direct recursion (+1 per Sonar S3776)
                         $state.CognitiveComplexity += 1
                     }
-                    foreach ($cmdElem in $elem.CommandElements) {
+                    for ($idx = 1; $idx -lt $elem.CommandElements.Count; $idx++) {
+                        $cmdElem = $elem.CommandElements[$idx]
                         if ($cmdElem -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) {
                             $innerNesting = if ($cmdName -in @('ForEach-Object', '%', 'Where-Object', '?')) { $Nesting + 1 } else { $Nesting }
                             & $walkStatements $cmdElem.ScriptBlock $innerNesting
+                        } else {
+                            & $walkStatements $cmdElem $Nesting
                         }
                     }
                 } elseif ($elem -is [System.Management.Automation.Language.CommandExpressionAst]) {
@@ -306,12 +414,20 @@ function Get-FunctionMetrics {
             return
         }
 
+        if ($Node -is [System.Management.Automation.Language.PipelineChainAst]) {
+            & $walkStatements $Node.LhsPipelineChain $Nesting
+            & $walkStatements $Node.RhsPipeline $Nesting
+            return
+        }
+
         if ($Node -is [System.Management.Automation.Language.AssignmentStatementAst]) {
             & $walkStatements $Node.Right $Nesting
             return
         }
 
-        if ($Node -is [System.Management.Automation.Language.ReturnStatementAst]) {
+        if ($Node -is [System.Management.Automation.Language.ReturnStatementAst] -or
+            $Node -is [System.Management.Automation.Language.ThrowStatementAst] -or
+            $Node -is [System.Management.Automation.Language.ExitStatementAst]) {
             & $walkStatements $Node.Pipeline $Nesting
             return
         }
@@ -321,18 +437,78 @@ function Get-FunctionMetrics {
             return
         }
 
+        if ($Node -is [System.Management.Automation.Language.CommandParameterAst]) {
+            if ($null -ne $Node.Argument) {
+                & $walkStatements $Node.Argument $Nesting
+            }
+            return
+        }
+
+        if ($Node -is [System.Management.Automation.Language.HashtableAst]) {
+            foreach ($kv in $Node.KeyValuePairs) {
+                & $walkStatements $kv.Item1 $Nesting
+                & $walkStatements $kv.Item2 $Nesting
+            }
+            return
+        }
+
         if ($Node -is [System.Management.Automation.Language.ParenExpressionAst]) {
             & $walkStatements $Node.Pipeline $Nesting
             return
         }
 
-        if ($Node -is [System.Management.Automation.Language.SubExpressionAst]) {
+        if ($Node -is [System.Management.Automation.Language.SubExpressionAst] -or
+            $Node -is [System.Management.Automation.Language.ArrayExpressionAst] -or
+            $Node -is [System.Management.Automation.Language.UsingExpressionAst]) {
             & $walkStatements $Node.SubExpression $Nesting
             return
         }
 
-        if ($Node -is [System.Management.Automation.Language.ArrayExpressionAst]) {
-            & $walkStatements $Node.SubExpression $Nesting
+        if ($Node -is [System.Management.Automation.Language.ArrayLiteralAst]) {
+            foreach ($item in $Node.Elements) {
+                & $walkStatements $item $Nesting
+            }
+            return
+        }
+
+        if ($Node -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) {
+            & $walkStatements $Node.Expression $Nesting
+            if ($Node.Arguments) {
+                foreach ($arg in $Node.Arguments) {
+                    & $walkStatements $arg $Nesting
+                }
+            }
+            return
+        }
+
+        if ($Node -is [System.Management.Automation.Language.MemberExpressionAst]) {
+            & $walkStatements $Node.Expression $Nesting
+            return
+        }
+
+        if ($Node -is [System.Management.Automation.Language.IndexExpressionAst]) {
+            & $walkStatements $Node.Target $Nesting
+            & $walkStatements $Node.Index $Nesting
+            return
+        }
+
+        if ($Node -is [System.Management.Automation.Language.BinaryExpressionAst]) {
+            & $walkStatements $Node.Left $Nesting
+            & $walkStatements $Node.Right $Nesting
+            return
+        }
+
+        if ($Node -is [System.Management.Automation.Language.UnaryExpressionAst] -or
+            $Node -is [System.Management.Automation.Language.ConvertExpressionAst] -or
+            $Node -is [System.Management.Automation.Language.AttributedExpressionAst]) {
+            & $walkStatements $Node.Child $Nesting
+            return
+        }
+
+        if ($Node -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) {
+            foreach ($nested in $Node.NestedExpressions) {
+                & $walkStatements $nested $Nesting
+            }
             return
         }
 
@@ -786,32 +962,104 @@ function Measure-ScriptScopeStateMutation {
 
     if ($null -ne $ScriptBlockAst.Parent) { return @() }
     $violations = [System.Collections.Generic.List[Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord]]::new()
-    $filePath = $ScriptBlockAst.Extent.File
-    $fileName = if ($filePath) { [System.IO.Path]::GetFileName($filePath) } else { '' }
-    if ($fileName -and $fileName -in $script:AiLintConfig.ApprovedStateOwnerFiles) {
+    $relPath = ConvertTo-AiLintRelativePath -FilePath $ScriptBlockAst.Extent.File
+    if ($relPath -and $relPath -in $script:AiLintConfig.ApprovedStateOwnerFiles) {
         return $violations.ToArray()
     }
 
+    # 1. Direct assignments ($script:X = ..., $script:X.Y = ..., $script:X['k'] = ...)
     $assignments = $ScriptBlockAst.FindAll({
             param($node)
             $node -is [System.Management.Automation.Language.AssignmentStatementAst]
         }, $true)
 
     foreach ($assign in $assignments) {
-        $lhs = $assign.Left
-        while ($lhs -is [System.Management.Automation.Language.MemberExpressionAst] -or
-               $lhs -is [System.Management.Automation.Language.IndexExpressionAst]) {
-            if ($lhs -is [System.Management.Automation.Language.MemberExpressionAst]) {
-                $lhs = $lhs.Expression
-            } else {
-                $lhs = $lhs.Target
-            }
-        }
-        if ($lhs -is [System.Management.Automation.Language.VariableExpressionAst] -and
-            $lhs.VariablePath.IsScript) {
+        if (Test-ScriptScopeTargetAst -Node $assign.Left) {
             $violations.Add((New-AiLintDiagnostic `
                         -Message "Direct `$script:* state mutation '$($assign.Left.Extent.Text)' outside approved state-owner files." `
                         -Extent $assign.Extent `
+                        -RuleName 'Measure-ScriptScopeStateMutation' `
+                        -Severity 'Error'))
+        }
+    }
+
+    # 2. Unary increment/decrement ($script:n++, ++$script:n, $script:obj.Count--)
+    $unaryMutations = $ScriptBlockAst.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.UnaryExpressionAst] -and
+            $node.TokenKind -in @(
+                [System.Management.Automation.Language.TokenKind]::PlusPlus
+                [System.Management.Automation.Language.TokenKind]::MinusMinus
+                [System.Management.Automation.Language.TokenKind]::PostfixPlusPlus
+                [System.Management.Automation.Language.TokenKind]::PostfixMinusMinus
+            )
+        }, $true)
+
+    foreach ($unary in $unaryMutations) {
+        if (Test-ScriptScopeTargetAst -Node $unary.Child) {
+            $violations.Add((New-AiLintDiagnostic `
+                        -Message "Direct `$script:* state mutation '$($unary.Extent.Text)' outside approved state-owner files." `
+                        -Extent $unary.Extent `
+                        -RuleName 'Measure-ScriptScopeStateMutation' `
+                        -Severity 'Error'))
+        }
+    }
+
+    # 3. Mutating collection/dictionary methods on $script:* state ($script:List.Add(...), $script:Map.Clear())
+    $mutatingMethods = @(
+        'Add', 'AddRange', 'Insert', 'Remove', 'RemoveAt', 'RemoveAll',
+        'Clear', 'Set', 'Push', 'Pop', 'Enqueue', 'Dequeue',
+        'TryAdd', 'TryRemove', 'Sort', 'Reverse'
+    )
+    $memberCalls = $ScriptBlockAst.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+            $node.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+            $node.Member.Value -in $mutatingMethods
+        }, $true)
+
+    foreach ($call in $memberCalls) {
+        if (Test-ScriptScopeTargetAst -Node $call.Expression) {
+            $violations.Add((New-AiLintDiagnostic `
+                        -Message "Direct `$script:* state mutation '$($call.Extent.Text)' outside approved state-owner files." `
+                        -Extent $call.Extent `
+                        -RuleName 'Measure-ScriptScopeStateMutation' `
+                        -Severity 'Error'))
+        }
+    }
+
+    # 4. Set-Variable / New-Variable / Remove-Variable / Clear-Variable with -Scope Script (or script:* name)
+    $varMutatingCmds = @('Set-Variable', 'sv', 'set', 'New-Variable', 'nv', 'Remove-Variable', 'rv', 'Clear-Variable', 'clv')
+    $varCmds = $ScriptBlockAst.FindAll({
+            param($node)
+            if ($node -isnot [System.Management.Automation.Language.CommandAst]) { return $false }
+            $cmdName = Get-NormalizedCommandName -CommandAst $node
+            return ($cmdName -and $cmdName -in $varMutatingCmds)
+        }, $true)
+
+    foreach ($cmd in $varCmds) {
+        $targetsScriptScope = $false
+        for ($i = 1; $i -lt $cmd.CommandElements.Count; $i++) {
+            $elem = $cmd.CommandElements[$i]
+            if ($elem -is [System.Management.Automation.Language.CommandParameterAst]) {
+                $valNode = if ($null -ne $elem.Argument) { $elem.Argument } elseif (($i + 1) -lt $cmd.CommandElements.Count) { $cmd.CommandElements[$i + 1] } else { $null }
+                if ($elem.ParameterName -eq 'Scope' -and $null -ne $valNode -and $valNode.Extent.Text.Trim("'", '"') -ieq 'Script') {
+                    $targetsScriptScope = $true
+                    break
+                }
+                if ($elem.ParameterName -eq 'Name' -and $null -ne $valNode -and $valNode.Extent.Text.Trim("'", '"') -match '(?i)^script:') {
+                    $targetsScriptScope = $true
+                    break
+                }
+            } elseif ($elem -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $elem.Value -match '(?i)^script:') {
+                $targetsScriptScope = $true
+                break
+            }
+        }
+        if ($targetsScriptScope) {
+            $violations.Add((New-AiLintDiagnostic `
+                        -Message "Direct `$script:* state mutation via '$($cmd.Extent.Text.Trim())' outside approved state-owner files." `
+                        -Extent $cmd.Extent `
                         -RuleName 'Measure-ScriptScopeStateMutation' `
                         -Severity 'Error'))
         }
@@ -843,22 +1091,30 @@ function Measure-GraphTransportBoundary {
 
     if ($null -ne $ScriptBlockAst.Parent) { return @() }
     $violations = [System.Collections.Generic.List[Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord]]::new()
-    $filePath = $ScriptBlockAst.Extent.File
-    $normalized = if ($filePath) { $filePath.Replace('\', '/') } else { '' }
+    $normalized = ConvertTo-AiLintRelativePath -FilePath $ScriptBlockAst.Extent.File
     $transportDir = $script:AiLintConfig.ApprovedGraphTransportDir
     if ($normalized -match "(?i)(?:^|/)$([regex]::Escape($transportDir))/") {
         return $violations.ToArray()
     }
 
+    $blockedNames = [System.Collections.Generic.HashSet[string]]::new(
+        [string[]]@('Invoke-MgGraphRequest', 'Invoke-MgRestMethod'),
+        [System.StringComparer]::OrdinalIgnoreCase
+    )
+
     $calls = $ScriptBlockAst.FindAll({
             param($node)
-            $node -is [System.Management.Automation.Language.CommandAst] -and
-            $node.GetCommandName() -eq 'Invoke-MgGraphRequest'
+            if ($node -isnot [System.Management.Automation.Language.CommandAst]) { return $false }
+            $bareName = Get-NormalizedCommandName -CommandAst $node
+            if (-not $bareName) { return $false }
+            if ($blockedNames.Contains($bareName)) { return $true }
+            $alias = Get-Alias -Name $bareName -ErrorAction SilentlyContinue
+            return ($null -ne $alias -and $alias.ResolvedCommandName -ieq 'Invoke-MgGraphRequest')
         }, $true)
 
     foreach ($call in $calls) {
         $violations.Add((New-AiLintDiagnostic `
-                    -Message "Direct 'Invoke-MgGraphRequest' call outside '$transportDir/'. Route Graph traffic through transport helpers." `
+                    -Message "Direct '$($call.GetCommandName())' call outside '$transportDir/'. Route Graph traffic through transport helpers." `
                     -Extent $call.Extent `
                     -RuleName 'Measure-GraphTransportBoundary' `
                     -Severity 'Error'))
@@ -890,20 +1146,26 @@ function Measure-RetryTimeoutMagicNumber {
     if ($null -ne $ScriptBlockAst.Parent) { return @() }
     $violations = [System.Collections.Generic.List[Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord]]::new()
 
-    # 1. Start-Sleep -Seconds <literal> / -Milliseconds <literal> / positional <literal>
+    # 1. Start-Sleep -Seconds <literal> / -Seconds:<literal> / -Milliseconds <literal> / positional <literal> / numeric string
     $sleepCalls = $ScriptBlockAst.FindAll({
             param($node)
-            $node -is [System.Management.Automation.Language.CommandAst] -and
-            $node.GetCommandName() -in @('Start-Sleep', 'sleep')
+            if ($node -isnot [System.Management.Automation.Language.CommandAst]) { return $false }
+            $cmdName = Get-NormalizedCommandName -CommandAst $node
+            return ($cmdName -and $cmdName -in @('Start-Sleep', 'sleep'))
         }, $true)
 
     foreach ($cmd in $sleepCalls) {
         for ($i = 1; $i -lt $cmd.CommandElements.Count; $i++) {
             $elem = $cmd.CommandElements[$i]
-            if ($elem -is [System.Management.Automation.Language.ConstantExpressionAst] -and
-                ($elem.Value -is [int] -or $elem.Value -is [double] -or $elem.Value -is [long])) {
+            $candidateNode = if ($elem -is [System.Management.Automation.Language.CommandParameterAst]) {
+                $elem.Argument
+            } else {
+                $elem
+            }
+            $numVal = Get-NumericLiteralValue -Node $candidateNode
+            if ($null -ne $numVal) {
                 $violations.Add((New-AiLintDiagnostic `
-                            -Message "Magic sleep duration literal '$($elem.Value)' in '$($cmd.Extent.Text.Trim())'. Use a named constant or parameter." `
+                            -Message "Magic sleep duration literal '$numVal' in '$($cmd.Extent.Text.Trim())'. Use a named constant or parameter." `
                             -Extent $cmd.Extent `
                             -RuleName 'Measure-RetryTimeoutMagicNumber' `
                             -Severity 'Warning'))
@@ -912,7 +1174,7 @@ function Measure-RetryTimeoutMagicNumber {
         }
     }
 
-    # 2. Commands passing literal values to -TimeoutSec / -MaxRetries / -RetryDelaySeconds / -RetryIntervalSec
+    # 2. Commands passing literal values to -TimeoutSec / -MaxRetries / -RetryDelaySeconds / -RetryIntervalSec (space or colon syntax)
     $timeoutParamNames = @('TimeoutSec', 'MaxRetries', 'RetryDelaySeconds', 'RetryIntervalSec', 'RetryCount', 'DelaySeconds', 'DelayMs')
     $allCmds = $ScriptBlockAst.FindAll({
             param($node)
@@ -920,15 +1182,21 @@ function Measure-RetryTimeoutMagicNumber {
         }, $true)
 
     foreach ($cmd in $allCmds) {
-        for ($i = 1; $i -lt ($cmd.CommandElements.Count - 1); $i++) {
+        for ($i = 1; $i -lt $cmd.CommandElements.Count; $i++) {
             $elem = $cmd.CommandElements[$i]
             if ($elem -is [System.Management.Automation.Language.CommandParameterAst] -and
                 $elem.ParameterName -in $timeoutParamNames) {
-                $nextElem = $cmd.CommandElements[$i + 1]
-                if ($nextElem -is [System.Management.Automation.Language.ConstantExpressionAst] -and
-                    ($nextElem.Value -is [int] -or $nextElem.Value -is [double])) {
+                $valNode = if ($null -ne $elem.Argument) {
+                    $elem.Argument
+                } elseif (($i + 1) -lt $cmd.CommandElements.Count) {
+                    $cmd.CommandElements[$i + 1]
+                } else {
+                    $null
+                }
+                $numVal = Get-NumericLiteralValue -Node $valNode
+                if ($null -ne $numVal) {
                     $violations.Add((New-AiLintDiagnostic `
-                                -Message "Magic retry/timeout literal '-$($elem.ParameterName) $($nextElem.Value)' in '$($cmd.GetCommandName())'. Bind to a named constant or parameter." `
+                                -Message "Magic retry/timeout literal '-$($elem.ParameterName) $numVal' in '$($cmd.GetCommandName())'. Bind to a named constant or parameter." `
                                 -Extent $cmd.Extent `
                                 -RuleName 'Measure-RetryTimeoutMagicNumber' `
                                 -Severity 'Warning'))
@@ -955,27 +1223,84 @@ function Measure-RetryTimeoutMagicNumber {
 
     foreach ($cmp in $comparisons) {
         $varSide = $null
-        $litSide = $null
-        if ($cmp.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and
-            $cmp.Right -is [System.Management.Automation.Language.ConstantExpressionAst] -and
-            $cmp.Right.Value -is [int]) {
-            $varSide = $cmp.Left
-            $litSide = $cmp.Right
-        } elseif ($cmp.Right -is [System.Management.Automation.Language.VariableExpressionAst] -and
-                  $cmp.Left -is [System.Management.Automation.Language.ConstantExpressionAst] -and
-                  $cmp.Left.Value -is [int]) {
-            $varSide = $cmp.Right
-            $litSide = $cmp.Left
+        $litVal = $null
+        if ($cmp.Left -is [System.Management.Automation.Language.VariableExpressionAst]) {
+            $candidate = Get-NumericLiteralValue -Node $cmp.Right
+            if ($null -ne $candidate) {
+                $varSide = $cmp.Left
+                $litVal = $candidate
+            }
+        } elseif ($cmp.Right -is [System.Management.Automation.Language.VariableExpressionAst]) {
+            $candidate = Get-NumericLiteralValue -Node $cmp.Left
+            if ($null -ne $candidate) {
+                $varSide = $cmp.Right
+                $litVal = $candidate
+            }
         }
         if ($null -ne $varSide -and
             $varSide.VariablePath.UserPath -match $retryVarPattern -and
             $varSide.VariablePath.UserPath -notmatch $statusVarExclusion -and
-            $litSide.Value -gt 1) {
+            $litVal -gt 1) {
             $violations.Add((New-AiLintDiagnostic `
-                        -Message "Magic retry/timeout bound '$($cmp.Extent.Text.Trim())'. Extract '$($litSide.Value)' to a named constant or parameter." `
+                        -Message "Magic retry/timeout bound '$($cmp.Extent.Text.Trim())'. Extract '$litVal' to a named constant or parameter." `
                         -Extent $cmp.Extent `
                         -RuleName 'Measure-RetryTimeoutMagicNumber' `
                         -Severity 'Warning'))
+        }
+    }
+
+    # 4. Retry/attempt range loops with literal bounds (e.g., foreach ($attempt in 1..5))
+    $foreachLoops = $ScriptBlockAst.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.ForEachStatementAst]
+        }, $true)
+
+    foreach ($loop in $foreachLoops) {
+        $loopVarName = $loop.Variable.VariablePath.UserPath
+        if ($loopVarName -notmatch $retryVarPattern -or $loopVarName -match $statusVarExclusion) {
+            continue
+        }
+        $ranges = $loop.Condition.FindAll({
+                param($n)
+                $n -is [System.Management.Automation.Language.BinaryExpressionAst] -and
+                $n.Operator -eq [System.Management.Automation.Language.TokenKind]::DotDot
+            }, $true)
+        foreach ($range in $ranges) {
+            $leftNum = Get-NumericLiteralValue -Node $range.Left
+            $rightNum = Get-NumericLiteralValue -Node $range.Right
+            $boundNum = if ($null -ne $rightNum -and $rightNum -gt 1) { $rightNum } elseif ($null -ne $leftNum -and $leftNum -gt 1) { $leftNum } else { $null }
+            if ($null -ne $boundNum) {
+                $violations.Add((New-AiLintDiagnostic `
+                            -Message "Magic retry range bound '$($range.Extent.Text.Trim())' in foreach (`$$loopVarName). Extract '$boundNum' to a named constant or parameter." `
+                            -Extent $range.Extent `
+                            -RuleName 'Measure-RetryTimeoutMagicNumber' `
+                            -Severity 'Warning'))
+            }
+        }
+    }
+
+    # 5. Method timeout literals (e.g., $process.WaitForExit(2000), $handle.WaitOne(5000), [Task]::Delay(500))
+    $timeoutMethods = @('WaitForExit', 'Wait', 'WaitOne', 'Delay')
+    $methodCalls = $ScriptBlockAst.FindAll({
+            param($node)
+            $node -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and
+            $node.Member -is [System.Management.Automation.Language.StringConstantExpressionAst] -and
+            $node.Member.Value -in $timeoutMethods -and
+            $null -ne $node.Arguments -and
+            $node.Arguments.Count -gt 0
+        }, $true)
+
+    foreach ($call in $methodCalls) {
+        foreach ($arg in $call.Arguments) {
+            $numVal = Get-NumericLiteralValue -Node $arg
+            if ($null -ne $numVal) {
+                $violations.Add((New-AiLintDiagnostic `
+                            -Message "Magic timeout literal '$numVal' in '$($call.Extent.Text.Trim())'. Extract to a named constant or parameter." `
+                            -Extent $call.Extent `
+                            -RuleName 'Measure-RetryTimeoutMagicNumber' `
+                            -Severity 'Warning'))
+                break
+            }
         }
     }
 
@@ -1172,16 +1497,117 @@ function Find-SingleCallerPassThroughWrappers {
     return $findings.ToArray()
 }
 
+function Get-AiLintRuleActualMap {
+    <#
+    .SYNOPSIS
+        Computes exact per-key actual values for a ratcheted AI-lint rule across parsed module ASTs.
+    .DESCRIPTION
+        - For count-based rules (Measure-ScriptScopeStateMutation, Measure-DynamicDomainAddMember):
+          maps RelPath -> exact violation count (> 0).
+        - For per-function metric rules (Measure-CognitiveComplexity, Measure-MaxNestingDepth,
+          Measure-MaxFunctionLines):
+          maps "RelPath::FunctionName" -> exact numeric metric value for every function exceeding
+          the configured threshold (preventing an already-over-threshold function from silently
+          growing worse or hiding a second violating function).
+    .OUTPUTS
+        [hashtable]
+    #>
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)]
+        [ValidateSet(
+            'Measure-ScriptScopeStateMutation',
+            'Measure-DynamicDomainAddMember',
+            'Measure-MaxNestingDepth',
+            'Measure-CognitiveComplexity',
+            'Measure-MaxFunctionLines'
+        )]
+        [string]$RuleName,
+
+        [Parameter(Mandatory)]
+        [System.Collections.IDictionary]$ModuleFileAsts
+    )
+
+    $actual = [ordered]@{}
+    $config = Get-AiLintConfig
+
+    switch ($RuleName) {
+        'Measure-CognitiveComplexity' {
+            $threshold = [int]$config.MaxCognitiveComplexity
+            foreach ($entry in $ModuleFileAsts.GetEnumerator()) {
+                foreach ($fn in (Get-TopLevelAndNamedFunction -ScriptBlockAst $entry.Value)) {
+                    $m = Get-FunctionMetrics -FunctionAst $fn
+                    if ($m.CognitiveComplexity -gt $threshold) {
+                        $key = "$($entry.Key)::$($fn.Name)"
+                        if ($actual.Contains($key)) {
+                            $actual[$key] = [Math]::Max([int]$actual[$key], [int]$m.CognitiveComplexity)
+                        } else {
+                            $actual[$key] = [int]$m.CognitiveComplexity
+                        }
+                    }
+                }
+            }
+        }
+        'Measure-MaxNestingDepth' {
+            $threshold = [int]$config.MaxNestingDepth
+            foreach ($entry in $ModuleFileAsts.GetEnumerator()) {
+                foreach ($fn in (Get-TopLevelAndNamedFunction -ScriptBlockAst $entry.Value)) {
+                    $m = Get-FunctionMetrics -FunctionAst $fn
+                    if ($m.MaxNestingDepth -gt $threshold) {
+                        $key = "$($entry.Key)::$($fn.Name)"
+                        if ($actual.Contains($key)) {
+                            $actual[$key] = [Math]::Max([int]$actual[$key], [int]$m.MaxNestingDepth)
+                        } else {
+                            $actual[$key] = [int]$m.MaxNestingDepth
+                        }
+                    }
+                }
+            }
+        }
+        'Measure-MaxFunctionLines' {
+            $threshold = [int]$config.MaxFunctionLines
+            foreach ($entry in $ModuleFileAsts.GetEnumerator()) {
+                foreach ($fn in (Get-TopLevelAndNamedFunction -ScriptBlockAst $entry.Value)) {
+                    $m = Get-FunctionMetrics -FunctionAst $fn
+                    if ($m.CodeLines -gt $threshold) {
+                        $key = "$($entry.Key)::$($fn.Name)"
+                        if ($actual.Contains($key)) {
+                            $actual[$key] = [Math]::Max([int]$actual[$key], [int]$m.CodeLines)
+                        } else {
+                            $actual[$key] = [int]$m.CodeLines
+                        }
+                    }
+                }
+            }
+        }
+        default {
+            foreach ($entry in $ModuleFileAsts.GetEnumerator()) {
+                $hits = @(& $RuleName -ScriptBlockAst $entry.Value)
+                if ($hits.Count -gt 0) {
+                    $actual[$entry.Key] = [int]$hits.Count
+                }
+            }
+        }
+    }
+
+    $sorted = @{}
+    foreach ($k in ($actual.Keys | Sort-Object)) {
+        $sorted[$k] = $actual[$k]
+    }
+    return $sorted
+}
+
 function Test-AiLintBaselineRatchet {
     <#
     .SYNOPSIS
-        Evaluates per-file rule violation counts against a monotonic ceiling baseline.
+        Evaluates per-file or per-function actual metric/violation values against a monotonic ceiling baseline.
     .DESCRIPTION
         Enforces three invariants for a ratcheted AI-lint rule:
-        1. Files not listed in the baseline must have 0 violations (all new files start clean).
-        2. Listed files must never exceed their recorded ceiling.
-        3. Listed ceilings must not be stale (higher than actual count) and must not point to
-           files with 0 violations — forcing baseline ceilings to move strictly downward.
+        1. Keys not listed in the baseline must have 0 violations / not exceed threshold (all new code starts clean).
+        2. Listed keys must never exceed their recorded ceiling.
+        3. Listed ceilings must not be stale (higher than actual value) and must not point to
+           keys that no longer violate — forcing baseline ceilings to move strictly downward.
     .OUTPUTS
         [string[]] List of ratchet failure messages (empty when clean).
     #>
@@ -1200,28 +1626,94 @@ function Test-AiLintBaselineRatchet {
 
     $failures = [System.Collections.Generic.List[string]]::new()
 
-    foreach ($fileKey in ($ActualCountsByFile.Keys | Sort-Object)) {
-        $actual = [int]$ActualCountsByFile[$fileKey]
+    foreach ($entryKey in ($ActualCountsByFile.Keys | Sort-Object)) {
+        $actual = [int]$ActualCountsByFile[$entryKey]
         if ($actual -le 0) { continue }
 
-        if (-not $BaselineCeilingsByFile.ContainsKey($fileKey)) {
-            $failures.Add("$RuleName`: '$fileKey' has $actual violation(s) but is not in Tests/ai-lint-baseline.json (new/unlisted files must have 0 violations).")
+        if (-not $BaselineCeilingsByFile.ContainsKey($entryKey)) {
+            $failures.Add("$RuleName`: '$entryKey' has value $actual but is not in Tests/ai-lint-baseline.json (new/unlisted entries must be clean).")
             continue
         }
 
-        $ceiling = [int]$BaselineCeilingsByFile[$fileKey]
+        $ceiling = [int]$BaselineCeilingsByFile[$entryKey]
         if ($actual -gt $ceiling) {
-            $failures.Add("$RuleName`: '$fileKey' has $actual violation(s), exceeding baseline ceiling $ceiling.")
+            $failures.Add("$RuleName`: '$entryKey' has value $actual, exceeding baseline ceiling $ceiling.")
         } elseif ($actual -lt $ceiling) {
-            $failures.Add("$RuleName`: '$fileKey' improved to $actual violation(s) below stale baseline ceiling $ceiling. Ratchet Tests/ai-lint-baseline.json downward to $actual.")
+            $failures.Add("$RuleName`: '$entryKey' improved to $actual below stale baseline ceiling $ceiling. Ratchet Tests/ai-lint-baseline.json downward to $actual.")
         }
     }
 
-    foreach ($baselineFile in ($BaselineCeilingsByFile.Keys | Sort-Object)) {
-        $ceiling = [int]$BaselineCeilingsByFile[$baselineFile]
-        $actual = if ($ActualCountsByFile.ContainsKey($baselineFile)) { [int]$ActualCountsByFile[$baselineFile] } else { 0 }
+    foreach ($baselineKey in ($BaselineCeilingsByFile.Keys | Sort-Object)) {
+        $ceiling = [int]$BaselineCeilingsByFile[$baselineKey]
+        $actual = if ($ActualCountsByFile.ContainsKey($baselineKey)) { [int]$ActualCountsByFile[$baselineKey] } else { 0 }
         if ($actual -eq 0) {
-            $failures.Add("$RuleName`: '$baselineFile' has 0 violations (or no longer exists) but still has stale baseline ceiling $ceiling. Remove it from Tests/ai-lint-baseline.json.")
+            $failures.Add("$RuleName`: '$baselineKey' is now clean (or no longer exists) but still has stale baseline ceiling $ceiling. Remove it from Tests/ai-lint-baseline.json.")
+        }
+    }
+
+    return $failures.ToArray()
+}
+
+function Test-AiLintBaselineMonotonicity {
+    <#
+    .SYNOPSIS
+        Mechanically enforces that HEAD's Tests/ai-lint-baseline.json never weakens or expands relative to the base branch.
+    .DESCRIPTION
+        Compares HEAD's baseline against the merge-base baseline and rejects:
+        - Any threshold increase (e.g., maxCognitiveComplexity raised from 15 to 20).
+        - Any newly added rule key under rules.
+        - Any newly added file/function entry key under an existing rule.
+        - Any ceiling increase for an existing entry key.
+        Decreasing ceilings or removing entries is always permitted.
+    .OUTPUTS
+        [string[]] List of monotonicity violation messages (empty when strictly non-increasing).
+    #>
+    [CmdletBinding()]
+    [OutputType([string[]])]
+    param(
+        [Parameter(Mandatory)]
+        [hashtable]$BaseBaseline,
+
+        [Parameter(Mandatory)]
+        [hashtable]$HeadBaseline
+    )
+
+    $failures = [System.Collections.Generic.List[string]]::new()
+
+    if ($BaseBaseline.ContainsKey('thresholds') -and $HeadBaseline.ContainsKey('thresholds')) {
+        foreach ($thresholdKey in ($HeadBaseline.thresholds.Keys | Sort-Object)) {
+            if (-not $BaseBaseline.thresholds.ContainsKey($thresholdKey)) {
+                continue
+            }
+            $baseThreshold = [int]$BaseBaseline.thresholds[$thresholdKey]
+            $headThreshold = [int]$HeadBaseline.thresholds[$thresholdKey]
+            if ($headThreshold -gt $baseThreshold) {
+                $failures.Add("Baseline threshold '$thresholdKey' increased from $baseThreshold to $headThreshold (weakening thresholds is forbidden).")
+            }
+        }
+    }
+
+    $baseRules = if ($BaseBaseline.ContainsKey('rules') -and $BaseBaseline.rules) { $BaseBaseline.rules } else { @{} }
+    $headRules = if ($HeadBaseline.ContainsKey('rules') -and $HeadBaseline.rules) { $HeadBaseline.rules } else { @{} }
+
+    foreach ($ruleName in ($headRules.Keys | Sort-Object)) {
+        if (-not $baseRules.ContainsKey($ruleName)) {
+            $failures.Add("Baseline added new rule '$ruleName' that was not present on the base branch.")
+            continue
+        }
+
+        $baseEntries = $baseRules[$ruleName]
+        $headEntries = $headRules[$ruleName]
+        foreach ($entryKey in ($headEntries.Keys | Sort-Object)) {
+            $headVal = [int]$headEntries[$entryKey]
+            if (-not $baseEntries.ContainsKey($entryKey)) {
+                $failures.Add("$ruleName`: baseline added new entry '$entryKey' ($headVal) not present on the base branch.")
+                continue
+            }
+            $baseVal = [int]$baseEntries[$entryKey]
+            if ($headVal -gt $baseVal) {
+                $failures.Add("$ruleName`: baseline raised ceiling for '$entryKey' from $baseVal to $headVal.")
+            }
         }
     }
 
@@ -1232,6 +1724,7 @@ Export-ModuleMember -Function @(
     'Get-AiLintConfig'
     'Set-AiLintConfig'
     'Get-FunctionMetrics'
+    'Get-AiLintRuleActualMap'
     'Measure-CognitiveComplexity'
     'Measure-MaxNestingDepth'
     'Measure-MaxFunctionLines'
@@ -1245,4 +1738,5 @@ Export-ModuleMember -Function @(
     'Measure-BooleanFlagSoup'
     'Find-SingleCallerPassThroughWrappers'
     'Test-AiLintBaselineRatchet'
+    'Test-AiLintBaselineMonotonicity'
 )
