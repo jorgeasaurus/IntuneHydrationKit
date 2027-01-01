@@ -35,17 +35,235 @@ function Import-IntuneWindowsUpdatePolicy {
         [switch]$RemoveExisting
     )
 
+    function Get-DeleteEndpointRoute {
+        param(
+            [Parameter(Mandatory)][object[]]$TemplateFiles,
+            [Parameter(Mandatory)][hashtable]$TypeRouting
+        )
+
+        $endpointMap = [ordered]@{}
+        foreach ($templateFile in $TemplateFiles) {
+            try {
+                $template = Get-Content -LiteralPath $templateFile.FullName -Raw -Encoding utf8 | ConvertFrom-Json
+                $odataType = [string]$template.'@odata.type'
+                if ($odataType -and $TypeRouting.ContainsKey($odataType)) {
+                    $route = $TypeRouting[$odataType]
+                    if (-not $endpointMap.Contains($route.Endpoint)) { $endpointMap[$route.Endpoint] = $route }
+                }
+            } catch {
+                Write-Verbose "Could not inspect Windows update template '$($templateFile.Name)' during delete planning: $_"
+            }
+        }
+
+        if ($endpointMap.Count -eq 0) {
+            foreach ($route in $TypeRouting.Values) {
+                if (-not $endpointMap.Contains($route.Endpoint)) { $endpointMap[$route.Endpoint] = $route }
+            }
+        }
+        return $endpointMap
+    }
+
+    function Resolve-CachedAutopatchLicense {
+        param(
+            [Parameter(Mandatory)][hashtable]$LicenseCache,
+            [Parameter()][switch]$WarnWhenMissing
+        )
+
+        if ($null -eq $LicenseCache.HasAutopatch) {
+            Write-Verbose 'Checking Windows Autopatch license...'
+            $LicenseCache.HasAutopatch = Test-WindowsAutopatchLicense
+            if ($WarnWhenMissing -and -not $LicenseCache.HasAutopatch) {
+                Write-HydrationLog -Message 'Windows feature and quality update policies require a Windows Autopatch entitlement (Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 Business Premium, or Microsoft 365 F3)' -Level Warning
+            }
+        }
+        return [bool]$LicenseCache.HasAutopatch
+    }
+
+    function Get-EndpointDeleteCandidate {
+        param(
+            [Parameter(Mandatory)][string]$Endpoint,
+            [Parameter(Mandatory)][hashtable]$Route,
+            [Parameter(Mandatory)][AllowEmptyCollection()][AllowNull()][System.Collections.Generic.HashSet[string]]$KnownTemplateNames,
+            [Parameter(Mandatory)][hashtable]$LicenseCache
+        )
+
+        if ($Route.RequiresAutopatch -and -not (Resolve-CachedAutopatchLicense -LicenseCache $LicenseCache)) {
+            Write-HydrationLog -Message "  Skipped delete lookup: $Endpoint - Missing Windows Autopatch license" -Level Info
+            return [pscustomobject]@{ Candidates = @(); Results = @() }
+        }
+
+        $existing = Get-HydrationExistingResourceMap -ResourceLabel 'Windows update policies' -Endpoints @(
+            @{ Uri = $Endpoint; Endpoint = $Endpoint; MarkerField = 'description' }
+        )
+        $stepResults = @()
+        if ($existing.FailedEndpoints.Count -gt 0) {
+            $stepResults += New-HydrationLookupFailedResult -Name $Endpoint -Type $Route.ResultType -Delete -ErrorRecord $existing.FailedErrors[$Endpoint]
+        }
+
+        $deletePlan = Resolve-HydrationDeleteList -Items $existing.Items -KnownTemplateNames $KnownTemplateNames -ResultType $Route.ResultType -DefaultEndpoint $Endpoint
+        $stepResults += $deletePlan.FailedResults
+        return [pscustomobject]@{ Candidates = $deletePlan.Candidates; Results = $stepResults }
+    }
+
+    function Invoke-WindowsUpdateDelete {
+        param(
+            [Parameter(Mandatory)][object[]]$TemplateFiles,
+            [Parameter(Mandatory)][hashtable]$TypeRouting
+        )
+
+        $deleteResults = @()
+        $knownTemplateNames = Get-TemplateDisplayNames -TemplateFiles $TemplateFiles
+        $endpointMap = Get-DeleteEndpointRoute -TemplateFiles $TemplateFiles -TypeRouting $TypeRouting
+        $licenseCache = @{ HasAutopatch = $null }
+        $policiesByEndpoint = [ordered]@{}
+
+        foreach ($endpoint in $endpointMap.Keys) {
+            $route = $endpointMap[$endpoint]
+            $endpointPlan = Get-EndpointDeleteCandidate -Endpoint $endpoint -Route $route -KnownTemplateNames $knownTemplateNames -LicenseCache $licenseCache
+            $deleteResults += $endpointPlan.Results
+            if ($endpointPlan.Candidates.Count -gt 0) {
+                $relativePath = $endpoint -replace '^beta/', ''
+                $policiesByEndpoint[$relativePath] = @{ ResultType = $route.ResultType; Items = $endpointPlan.Candidates }
+            }
+        }
+
+        $totalPolicies = ($policiesByEndpoint.Values | ForEach-Object { $_.Items.Count } | Measure-Object -Sum).Sum
+        if (-not $totalPolicies -or $totalPolicies -eq 0) {
+            Write-Verbose 'No Windows update policies found to delete'
+            return $deleteResults
+        }
+
+        if (-not $PSCmdlet.ShouldProcess("$totalPolicies Windows update policy/policies", 'Delete')) {
+            foreach ($entry in $policiesByEndpoint.Values) {
+                if (-not $WhatIfPreference) { break }
+                foreach ($policy in $entry.Items) {
+                    $deleteResults += Add-HydrationDryRunResult -Action WouldDelete -Name $policy.Name -Type $entry.ResultType
+                }
+            }
+            return $deleteResults
+        }
+
+        foreach ($relativePath in $policiesByEndpoint.Keys) {
+            $entry = $policiesByEndpoint[$relativePath]
+            $deleteResults += Invoke-GraphBatchOperation -Items $entry.Items -Operation 'DELETE' -BaseUrl "/$relativePath" -ResultType $entry.ResultType
+        }
+        return $deleteResults
+    }
+
+    function Read-ParsedUpdateTemplate {
+        param(
+            [Parameter(Mandatory)][object[]]$TemplateFiles,
+            [Parameter(Mandatory)][hashtable]$TypeRouting
+        )
+
+        $stepResults = [System.Collections.Generic.List[object]]::new()
+        $parsed = [System.Collections.Generic.List[hashtable]]::new()
+        foreach ($templateFile in $TemplateFiles) {
+            try {
+                $template = Get-Content -LiteralPath $templateFile.FullName -Raw -Encoding utf8 | ConvertFrom-Json
+                $odataType = [string]$template.'@odata.type'
+                if (-not $template.displayName -or -not $odataType) {
+                    Write-Warning "Template missing displayName or @odata.type: $($templateFile.FullName)"
+                    $stepResults.Add((New-HydrationResult -Name $templateFile.Name -Path $templateFile.FullName -Platform 'Windows' -Type 'WindowsUpdatePolicy' -Action 'Failed' -Status 'Missing displayName or @odata.type'))
+                    continue
+                }
+                $displayName = "$($script:ImportPrefix)$($template.displayName)"
+                if (-not $TypeRouting.ContainsKey($odataType)) {
+                    Write-Warning "Unsupported @odata.type '$odataType' in $($templateFile.FullName) - skipping"
+                    $stepResults.Add((New-HydrationResult -Name $displayName -Path $templateFile.FullName -Platform 'Windows' -Type 'WindowsUpdatePolicy' -Action 'Skipped' -Status "Unsupported @odata.type: $odataType"))
+                    continue
+                }
+                $parsed.Add(@{ File = $templateFile; Template = $template; DisplayName = $displayName; Route = $TypeRouting[$odataType] })
+            } catch {
+                $errMessage = Get-GraphErrorMessage -ErrorRecord $_
+                Write-HydrationLog -Message "  Failed to parse: $($templateFile.Name) - $errMessage" -Level Warning
+                $stepResults.Add((New-HydrationResult -Name $templateFile.Name -Path $templateFile.FullName -Platform 'Windows' -Type 'WindowsUpdatePolicy' -Action 'Failed' -Status "Parse error: $errMessage"))
+            }
+        }
+        return [pscustomobject]@{ Results = @($stepResults); Parsed = @($parsed) }
+    }
+
+    function Resolve-EligibleUpdateTemplate {
+        param(
+            [Parameter(Mandatory)][object[]]$TemplateFiles,
+            [Parameter(Mandatory)][hashtable]$TypeRouting
+        )
+
+        $parsedState = Read-ParsedUpdateTemplate -TemplateFiles $TemplateFiles -TypeRouting $TypeRouting
+        $stepResults = [System.Collections.Generic.List[object]]::new()
+        foreach ($r in $parsedState.Results) { $stepResults.Add($r) }
+
+        $licenseCache = @{ HasAutopatch = $null }
+        $eligible = [System.Collections.Generic.List[hashtable]]::new()
+        foreach ($entry in $parsedState.Parsed) {
+            if ($entry.Route.RequiresAutopatch -and -not (Resolve-CachedAutopatchLicense -LicenseCache $licenseCache -WarnWhenMissing)) {
+                Write-HydrationLog -Message "  Skipped: $($entry.DisplayName) - Missing Windows Autopatch license" -Level Warning
+                $stepResults.Add((New-HydrationResult -Name $entry.DisplayName -Path $entry.File.FullName -Platform 'Windows' -Type $entry.Route.ResultType -Action 'Skipped' -Status 'Missing Windows Autopatch license (requires Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 Business Premium, or Microsoft 365 F3)'))
+                continue
+            }
+            $eligible.Add($entry)
+        }
+        return [pscustomobject]@{ Results = @($stepResults); Eligible = @($eligible) }
+    }
+
+    function Resolve-WindowsUpdateCreatePlan {
+        param(
+            [Parameter(Mandatory)][object[]]$EligibleTemplates,
+            [Parameter(Mandatory)][pscustomobject]$ExistingState
+        )
+
+        $planResults = [System.Collections.Generic.List[object]]::new()
+        $toCreate = [System.Collections.Generic.List[hashtable]]::new()
+
+        foreach ($entry in $EligibleTemplates) {
+            $endpoint = $entry.Route.Endpoint
+            try {
+                $endpointMap = $ExistingState.LookupByEndpoint[$endpoint]
+                $match = Select-HydrationPrefetchedMatch -ExistingMap $endpointMap -PrefixedName $entry.DisplayName -LegacyNames @([string]$entry.Template.displayName) -RequireTagged
+                if ($match.Kind -eq 'Found') {
+                    Write-HydrationLog -Message "  Skipped: $($entry.DisplayName)" -Level Info
+                    $planResults.Add((New-HydrationResult -Name $entry.DisplayName -Id $match.Id -Path $entry.File.FullName -Platform 'Windows' -Type $entry.Route.ResultType -Action 'Skipped' -Status 'Already exists'))
+                    continue
+                }
+
+                if ($endpoint -in $ExistingState.FailedEndpoints) {
+                    $planResults.Add((New-HydrationLookupFailedResult -Name $entry.DisplayName -Path $entry.File.FullName -Type $entry.Route.ResultType))
+                    continue
+                }
+
+                $importBody = ConvertTo-HydrationOrderedHashtable -InputObject (Copy-DeepObject -InputObject $entry.Template)
+                Remove-ReadOnlyGraphProperties -InputObject $importBody -AdditionalProperties $entry.Route.ReadOnlyProperties
+                $importBody['displayName'] = $entry.DisplayName
+                $importBody['description'] = New-HydrationDescription -ExistingText ([string](Get-HydrationPropertyValue -InputObject $importBody -PropertyName 'description' -DefaultValue ''))
+                $importBody['roleScopeTagIds'] = @('0')
+
+                $toCreate.Add(@{
+                        Name       = $entry.DisplayName
+                        Path       = $entry.File.FullName
+                        Platform   = 'Windows'
+                        Endpoint   = $endpoint
+                        ResultType = $entry.Route.ResultType
+                        BodyJson   = ($importBody | ConvertTo-Json -Depth 100 -Compress)
+                    })
+            } catch {
+                $errMessage = Get-GraphErrorMessage -ErrorRecord $_
+                Write-HydrationLog -Message "  Failed to prepare: $($entry.File.Name) - $errMessage" -Level Warning
+                $planResults.Add((New-HydrationResult -Name $entry.File.Name -Path $entry.File.FullName -Platform 'Windows' -Type $entry.Route.ResultType -Action 'Failed' -Status "Prepare error: $errMessage"))
+            }
+        }
+
+        return [pscustomobject]@{ Results = @($planResults); ItemsToCreate = @($toCreate) }
+    }
+
     if (-not $TemplatePath) {
         $TemplatePath = Join-Path -Path $script:TemplatesPath -ChildPath 'WindowsUpdates'
     }
-
     if (-not (Test-Path -LiteralPath $TemplatePath)) {
         Write-Warning "Windows updates template directory not found: $TemplatePath"
         return @()
     }
 
     $templateFiles = Get-FilteredTemplates -Path $TemplatePath -Platform $Platform -FilterMode 'Prefix' -Recurse -ResourceType 'Windows update template'
-
     if (-not $templateFiles -or $templateFiles.Count -eq 0) {
         Write-Warning "No Windows update templates found in: $TemplatePath"
         return @()
@@ -56,344 +274,38 @@ function Import-IntuneWindowsUpdatePolicy {
             Endpoint           = 'beta/deviceManagement/windowsFeatureUpdateProfiles'
             ResultType         = 'WindowsFeatureUpdateProfile'
             RequiresAutopatch  = $true
-            ReadOnlyProperties = @(
-                'assignments'
-                'deployableContentDisplayName'
-                'endOfSupportDate'
-            )
+            ReadOnlyProperties = @('assignments', 'deployableContentDisplayName', 'endOfSupportDate')
         }
         '#microsoft.graph.windowsQualityUpdatePolicy'  = @{
             Endpoint           = 'beta/deviceManagement/windowsQualityUpdatePolicies'
             ResultType         = 'WindowsQualityUpdatePolicy'
             RequiresAutopatch  = $true
-            ReadOnlyProperties = @(
-                'assignments'
-            )
+            ReadOnlyProperties = @('assignments')
         }
     }
 
-    $results = @()
-
-    # Remove existing Windows update policies if requested
-    # SAFETY: Only delete policies that have the hydration kit marker in description AND match a template name
     if ($RemoveExisting) {
-        $knownTemplateNames = Get-TemplateDisplayNames -TemplateFiles $templateFiles
-
-        $deleteEndpointMap = [ordered]@{}
-        foreach ($templateFile in $templateFiles) {
-            try {
-                $template = Get-Content -LiteralPath $templateFile.FullName -Raw -Encoding utf8 | ConvertFrom-Json
-                $odataType = [string]$template.'@odata.type'
-                if ($odataType -and $typeRouting.ContainsKey($odataType)) {
-                    $route = $typeRouting[$odataType]
-                    if (-not $deleteEndpointMap.Contains($route.Endpoint)) {
-                        $deleteEndpointMap[$route.Endpoint] = $route
-                    }
-                }
-            } catch {
-                Write-Verbose "Could not inspect Windows update template '$($templateFile.Name)' during delete planning: $_"
-            }
-        }
-
-        if ($deleteEndpointMap.Count -eq 0) {
-            foreach ($route in $typeRouting.Values) {
-                if (-not $deleteEndpointMap.Contains($route.Endpoint)) {
-                    $deleteEndpointMap[$route.Endpoint] = $route
-                }
-            }
-        }
-
-        # Graph rejects listing Autopatch-gated collections (400/403/404) on unlicensed tenants, and such a tenant
-        # cannot hold kit policies there, so skip the lookup instead of reporting a lookup failure.
-        $hasAutopatchLicense = $null
-
-        $policiesByEndpoint = [ordered]@{}
-        foreach ($endpoint in $deleteEndpointMap.Keys) {
-            $route = $deleteEndpointMap[$endpoint]
-            $resultType = $route.ResultType
-
-            if ($route.RequiresAutopatch) {
-                if ($null -eq $hasAutopatchLicense) {
-                    Write-Verbose 'Checking Windows Autopatch license...'
-                    $hasAutopatchLicense = Test-WindowsAutopatchLicense
-                }
-
-                if (-not $hasAutopatchLicense) {
-                    Write-HydrationLog -Message "  Skipped delete lookup: $endpoint - Missing Windows Autopatch license" -Level Info
-                    continue
-                }
-            }
-
-            $existingPolicyList = [System.Collections.Generic.List[object]]::new()
-            $seenPolicyIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-
-            try {
-                Get-GraphPagedResults -Uri $endpoint -ProcessItems {
-                    param($items)
-                    foreach ($policy in $items) {
-                        $policyName = if ($policy.displayName) { [string]$policy.displayName } elseif ($policy.name) { [string]$policy.name } else { $null }
-                        if (-not $policyName) {
-                            continue
-                        }
-
-                        $policyId = [string]$policy.id
-                        if ([string]::IsNullOrWhiteSpace($policyId) -or $seenPolicyIds.Add($policyId)) {
-                            $existingPolicyList.Add(@{
-                                    Name        = $policyName
-                                    Id          = $policy.id
-                                    Description = $policy.description
-                                    Endpoint    = $endpoint
-                                })
-                        }
-                    }
-                }
-            } catch {
-                Write-Warning "Could not retrieve existing Windows update policies from $endpoint`: $_"
-                $results += New-HydrationLookupFailedResult -Name $endpoint -Type $resultType -Delete -ErrorRecord $_
-            }
-
-            foreach ($policyInfo in $existingPolicyList) {
-                $policyName = $policyInfo.Name
-                $deleteDecision = Resolve-HydrationMarkedDeleteCandidate `
-                    -Name $policyName `
-                    -Description $policyInfo.Description `
-                    -KnownTemplateNames $knownTemplateNames `
-                    -FullObjectUri "$($policyInfo.Endpoint)/$($policyInfo.Id)"
-
-                if (-not $deleteDecision.IsMatch) {
-                    if ($deleteDecision.PSObject.Properties['VerificationFailed'] -and $deleteDecision.VerificationFailed) {
-                        Write-HydrationLog -Message "  Failed: $policyName - $($deleteDecision.Message)" -Level Warning
-                        $errorDetail = Get-GraphErrorDetail -ErrorRecord $deleteDecision.ErrorRecord
-                        $results += New-HydrationResult -Name $policyName -Id $policyInfo.Id -Type $resultType -Action 'Failed' -Status $deleteDecision.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
-                    } else {
-                        Write-Verbose "Skipping '$policyName' - $($deleteDecision.Message)"
-                    }
-                    continue
-                }
-
-                $relativePath = $endpoint -replace '^beta/', ''
-                if (-not $policiesByEndpoint.Contains($relativePath)) {
-                    $policiesByEndpoint[$relativePath] = @{
-                        ResultType = $resultType
-                        Items      = @()
-                    }
-                }
-                $policiesByEndpoint[$relativePath].Items += @{
-                    Name = $policyName
-                    Id   = $policyInfo.Id
-                }
-            }
-        }
-
-        $totalPolicies = 0
-        foreach ($entry in $policiesByEndpoint.Values) {
-            $totalPolicies += $entry.Items.Count
-        }
-
-        if ($totalPolicies -eq 0) {
-            Write-Verbose 'No Windows update policies found to delete'
-            return $results
-        }
-
-        if (-not $PSCmdlet.ShouldProcess("$totalPolicies Windows update policy/policies", 'Delete')) {
-            if ($WhatIfPreference) {
-                foreach ($entry in $policiesByEndpoint.Values) {
-                    foreach ($policy in $entry.Items) {
-                        Write-HydrationLog -Message "  WouldDelete: $($policy.Name)" -Level Info
-                        $results += New-HydrationResult -Name $policy.Name -Type $entry.ResultType -Action 'WouldDelete' -Status 'DryRun'
-                    }
-                }
-            }
-            return $results
-        }
-
-        foreach ($relativePath in $policiesByEndpoint.Keys) {
-            $entry = $policiesByEndpoint[$relativePath]
-            $results += Invoke-GraphBatchOperation -Items $entry.Items -Operation 'DELETE' -BaseUrl "/$relativePath" -ResultType $entry.ResultType
-        }
-
-        return $results
+        return Invoke-WindowsUpdateDelete -TemplateFiles $templateFiles -TypeRouting $typeRouting
     }
 
-    # Parse and validate templates before querying Graph endpoints
-    $parsedTemplates = [System.Collections.Generic.List[object]]::new()
-    foreach ($templateFile in $templateFiles) {
-        try {
-            $template = Get-Content -LiteralPath $templateFile.FullName -Raw -Encoding utf8 | ConvertFrom-Json
-            $odataType = [string]$template.'@odata.type'
+    $eligibility = Resolve-EligibleUpdateTemplate -TemplateFiles $templateFiles -TypeRouting $typeRouting
+    $results = @($eligibility.Results)
+    if ($eligibility.Eligible.Count -eq 0) { return $results }
 
-            if (-not $template.displayName -or -not $odataType) {
-                Write-Warning "Template missing displayName or @odata.type: $($templateFile.FullName)"
-                $results += New-HydrationResult -Name $templateFile.Name -Path $templateFile.FullName -Platform 'Windows' -Type 'WindowsUpdatePolicy' -Action 'Failed' -Status 'Missing displayName or @odata.type'
-                continue
-            }
+    $prefetchEndpoints = @($eligibility.Eligible | ForEach-Object { $_.Route.Endpoint } | Select-Object -Unique | ForEach-Object {
+            @{ Uri = $_; Endpoint = $_; MarkerField = 'description' }
+        })
+    $existing = Get-HydrationExistingResourceMap -Endpoints $prefetchEndpoints -ResourceLabel 'Windows update policies'
 
-            $displayName = "$($script:ImportPrefix)$($template.displayName)"
-
-            if (-not $typeRouting.ContainsKey($odataType)) {
-                Write-Warning "Unsupported @odata.type '$odataType' in $($templateFile.FullName) - skipping"
-                $results += New-HydrationResult -Name $displayName -Path $templateFile.FullName -Platform 'Windows' -Type 'WindowsUpdatePolicy' -Action 'Skipped' -Status "Unsupported @odata.type: $odataType"
-                continue
-            }
-
-            $parsedTemplates.Add(@{
-                    File        = $templateFile
-                    Template    = $template
-                    DisplayName = $displayName
-                    Route       = $typeRouting[$odataType]
-                })
-        } catch {
-            $errMessage = Get-GraphErrorMessage -ErrorRecord $_
-            Write-HydrationLog -Message "  Failed to parse: $($templateFile.Name) - $errMessage" -Level Warning
-            $results += New-HydrationResult -Name $templateFile.Name -Path $templateFile.FullName -Platform 'Windows' -Type 'WindowsUpdatePolicy' -Action 'Failed' -Status "Parse error: $errMessage"
-        }
-    }
-
-    # Check Windows Autopatch license lazily before listing endpoints that require it
-    $hasAutopatchLicense = $null
-    $eligibleTemplates = [System.Collections.Generic.List[object]]::new()
-    foreach ($entry in $parsedTemplates) {
-        $route = $entry.Route
-        if ($route.RequiresAutopatch) {
-            if ($null -eq $hasAutopatchLicense) {
-                Write-Verbose 'Checking Windows Autopatch license...'
-                $hasAutopatchLicense = Test-WindowsAutopatchLicense
-                if (-not $hasAutopatchLicense) {
-                    Write-HydrationLog -Message 'Windows feature and quality update policies require a Windows Autopatch entitlement (Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 Business Premium, or Microsoft 365 F3)' -Level Warning
-                }
-            }
-
-            if (-not $hasAutopatchLicense) {
-                Write-HydrationLog -Message "  Skipped: $($entry.DisplayName) - Missing Windows Autopatch license" -Level Warning
-                $results += New-HydrationResult `
-                    -Name $entry.DisplayName `
-                    -Path $entry.File.FullName `
-                    -Platform 'Windows' `
-                    -Type $route.ResultType `
-                    -Action 'Skipped' `
-                    -Status 'Missing Windows Autopatch license (requires Windows Enterprise E3/E5, Education A3/A5, Microsoft 365 Business Premium, or Microsoft 365 F3)'
-                continue
-            }
-        }
-
-        $eligibleTemplates.Add($entry)
-    }
-
-    if ($eligibleTemplates.Count -eq 0) {
-        return $results
-    }
-
-    # Prefetch existing policies only for endpoints that have eligible templates
-    $existingByEndpoint = @{}
-    $failedListEndpoints = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    $endpointsToList = @($eligibleTemplates | ForEach-Object { $_.Route.Endpoint } | Select-Object -Unique)
-
-    foreach ($endpoint in $endpointsToList) {
-        $existingByEndpoint[$endpoint] = New-HydrationNameTable
-        try {
-            Get-GraphPagedResults -Uri $endpoint -ProcessItems {
-                param($items)
-                foreach ($policy in $items) {
-                    $policyName = if ($policy.displayName) { [string]$policy.displayName } elseif ($policy.name) { [string]$policy.name } else { $null }
-                    if (-not $policyName) {
-                        continue
-                    }
-
-                    $isTagged = Test-HydrationKitObject -Description $policy.description
-                    if (-not $existingByEndpoint[$endpoint].ContainsKey($policyName)) {
-                        $existingByEndpoint[$endpoint][$policyName] = @{
-                            Id          = $policy.id
-                            Description = $policy.description
-                            IsTagged    = $isTagged
-                        }
-                    } elseif ($isTagged -and -not $existingByEndpoint[$endpoint][$policyName].IsTagged) {
-                        $existingByEndpoint[$endpoint][$policyName] = @{
-                            Id          = $policy.id
-                            Description = $policy.description
-                            IsTagged    = $true
-                        }
-                    }
-                }
-            }
-        } catch {
-            Write-Warning "Could not retrieve existing Windows update policies from $endpoint`: $_"
-            [void]$failedListEndpoints.Add($endpoint)
-        }
-    }
-
-    # Build creation payloads
-    $policiesToCreate = [System.Collections.Generic.List[object]]::new()
-    foreach ($entry in $eligibleTemplates) {
-        $templateFile = $entry.File
-        $template = $entry.Template
-        $displayName = $entry.DisplayName
-        $route = $entry.Route
-        $endpoint = $route.Endpoint
-
-        try {
-            $lookupNames = if ($script:StrictImportPrefix -eq $true) { @($displayName) } else { @($displayName, [string]$template.displayName) }
-            $matchedExistingName = $null
-            foreach ($lookupName in $lookupNames) {
-                if ($lookupName -and $existingByEndpoint[$endpoint].ContainsKey($lookupName) -and $existingByEndpoint[$endpoint][$lookupName].IsTagged) {
-                    $matchedExistingName = $lookupName
-                    break
-                }
-            }
-
-            if ($matchedExistingName) {
-                Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
-                $results += New-HydrationResult `
-                    -Name $displayName `
-                    -Id $existingByEndpoint[$endpoint][$matchedExistingName].Id `
-                    -Path $templateFile.FullName `
-                    -Platform 'Windows' `
-                    -Type $route.ResultType `
-                    -Action 'Skipped' `
-                    -Status 'Already exists'
-                continue
-            }
-
-            if ($failedListEndpoints.Contains($endpoint)) {
-                $results += New-HydrationLookupFailedResult -Name $displayName -Path $templateFile.FullName -Type $route.ResultType
-                continue
-            }
-
-            $importBody = Copy-DeepObject -InputObject $template
-            Remove-ReadOnlyGraphProperties -InputObject $importBody -AdditionalProperties $route.ReadOnlyProperties
-
-            $importBody.displayName = $displayName
-            $importBody.description = New-HydrationDescription -ExistingText $importBody.description
-
-            if ($importBody.PSObject.Properties['roleScopeTagIds']) {
-                $importBody.roleScopeTagIds = @('0')
-            } else {
-                $importBody | Add-Member -MemberType NoteProperty -Name 'roleScopeTagIds' -Value @('0') -Force
-            }
-
-            $policiesToCreate.Add(@{
-                    Name       = $displayName
-                    Path       = $templateFile.FullName
-                    Platform   = 'Windows'
-                    Endpoint   = $endpoint
-                    ResultType = $route.ResultType
-                    BodyJson   = ($importBody | ConvertTo-Json -Depth 100 -Compress)
-                })
-        } catch {
-            $errMessage = Get-GraphErrorMessage -ErrorRecord $_
-            Write-HydrationLog -Message "  Failed to prepare: $($templateFile.Name) - $errMessage" -Level Warning
-            $results += New-HydrationResult -Name $templateFile.Name -Path $templateFile.FullName -Platform 'Windows' -Type $route.ResultType -Action 'Failed' -Status "Prepare error: $errMessage"
-        }
-    }
-
-    if ($policiesToCreate.Count -eq 0) {
-        return $results
-    }
+    $plan = Resolve-WindowsUpdateCreatePlan -EligibleTemplates $eligibility.Eligible -ExistingState $existing
+    $results += $plan.Results
+    $policiesToCreate = $plan.ItemsToCreate
+    if ($policiesToCreate.Count -eq 0) { return $results }
 
     if (-not $PSCmdlet.ShouldProcess("$($policiesToCreate.Count) Windows update policy/policies", 'Create')) {
         if ($WhatIfPreference) {
             foreach ($policy in $policiesToCreate) {
-                Write-HydrationLog -Message "  WouldCreate: $($policy.Name)" -Level Info
-                $results += New-HydrationResult -Name $policy.Name -Path $policy.Path -Platform $policy.Platform -Type $policy.ResultType -Action 'WouldCreate' -Status 'DryRun'
+                $results += Add-HydrationDryRunResult -Action WouldCreate -Name $policy.Name -Path $policy.Path -Platform $policy.Platform -Type $policy.ResultType
             }
         }
         return $results
@@ -403,17 +315,10 @@ function Import-IntuneWindowsUpdatePolicy {
     foreach ($policy in $policiesToCreate) {
         $relativePath = $policy.Endpoint -replace '^beta/', ''
         if (-not $batchByEndpoint.Contains($relativePath)) {
-            $batchByEndpoint[$relativePath] = @{
-                ResultType = $policy.ResultType
-                Items      = @()
-            }
+            $batchByEndpoint[$relativePath] = @{ ResultType = $policy.ResultType; Items = @() }
         }
         $batchByEndpoint[$relativePath].Items += @{
-            Name     = $policy.Name
-            Path     = $policy.Path
-            Platform = $policy.Platform
-            Type     = $policy.ResultType
-            BodyJson = $policy.BodyJson
+            Name = $policy.Name; Path = $policy.Path; Platform = $policy.Platform; Type = $policy.ResultType; BodyJson = $policy.BodyJson
         }
     }
 

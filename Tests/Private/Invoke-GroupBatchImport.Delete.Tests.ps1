@@ -10,6 +10,11 @@ BeforeAll {
     . $PSScriptRoot/../../Private/Graph/Test-HydrationCreateResendable.ps1
     . $PSScriptRoot/../../Private/Graph/Resolve-GraphErrorRecord.ps1
     . $PSScriptRoot/../../Private/Groups/Invoke-GroupBatchImport.ps1
+    . $PSScriptRoot/../../Private/Groups/New-HydrationServicePrincipalOwnerGroup.ps1
+    . $PSScriptRoot/../../Private/Hydration/ConvertTo-HydrationOrderedHashtable.ps1
+    . $PSScriptRoot/../../Private/Hydration/Get-HydrationPropertyValue.ps1
+    . $PSScriptRoot/../../Private/Hydration/Resolve-HydrationDeleteList.ps1
+    . $PSScriptRoot/../../Private/Graph/Get-GraphErrorDetail.ps1
     . $PSScriptRoot/../../Private/Hydration/New-HydrationResult.ps1
     . $PSScriptRoot/../../Private/Hydration/New-HydrationDescription.ps1
     . $PSScriptRoot/../../Private/Groups/ConvertTo-HydrationGroupBody.ps1

@@ -294,6 +294,23 @@ Describe 'Import-IntuneWindowsUpdatePolicy' {
             Should -Invoke Invoke-MgGraphRequest -ModuleName IntuneHydrationKit -Times 0 -Exactly
             Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0 -Exactly
         }
+
+        It 'Should return zero deletes without throwing when templates lack displayName' {
+            $emptyNameDir = Join-Path $TestDrive 'WindowsUpdatesEmptyNames'
+            New-Item -Path $emptyNameDir -ItemType Directory -Force | Out-Null
+            Set-Content -Path (Join-Path $emptyNameDir 'Windows-Unnamed.json') -Value '{"@odata.type":"#microsoft.graph.windowsFeatureUpdateProfile"}' -Encoding utf8
+
+            Mock Test-WindowsAutopatchLicense { $true } -ModuleName IntuneHydrationKit
+            Mock Invoke-MgGraphRequest {
+                return @{ value = @(@{ id = 'fu-1'; displayName = '[IHD] Feature'; description = 'Imported by Intune Hydration Kit' }); '@odata.nextLink' = $null }
+            } -ModuleName IntuneHydrationKit
+            Mock Invoke-GraphBatchOperation { throw 'Should not delete when template name set is empty' } -ModuleName IntuneHydrationKit
+
+            $results = @(Import-IntuneWindowsUpdatePolicy -TemplatePath $emptyNameDir -RemoveExisting -Confirm:$false)
+
+            $results | Should -BeNullOrEmpty
+            Should -Invoke Invoke-GraphBatchOperation -ModuleName IntuneHydrationKit -Times 0 -Exactly
+        }
     }
 
     Context 'Edge Cases and Invalid Templates' {

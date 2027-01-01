@@ -37,212 +37,142 @@ function Import-IntuneMobileApp {
         [switch]$RemoveExisting
     )
 
-    if (-not $TemplatePath) {
-        $TemplatePath = Join-Path -Path $script:TemplatesPath -ChildPath "MobileApps"
+    function Select-MobileAppTemplatesById {
+        param(
+            [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Files,
+            [Parameter()][string[]]$RequestedIds
+        )
+
+        if (-not $RequestedIds) { return [pscustomobject]@{ Files = @($Files); Display = $null } }
+
+        $idSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        $displayValues = [System.Collections.Generic.List[string]]::new()
+        foreach ($rawId in @($RequestedIds | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) {
+            $trimmed = ([string]$rawId).Trim()
+            $displayValues.Add($trimmed)
+            [void]$idSet.Add($trimmed)
+            [void]$idSet.Add(($trimmed -replace '[^a-zA-Z0-9]', ''))
+        }
+
+        $filtered = if ($idSet.Count -gt 0) {
+            @($Files | Where-Object { $idSet.Contains($_.BaseName) -or $idSet.Contains(($_.BaseName -replace '[^a-zA-Z0-9]', '')) })
+        } else {
+            @($Files)
+        }
+        return [pscustomobject]@{ Files = $filtered; Display = ($displayValues -join ', ') }
     }
 
+    function Resolve-MobileAppCreatePlan {
+        param(
+            [Parameter(Mandatory)][object[]]$TemplateFiles,
+            [Parameter(Mandatory)][pscustomobject]$ExistingState
+        )
+
+        $planResults = [System.Collections.Generic.List[object]]::new()
+        $toCreate = [System.Collections.Generic.List[hashtable]]::new()
+        $listFailed = $ExistingState.FailedEndpoints.Count -gt 0
+
+        foreach ($templateFile in $TemplateFiles) {
+            try {
+                $template = Get-Content -Path $templateFile.FullName -Raw -Encoding utf8 | ConvertFrom-Json
+                if (-not $template.displayName) {
+                    Write-Warning "Template missing displayName: $($templateFile.FullName)"
+                    $planResults.Add((New-HydrationResult -Name $templateFile.Name -Path $templateFile.FullName -Type 'MobileApp' -Action 'Failed' -Status 'Missing displayName'))
+                    continue
+                }
+
+                $originalName = [string]$template.displayName
+                $displayName = Get-HydrationMobileAppDisplayName -DisplayName $originalName
+                $matchedName = Get-HydrationMobileAppExistingMatch -ExistingApps $ExistingState.Lookup -DisplayName $originalName
+                if ($matchedName) {
+                    Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
+                    $planResults.Add((New-HydrationResult -Name $displayName -Id $ExistingState.Lookup[$matchedName].Id -Path $templateFile.FullName -Type 'MobileApp' -Action 'Skipped' -Status 'Already exists'))
+                    continue
+                }
+
+                if ($listFailed) {
+                    $planResults.Add((New-HydrationLookupFailedResult -Name $displayName -Path $templateFile.FullName -Type 'MobileApp'))
+                    continue
+                }
+
+                $importBody = ConvertTo-HydrationOrderedHashtable -InputObject (Copy-DeepObject -InputObject $template)
+                Remove-ReadOnlyGraphProperties -InputObject $importBody
+                if ($importBody.Contains('displayName') -and $importBody['displayName']) { $importBody['displayName'] = $displayName }
+                $existingNotes = [string](Get-HydrationPropertyValue -InputObject $importBody -PropertyName 'notes' -DefaultValue '')
+                $importBody['notes'] = New-HydrationDescription -ExistingText $existingNotes
+
+                $toCreate.Add(@{
+                        Name     = $displayName
+                        Path     = $templateFile.FullName
+                        BodyJson = ($importBody | ConvertTo-Json -Depth 100 -Compress)
+                    })
+            } catch {
+                $errMessage = Get-GraphErrorMessage -ErrorRecord $_
+                Write-HydrationLog -Message "  Failed: $($templateFile.Name) - $errMessage" -Level Warning
+                $planResults.Add((New-HydrationResult -Name $templateFile.Name -Path $templateFile.FullName -Type 'MobileApp' -Action 'Failed' -Status $errMessage))
+            }
+        }
+
+        return [pscustomobject]@{ Results = @($planResults); ItemsToCreate = @($toCreate) }
+    }
+
+    if (-not $TemplatePath) {
+        $TemplatePath = Join-Path -Path $script:TemplatesPath -ChildPath 'MobileApps'
+    }
     if (-not (Test-Path -Path $TemplatePath)) {
         Write-Warning "MobileApps template directory not found: $TemplatePath"
         return @()
     }
 
-    $templateFiles = @(
-        Get-FilteredTemplates -Path $TemplatePath -Platform $Platform -FilterMode 'Directory' -Recurse -ResourceType "mobile app template" |
+    $rawTemplates = @(
+        Get-FilteredTemplates -Path $TemplatePath -Platform $Platform -FilterMode 'Directory' -Recurse -ResourceType 'mobile app template' |
             Where-Object { -not (Test-IsWinGetTemplateFile -TemplateFile $_) }
     )
-
-    $requestedTemplateIdDisplay = $null
-    if ($TemplateId) {
-        $requestedTemplateIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-        $requestedTemplateIdValues = [System.Collections.Generic.List[string]]::new()
-        foreach ($currentTemplateId in @($TemplateId | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })) {
-            $trimmedTemplateId = ([string]$currentTemplateId).Trim()
-            $requestedTemplateIdValues.Add($trimmedTemplateId)
-            [void]$requestedTemplateIds.Add($trimmedTemplateId)
-            [void]$requestedTemplateIds.Add(($trimmedTemplateId -replace '[^a-zA-Z0-9]', ''))
-        }
-        $requestedTemplateIdDisplay = $requestedTemplateIdValues -join ', '
-
-        if ($requestedTemplateIds.Count -gt 0) {
-            $templateFiles = @(
-                $templateFiles |
-                    Where-Object {
-                        $requestedTemplateIds.Contains($_.BaseName) -or
-                        $requestedTemplateIds.Contains(($_.BaseName -replace '[^a-zA-Z0-9]', ''))
-                    }
-            )
-        }
-    }
+    $selectedTemplates = Select-MobileAppTemplatesById -Files $rawTemplates -RequestedIds $TemplateId
+    $templateFiles = $selectedTemplates.Files
 
     if (-not $templateFiles -or $templateFiles.Count -eq 0) {
-        if (-not [string]::IsNullOrWhiteSpace($requestedTemplateIdDisplay)) {
-            Write-Warning "No mobile app templates matched TemplateId value(s): $requestedTemplateIdDisplay"
-            return @()
+        if (-not [string]::IsNullOrWhiteSpace($selectedTemplates.Display)) {
+            Write-Warning "No mobile app templates matched TemplateId value(s): $($selectedTemplates.Display)"
+        } else {
+            Write-Warning "No mobile app templates found in: $TemplatePath"
         }
-
-        Write-Warning "No mobile app templates found in: $TemplatePath"
         return @()
     }
 
-    # Prefetch existing mobile apps (paged)
-    $existingApps = New-HydrationNameTable
-    $existingAppList = [System.Collections.Generic.List[object]]::new()
-    $seenAppIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    $existingListFailed = $false
-    $existingListError = $null
-    try {
-        Get-GraphPagedResults -Uri "beta/deviceAppManagement/mobileApps?`$select=id,displayName,notes" -ProcessItems {
-            param($items)
-            foreach ($app in $items) {
-                $appName = $app.displayName
-                if ($appName) {
-                    $isTagged = Test-HydrationKitObject -Notes $app.notes
-                    $appId = [string]$app.id
-                    if ([string]::IsNullOrWhiteSpace($appId) -or $seenAppIds.Add($appId)) {
-                        $existingAppList.Add(@{
-                                Name     = $appName
-                                Id       = $app.id
-                                Notes    = $app.notes
-                                IsTagged = $isTagged
-                            })
-                    }
-
-                    if (-not $existingApps.ContainsKey($appName)) {
-                        $existingApps[$appName] = @{
-                            Id       = $app.id
-                            Notes    = $app.notes
-                            IsTagged = $isTagged
-                        }
-                    } elseif ($isTagged -and -not $existingApps[$appName].IsTagged) {
-                        # Prefer the tagged (kit-created) version
-                        $existingApps[$appName] = @{
-                            Id       = $app.id
-                            Notes    = $app.notes
-                            IsTagged = $true
-                        }
-                    }
-                }
-            }
-        }
-    } catch {
-        Write-Warning "Failed to list existing mobile apps: $($_.Exception.Message)"
-        $existingListFailed = $true
-        $existingListError = $_
-    }
+    $endpoint = 'beta/deviceAppManagement/mobileApps'
+    $existing = Get-HydrationExistingResourceMap -ResourceLabel 'mobile apps' -Endpoints @(
+        @{ Uri = "$endpoint`?`$select=id,displayName,notes"; Endpoint = $endpoint; MarkerField = 'notes' }
+    )
 
     $results = @()
 
-    # Remove existing apps if requested
     if ($RemoveExisting) {
-        if ($existingListFailed) {
-            $results += New-HydrationLookupFailedResult -Name 'Mobile apps' -Type 'MobileApp' -Delete -ErrorRecord $existingListError
+        if ($existing.FailedEndpoints.Count -gt 0) {
+            $results += New-HydrationLookupFailedResult -Name 'Mobile apps' -Type 'MobileApp' -Delete -ErrorRecord $existing.FailedErrors[$endpoint]
         }
 
         $knownTemplateNames = Get-MobileAppTemplateNameSet -TemplateFiles $templateFiles
+        $deletePlan = Resolve-HydrationDeleteList -Items $existing.Items -KnownTemplateNames $knownTemplateNames -ResultType 'MobileApp' -Strategy 'notesMarker' -DefaultEndpoint $endpoint -MobileAppName
+        $results += $deletePlan.FailedResults
 
-        $appsToDelete = @()
-        foreach ($appInfo in $existingAppList) {
-            $appName = $appInfo.Name
-
-            $deleteDecision = Resolve-HydrationMarkedDeleteCandidate `
-                -Name $appName `
-                -Notes $appInfo.Notes `
-                -KnownTemplateNames $knownTemplateNames `
-                -FullObjectUri "beta/deviceAppManagement/mobileApps/$($appInfo.Id)" `
-                -MobileAppName
-            if (-not $deleteDecision.IsMatch) {
-                if ($deleteDecision.PSObject.Properties['VerificationFailed'] -and $deleteDecision.VerificationFailed) {
-                    Write-HydrationLog -Message "  Failed: $appName - $($deleteDecision.Message)" -Level Warning
-                    $errorDetail = Get-GraphErrorDetail -ErrorRecord $deleteDecision.ErrorRecord
-                    $results += New-HydrationResult -Name $appName -Id $appInfo.Id -Type 'MobileApp' -Action 'Failed' -Status $deleteDecision.Message -HttpStatus $errorDetail.HttpStatus -ErrorCode $errorDetail.ErrorCode
-                } else {
-                    Write-Verbose "Skipping '$appName' - $($deleteDecision.Message)"
-                }
-                continue
-            }
-
-            $appsToDelete += @{
-                Name = $appName
-                Id   = $appInfo.Id
-            }
-        }
-
-        if ($appsToDelete.Count -eq 0) {
-            Write-Verbose "No mobile apps found to delete"
+        if ($deletePlan.Candidates.Count -eq 0) {
+            Write-Verbose 'No mobile apps found to delete'
             return $results
         }
 
-        if (-not $PSCmdlet.ShouldProcess("$($appsToDelete.Count) mobile app(s)", "Delete")) {
-            if ($WhatIfPreference) {
-                foreach ($app in $appsToDelete) {
-                    Write-HydrationLog -Message "  WouldDelete: $($app.Name)" -Level Info
-                    $results += New-HydrationResult -Name $app.Name -Type 'MobileApp' -Action 'WouldDelete' -Status 'DryRun'
-                }
-            }
-            return $results
-        }
-
-        $results += Invoke-GraphBatchOperation -Items $appsToDelete -Operation 'DELETE' -BaseUrl '/deviceAppManagement/mobileApps' -ResultType 'MobileApp'
+        $results += Invoke-HydrationDeleteCandidates -Candidates $deletePlan.Candidates -ResultType 'MobileApp' -Label 'mobile app(s)' -WhatIf:$WhatIfPreference
         return $results
     }
 
-    # Collect apps to create
-    $appsToCreate = @()
-    foreach ($templateFile in $templateFiles) {
-        try {
-            $template = Get-Content -Path $templateFile.FullName -Raw -Encoding utf8 | ConvertFrom-Json
-            if (-not $template.displayName) {
-                Write-Warning "Template missing displayName: $($templateFile.FullName)"
-                $results += New-HydrationResult -Name $templateFile.Name -Path $templateFile.FullName -Type 'MobileApp' -Action 'Failed' -Status 'Missing displayName'
-                continue
-            }
+    $plan = Resolve-MobileAppCreatePlan -TemplateFiles $templateFiles -ExistingState $existing
+    $results += $plan.Results
+    $appsToCreate = $plan.ItemsToCreate
 
-            $originalName = $template.displayName
-            $displayName = Get-HydrationMobileAppDisplayName -DisplayName $originalName
-            $matchedName = Get-HydrationMobileAppExistingMatch -ExistingApps $existingApps -DisplayName $originalName
-            if ($matchedName) {
-                Write-HydrationLog -Message "  Skipped: $displayName" -Level Info
-                $results += New-HydrationResult -Name $displayName -Id $existingApps[$matchedName].Id -Path $templateFile.FullName -Type 'MobileApp' -Action 'Skipped' -Status 'Already exists'
-                continue
-            }
-
-            if ($existingListFailed) {
-                $results += New-HydrationLookupFailedResult -Name $displayName -Path $templateFile.FullName -Type 'MobileApp'
-                continue
-            }
-
-            $importBody = Copy-DeepObject -InputObject $template
-            Remove-ReadOnlyGraphProperties -InputObject $importBody
-
-            # Apply import prefix to body
-            if ($importBody.displayName) { $importBody.displayName = $displayName }
-
-            # Add hydration kit tag to notes field (mobile apps use notes instead of description for this)
-            $newNotes = New-HydrationDescription -ExistingText $(if ($importBody.PSObject.Properties['notes']) { $importBody.notes } else { '' })
-            if ($importBody.PSObject.Properties['notes']) {
-                $importBody.notes = $newNotes
-            } else {
-                $importBody | Add-Member -NotePropertyName 'notes' -NotePropertyValue $newNotes
-            }
-
-            # Store as JSON string to avoid serialization issues
-            $appsToCreate += @{
-                Name     = $displayName
-                Path     = $templateFile.FullName
-                BodyJson = ($importBody | ConvertTo-Json -Depth 100 -Compress)
-            }
-        } catch {
-            $errMessage = Get-GraphErrorMessage -ErrorRecord $_
-            Write-HydrationLog -Message "  Failed: $($templateFile.Name) - $errMessage" -Level Warning
-            $results += New-HydrationResult -Name $templateFile.Name -Path $templateFile.FullName -Type 'MobileApp' -Action 'Failed' -Status $errMessage
-        }
-    }
-
-    if (-not $PSCmdlet.ShouldProcess("$($appsToCreate.Count) mobile app(s)", "Create")) {
+    if (-not $PSCmdlet.ShouldProcess("$($appsToCreate.Count) mobile app(s)", 'Create')) {
         if ($WhatIfPreference) {
             foreach ($app in $appsToCreate) {
-                Write-HydrationLog -Message "  WouldCreate: $($app.Name)" -Level Info
-                $results += New-HydrationResult -Name $app.Name -Path $app.Path -Type 'MobileApp' -Action 'WouldCreate' -Status 'DryRun'
+                $results += Add-HydrationDryRunResult -Action WouldCreate -Name $app.Name -Path $app.Path -Type 'MobileApp'
             }
         }
         return $results

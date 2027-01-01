@@ -21,6 +21,10 @@ BeforeAll {
     $resolveHydrationMissingGroupExistencePath = Join-Path $PSScriptRoot '..\..\Private\Groups\Resolve-HydrationMissingGroupExistence.ps1'
     $selectHydrationGroupLookupMatchPath = Join-Path $PSScriptRoot '..\..\Private\Groups\Select-HydrationGroupLookupMatch.ps1'
     $addHydrationGroupServicePrincipalOwnerPath = Join-Path $PSScriptRoot '..\..\Private\Groups\Add-HydrationGroupServicePrincipalOwner.ps1'
+    $newHydrationServicePrincipalOwnerGroupPath = Join-Path $PSScriptRoot '..\..\Private\Groups\New-HydrationServicePrincipalOwnerGroup.ps1'
+    $convertToHydrationOrderedHashtablePath = Join-Path $PSScriptRoot '..\..\Private\Hydration\ConvertTo-HydrationOrderedHashtable.ps1'
+    $getHydrationPropertyValuePath = Join-Path $PSScriptRoot '..\..\Private\Hydration\Get-HydrationPropertyValue.ps1'
+    $resolveHydrationDeleteListPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\Resolve-HydrationDeleteList.ps1'
     $getHydrationMarkerSetPath = Join-Path $PSScriptRoot '..\..\Private\Hydration\Get-HydrationMarkerSet.ps1'
     $getGraphErrorMessagePath = Join-Path $PSScriptRoot '..\..\Private\Graph\Get-GraphErrorMessage.ps1'
     $getGraphErrorDetailPath = Join-Path $PSScriptRoot '..\..\Private\Graph\Get-GraphErrorDetail.ps1'
@@ -52,6 +56,10 @@ BeforeAll {
     . $resolveHydrationMissingGroupExistencePath
     . $selectHydrationGroupLookupMatchPath
     . $addHydrationGroupServicePrincipalOwnerPath
+    . $newHydrationServicePrincipalOwnerGroupPath
+    . $convertToHydrationOrderedHashtablePath
+    . $getHydrationPropertyValuePath
+    . $resolveHydrationDeleteListPath
     . $getHydrationMarkerSetPath
     . $newHydrationDescriptionPath
     . $getGraphStatusCodePath
@@ -168,7 +176,7 @@ Describe 'Invoke-GroupBatchImport' {
             # First batch call - existence check returns no matches
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
                 param($Body)
-                $bodyObj = $Body
+                $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
                 # Check if this is an existence check (GET requests) or creation (POST requests)
                 if ($bodyObj.requests[0].method -eq 'GET') {
                     return @{
@@ -198,7 +206,7 @@ Describe 'Invoke-GroupBatchImport' {
         It 'Should verify but not retry groups with missing create batch responses' {
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
                 param($Body)
-                $bodyObj = $Body
+                $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
                 if ($bodyObj.requests[0].method -eq 'GET') {
                     return @{
                         responses = @(
@@ -236,7 +244,7 @@ Describe 'Invoke-GroupBatchImport' {
             $script:createBatchCallCount = 0
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
                 param($Body)
-                $bodyObj = $Body
+                $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
                 if ($bodyObj.requests[0].method -eq 'GET') {
                     return @{
                         responses = @(
@@ -274,7 +282,7 @@ Describe 'Invoke-GroupBatchImport' {
             $script:createBatchCallCount = 0
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
                 param($Body)
-                $bodyObj = $Body
+                $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
                 if ($bodyObj.requests[0].method -eq 'GET') {
                     return @{
                         responses = @(
@@ -315,14 +323,15 @@ Describe 'Invoke-GroupBatchImport' {
                 $script:recoverAfter = 1
                 Mock Start-Sleep { $script:events.Add("wait $Seconds") }
                 Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
-                    if ($Body.requests[0].method -eq 'GET') {
+                    $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
+                    if ($bodyObj.requests[0].method -eq 'GET') {
                         return @{ responses = @(1..2 | ForEach-Object { @{ id = "$_"; status = 200; body = @{ value = @() } } }) }
                     }
-                    $names = @($Body.requests | ForEach-Object { $_.body.displayName })
+                    $names = @($bodyObj.requests | ForEach-Object { $_.body.displayName })
                     $script:createBatches.Add($names)
                     $script:events.Add('create')
                     $attempt = $script:createBatches.Count
-                    return @{ responses = @(foreach ($request in $Body.requests) {
+                    return @{ responses = @(foreach ($request in $bodyObj.requests) {
                                 if ($request.body.displayName -like '*Group 1' -and $attempt -le $script:recoverAfter) {
                                     @{ id = $request.id; status = $script:firstStatus; body = @{ error = @{ code = 'serviceUnavailable'; message = 'Service Unavailable' } } }
                                 } else {
@@ -405,7 +414,7 @@ Describe 'Invoke-GroupBatchImport' {
             $capturedBody = $null
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
                 param($Body)
-                $bodyObj = $Body
+                $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
                 if ($bodyObj.requests[0].method -eq 'GET') {
                     return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
                 } else {
@@ -423,7 +432,7 @@ Describe 'Invoke-GroupBatchImport' {
         It 'Should add Hydration Kit marker to description' {
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
                 param($Body)
-                $bodyObj = $Body
+                $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
                 if ($bodyObj.requests[0].method -eq 'GET') {
                     return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
                 } else {
@@ -446,7 +455,7 @@ Describe 'Invoke-GroupBatchImport' {
 
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
                 param($Body)
-                $bodyObj = $Body
+                $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
                 if ($bodyObj.requests[0].method -eq 'GET') {
                     return @{
                         responses = @(
@@ -487,7 +496,7 @@ Describe 'Invoke-GroupBatchImport' {
         It 'Should not include dynamic membership properties for static groups' {
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
                 param($Body)
-                $bodyObj = $Body
+                $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
                 if ($bodyObj.requests[0].method -eq 'GET') {
                     return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
                 } else {
@@ -1056,7 +1065,7 @@ Describe 'Invoke-GroupBatchImport' {
         It 'Should not make creation API calls in WhatIf mode' {
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
                 param($Body)
-                $bodyObj = $Body
+                $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
                 if ($bodyObj.requests[0].method -eq 'GET') {
                     return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
                 } else {
@@ -1104,7 +1113,7 @@ Describe 'Invoke-GroupBatchImport' {
         It 'Should handle creation failures' {
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
                 param($Body)
-                $bodyObj = $Body
+                $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
                 if ($bodyObj.requests[0].method -eq 'GET') {
                     return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
                 } else {
@@ -1126,7 +1135,7 @@ Describe 'Invoke-GroupBatchImport' {
         It 'Should handle 409 Conflict as race condition (group created between check and create)' {
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
                 param($Body)
-                $bodyObj = $Body
+                $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
                 if ($bodyObj.requests[0].method -eq 'GET') {
                     return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
                 } else {
@@ -1142,7 +1151,27 @@ Describe 'Invoke-GroupBatchImport' {
 
             $result | Should -HaveCount 1
             $result[0].Action | Should -Be 'Skipped'
-            $result[0].Status | Should -BeLike '*race condition*'
+            $result[0].Status | Should -Be 'Group already exists (race condition)'
+        }
+
+        It 'Should not double-prefix Creation failed when batch create request is refused' {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
+                param($Body)
+                $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
+                if ($bodyObj.requests[0].method -eq 'GET') {
+                    return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
+                }
+                $exception = [System.Exception]::new('Bad Request')
+                $exception | Add-Member -NotePropertyName ResponseStatusCode -NotePropertyValue 400
+                throw $exception
+            }
+
+            $result = Invoke-GroupBatchImport -GroupDefinitions $testGroupDefs -GroupType 'Dynamic' -WarningAction SilentlyContinue
+
+            $result | Should -HaveCount 1
+            $result[0].Action | Should -Be 'Failed'
+            $result[0].Status | Should -BeLike 'Creation failed: batch request refused:*'
+            $result[0].Status | Should -Not -BeLike '*Create failed:*'
         }
 
         It 'Should handle batch request exception' {
@@ -1171,7 +1200,7 @@ Describe 'Invoke-GroupBatchImport' {
 
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
                 param($Body)
-                $bodyObj = $Body
+                $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
 
                 if ($bodyObj.requests[0].method -eq 'GET') {
                     # Existence check - return empty for all
@@ -1207,7 +1236,7 @@ Describe 'Invoke-GroupBatchImport' {
 
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like 'beta/*' } {
                 param($Body)
-                $bodyObj = $Body
+                $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
                 if ($bodyObj.requests[0].method -eq 'GET') {
                     return @{ responses = @(@{ id = '1'; status = 200; body = @{ value = @() } }) }
                 } else {
@@ -1234,7 +1263,7 @@ Describe 'Invoke-GroupBatchImport' {
 
             Mock Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'POST' -and $Uri -like '*$batch*' } {
                 param($Body)
-                $bodyObj = $Body
+                $bodyObj = if ($Body -is [string]) { $Body | ConvertFrom-Json } else { $Body }
                 if ($bodyObj.requests[0].method -eq 'GET') {
                     # Verify the URL contains URL-encoded OData-escaped quote
                     $bodyObj.requests[0].url | Should -BeLike '*Test%27%27s%20Group*'
