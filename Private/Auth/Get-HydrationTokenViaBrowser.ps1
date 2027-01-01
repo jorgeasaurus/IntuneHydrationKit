@@ -76,7 +76,7 @@ function Get-HydrationTokenViaBrowser {
         Write-Information (Format-HydrationDisplayMessage -Message "Opening browser for Microsoft Graph sign-in" -Style 'Info') -InformationAction Continue
         # Always launch the browser regardless of -WhatIf/-Confirm (sign-in is required even for dry-run queries)
         try {
-            Start-Process -FilePath $authUri -WhatIf:$false -Confirm:$false -ErrorAction Stop | Out-Null
+            Start-HydrationBrowser -Uri $authUri
         } catch {
             # For example Linux without xdg-open
             Write-Verbose "Could not open the browser: $_"
