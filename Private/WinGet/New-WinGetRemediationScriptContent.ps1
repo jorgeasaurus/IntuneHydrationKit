@@ -33,11 +33,22 @@ function New-WinGetRemediationScriptContent {
     $scriptSuffix = if ($ScriptType -eq 'Detection') {
         @"
 `$pendingUpgrades = [System.Collections.Generic.List[string]]::new()
+`$failedLookups = [System.Collections.Generic.List[string]]::new()
 foreach (`$packageIdentifier in `$packageIdentifiers) {
-    if (Test-WinGetUpgradeAvailable -PackageIdentifier `$packageIdentifier) {
-        Write-RemediationLog -Message "Upgrade available for `$packageIdentifier."
-        `$pendingUpgrades.Add(`$packageIdentifier)
+    try {
+        if (Test-WinGetUpgradeAvailable -PackageIdentifier `$packageIdentifier) {
+            Write-RemediationLog -Message "Upgrade available for `$packageIdentifier."
+            `$pendingUpgrades.Add(`$packageIdentifier)
+        }
+    } catch {
+        `$failedLookups.Add(`$packageIdentifier)
+        Write-RemediationLog -Message "Upgrade lookup failed for `${packageIdentifier}: `$(`$_.Exception.Message)" -Level 'ERROR'
     }
+}
+
+if (`$failedLookups.Count -gt 0) {
+    Write-RemediationLog -Message "Upgrade lookup failed for: `$(`$failedLookups -join ', ')" -Level 'ERROR'
+    exit 1
 }
 
 if (`$pendingUpgrades.Count -gt 0) {
@@ -53,7 +64,15 @@ exit 0
 `$completedUpgrades = [System.Collections.Generic.List[string]]::new()
 `$failedUpgrades = [System.Collections.Generic.List[string]]::new()
 foreach (`$packageIdentifier in `$packageIdentifiers) {
-    if (-not (Test-WinGetUpgradeAvailable -PackageIdentifier `$packageIdentifier)) {
+    `$upgradeAvailable = `$false
+    try {
+        `$upgradeAvailable = Test-WinGetUpgradeAvailable -PackageIdentifier `$packageIdentifier
+    } catch {
+        `$failedUpgrades.Add("`$packageIdentifier (lookup)")
+        Write-RemediationLog -Message "Upgrade lookup failed for `${packageIdentifier}: `$(`$_.Exception.Message)" -Level 'ERROR'
+        continue
+    }
+    if (-not `$upgradeAvailable) {
         continue
     }
 
@@ -132,33 +151,6 @@ $bootstrapFragment
 `$wingetPath = Get-WinGetExecutablePath
 Write-RemediationLog -Message "Resolved winget executable: `$wingetPath"
 
-function Get-WinGetPackageMatch {
-    [CmdletBinding()]
-    [OutputType([string])]
-    param(
-        [Parameter(Mandatory)]
-        [string]`$PackageIdentifier,
-
-        [Parameter(Mandatory)]
-        [AllowEmptyString()]
-        [string]`$Table
-    )
-
-    if (`$Table -match "(?m)(?:^|\s)`$([regex]::Escape(`$PackageIdentifier))(?:\s|`$)") {
-        return 'Exact'
-    }
-
-    # WinGet cuts a long value and adds an ellipsis. The ellipsis can be decoded as other characters
-    # outside ASCII, so look for any of those after the start of the identifier.
-    foreach (`$cutValue in [regex]::Matches(`$Table, '(?:^|\s)([!-~]+)[^\x00-\x7F]')) {
-        if (`$PackageIdentifier.StartsWith(`$cutValue.Groups[1].Value, [System.StringComparison]::OrdinalIgnoreCase)) {
-            return 'Truncated'
-        }
-    }
-
-    return 'None'
-}
-
 function Test-WinGetUpgradeAvailable {
     [CmdletBinding()]
     [OutputType([bool])]
@@ -167,13 +159,8 @@ function Test-WinGetUpgradeAvailable {
         [string]`$PackageIdentifier
     )
 
-    `$packageMatch = Get-WinGetPackageMatch -PackageIdentifier `$PackageIdentifier -Table `$upgradeOutput
-    if (`$packageMatch -ne 'Truncated') {
-        return `$packageMatch -eq 'Exact'
-    }
-
-    # More than one package can start with the cut identifier, so ask for this one only. "winget upgrade --id"
-    # would install the upgrade; "winget list" only reads. Its exit code can be 0 with no upgrade, so look for a row.
+    # Query this package only. A full "winget upgrade" table cuts long IDs, and "winget upgrade --id"
+    # would install the upgrade. "winget list --upgrade-available" only reads.
     `$previousErrorAction = `$ErrorActionPreference
     try {
         `$ErrorActionPreference = 'Continue'
@@ -182,26 +169,38 @@ function Test-WinGetUpgradeAvailable {
     } finally {
         `$ErrorActionPreference = `$previousErrorAction
     }
-    if (`$listExitCode -ne 0) {
-        `$null = Write-RemediationLog -Message "Upgrade lookup for `$PackageIdentifier failed with exit code `$listExitCode." -Level 'WARN'
+
+    # APPINSTALLER_CLI_ERROR_UPDATE_NOT_APPLICABLE and APPINSTALLER_CLI_ERROR_NO_APPLICATIONS_FOUND
+    if (`$listExitCode -eq -1978335189 -or `$listExitCode -eq -1978335212) {
         return `$false
     }
 
-    return (Get-WinGetPackageMatch -PackageIdentifier `$PackageIdentifier -Table `$packageOutput) -ne 'None'
+    if (`$listExitCode -ne 0) {
+        throw "Upgrade lookup for `$PackageIdentifier failed with exit code `$listExitCode."
+    }
+
+    # A successful list prints a header, a long dash separator, and one or more package rows.
+    # Ignore spinner frames such as a lone '-', and do not match localized status text or a cut ID.
+    `$packageLines = @(`$packageOutput -split '\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace(`$_) })
+    for (`$lineIndex = 1; `$lineIndex -lt (`$packageLines.Count - 1); `$lineIndex++) {
+        `$separator = `$packageLines[`$lineIndex].Trim()
+        if (`$separator -notmatch '^-{8,}(?:\s+-{3,})*`$') {
+            continue
+        }
+        # Headers are localized, so do not require ASCII letters on the previous line.
+        if ([string]::IsNullOrWhiteSpace(`$packageLines[`$lineIndex - 1])) {
+            continue
+        }
+        if (`$packageLines[`$lineIndex + 1] -match '^[\-\s]+`$') {
+            continue
+        }
+
+        return `$true
+    }
+
+    return `$false
 }
 
-`$previousErrorAction = `$ErrorActionPreference
-try {
-    `$ErrorActionPreference = 'Continue'
-    `$upgradeOutput = & `$wingetPath upgrade --scope `$scope --accept-source-agreements 2>&1 | Out-String
-    `$scanExitCode = `$LASTEXITCODE
-} finally {
-    `$ErrorActionPreference = `$previousErrorAction
-}
-if (`$scanExitCode -ne 0 -and `$scanExitCode -ne -1978335189 -and `$scanExitCode -ne -1978335212) {
-    Write-RemediationLog -Message "Upgrade scan failed for `$scopeLabel scope with exit code `$scanExitCode." -Level 'ERROR'
-    exit 1
-}
-Write-RemediationLog -Message "Upgrade scan completed for `$scopeLabel scope."
+Write-RemediationLog -Message "Checking allowlisted packages for upgrades in `$scopeLabel scope."
 "@ + [Environment]::NewLine + $scriptSuffix
 }

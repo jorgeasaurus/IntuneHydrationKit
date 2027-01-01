@@ -125,7 +125,7 @@ Describe 'Sync-IntuneWinGetProactiveRemediation' {
 
         $systemDetection | Should -Match "Contoso\.Machine"
         $systemDetection | Should -Match "\$scope = 'machine'"
-        $systemDetection | Should -Match 'upgrade --scope \$scope'
+        $systemDetection | Should -Match 'list --id \$PackageIdentifier --exact --upgrade-available --scope \$scope'
         $userRemediation | Should -Match "Contoso\.User"
         $userRemediation | Should -Match "\$scope = 'user'"
         $userRemediation | Should -Match 'upgrade --id "\$packageIdentifier".*--scope \$scope'
