@@ -301,20 +301,36 @@ BeforeAll {
 
 Describe 'Architecture Contracts' {
     Context 'Function Naming and Verb Hygiene' {
-        It 'Should define one top-level function matching the file basename in Public/ and Private/ files' {
-            $multiFunctionAllowlist = @(
-                'Get-HydrationMobileAppBaseName.ps1'
-                'Get-WinGetWrapperScriptContent.ps1'
-            )
+        It 'Should define one top-level function matching the file basename in Public/ and non-empty unique functions in Private/' {
             $mismatches = [System.Collections.Generic.List[string]]::new()
+            $seenFunctionNames = @{}
 
-            foreach ($file in $script:AllModuleFiles) {
+            foreach ($file in $script:PublicFiles) {
                 $expectedName = [System.IO.Path]::GetFileNameWithoutExtension($file.Name)
                 $topLevelNames = @(Get-TopLevelFunctionAst -Path $file.FullName | ForEach-Object { $_.Name })
-                if ($topLevelNames -notcontains $expectedName) {
-                    $mismatches.Add("$($file.Name): expected '$expectedName', found [$($topLevelNames -join ', ')]")
-                } elseif ($topLevelNames.Count -ne 1 -and $file.Name -notin $multiFunctionAllowlist) {
-                    $mismatches.Add("$($file.Name): expected 1 top-level function, found $($topLevelNames.Count) [$($topLevelNames -join ', ')]")
+                if ($topLevelNames.Count -ne 1 -or $topLevelNames[0] -ne $expectedName) {
+                    $mismatches.Add("Public/$($file.Name): expected single top-level function '$expectedName', found [$($topLevelNames -join ', ')]")
+                }
+                foreach ($name in $topLevelNames) {
+                    if ($seenFunctionNames.ContainsKey($name)) {
+                        $mismatches.Add("Duplicate top-level function '$name' in $($file.Name) and $($seenFunctionNames[$name])")
+                    } else {
+                        $seenFunctionNames[$name] = $file.Name
+                    }
+                }
+            }
+
+            foreach ($file in $script:PrivateFiles) {
+                $topLevelNames = @(Get-TopLevelFunctionAst -Path $file.FullName | ForEach-Object { $_.Name })
+                if ($topLevelNames.Count -eq 0) {
+                    $mismatches.Add("Private/$($file.Name): expected at least one top-level function, found none")
+                }
+                foreach ($name in $topLevelNames) {
+                    if ($seenFunctionNames.ContainsKey($name)) {
+                        $mismatches.Add("Duplicate top-level function '$name' in $($file.Name) and $($seenFunctionNames[$name])")
+                    } else {
+                        $seenFunctionNames[$name] = $file.Name
+                    }
                 }
             }
 
@@ -346,33 +362,48 @@ Describe 'Architecture Contracts' {
                 Get-ChildItem -Path (Join-Path $script:RepoRoot 'scripts') -Filter '*.ps1' -Recurse -File
             )
 
-            $fileIdentifiers = @{}
-            foreach ($file in $searchFiles) {
-                $ast = Get-ParsedFileAst -Path $file.FullName
+            function Get-AstReferencedIdentifier {
+                param(
+                    [Parameter(Mandatory)]
+                    [System.Management.Automation.Language.Ast]$Node
+                )
+
                 $ids = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
-                foreach ($cmd in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+                foreach ($cmd in $Node.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
                     $cmdName = $cmd.GetCommandName()
                     if ($cmdName) { [void]$ids.Add($cmdName) }
                 }
 
-                foreach ($str in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true)) {
+                foreach ($str in $Node.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true)) {
                     if ($str.Value) { [void]$ids.Add($str.Value) }
                 }
 
-                foreach ($var in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) {
+                foreach ($var in $Node.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) {
                     if ($var.VariablePath.IsDriveQualified -and $var.VariablePath.DriveName -eq 'function') {
                         $fnRef = $var.VariablePath.UserPath -replace '^function:', ''
                         if ($fnRef) { [void]$ids.Add($fnRef) }
                     }
                 }
 
-                $fileIdentifiers[$file.FullName] = $ids
+                return , $ids
+            }
+
+            $fileIdentifiers = @{}
+            foreach ($file in $searchFiles) {
+                $ast = Get-ParsedFileAst -Path $file.FullName
+                $fileIdentifiers[$file.FullName] = Get-AstReferencedIdentifier -Node $ast
             }
 
             $orphans = [System.Collections.Generic.List[string]]::new()
             foreach ($privateFile in $script:PrivateFiles) {
-                foreach ($fn in (Get-TopLevelFunctionAst -Path $privateFile.FullName)) {
+                $topLevelFunctions = @(Get-TopLevelFunctionAst -Path $privateFile.FullName)
+                $functionIdentifiers = @{}
+                foreach ($fn in $topLevelFunctions) {
+                    $functionIdentifiers[$fn.Name] = Get-AstReferencedIdentifier -Node $fn.Body
+                }
+
+                foreach ($fn in $topLevelFunctions) {
                     $funcName = $fn.Name
                     $hasCaller = $false
 
@@ -383,6 +414,18 @@ Describe 'Architecture Contracts' {
                         if ($entry.Value.Contains($funcName)) {
                             $hasCaller = $true
                             break
+                        }
+                    }
+
+                    if (-not $hasCaller) {
+                        foreach ($otherFn in $topLevelFunctions) {
+                            if ($otherFn.Name -eq $funcName) {
+                                continue
+                            }
+                            if ($functionIdentifiers[$otherFn.Name].Contains($funcName)) {
+                                $hasCaller = $true
+                                break
+                            }
                         }
                     }
 
@@ -724,7 +767,7 @@ Describe 'Architecture Contracts' {
                         }
                         if ($node -is [System.Management.Automation.Language.MemberExpressionAst] -and
                             $node.Static -and
-                            $node.Extent.Text -match '\[\s*(?:[\w.:]+(?:[\.:]))?(?:Random\s*\]::Shared|Environment\s*\]::ProcessId|Encoding\s*\]::Latin1)$') {
+                            $node.Extent.Text -match '\[\s*(?:[\w.:]+(?:[\.:]))?(?:Random\s*\]::Shared|Environment\s*\]::ProcessId|Encoding\s*\]::Latin1|ReferenceEqualityComparer\s*\]::Instance)$') {
                             return $true
                         }
                         return $false
@@ -1179,7 +1222,6 @@ Describe 'Architecture Contracts' {
         It 'Should enforce Measure-BooleanFlagSoup with explicit allowlist only' {
             $allowedFlagSoupFunctions = @(
                 'Invoke-IntuneHydration'
-                'Resolve-HydrationExecutionSettings'
             )
             $violations = [System.Collections.Generic.List[string]]::new()
 

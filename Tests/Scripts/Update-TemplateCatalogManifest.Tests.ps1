@@ -11,7 +11,7 @@ Describe 'Update-TemplateCatalogManifest' {
             $root = Join-Path $TestDrive $Name
             foreach ($relativePath in @(
                     'IntuneHydrationKit.psd1'
-                    'Private/Configuration/Get-HydrationWorkloadCatalog.ps1'
+                    'Private/Configuration/HydrationWorkloadCatalog.ps1'
                     'Private/Auth/Get-HydrationGraphScopes.ps1'
                     'Private/WinGet/Get-IntuneWin32UploadPolicy.ps1'
                 )) {

@@ -345,69 +345,25 @@ function Invoke-IntuneHydration {
     $hydrationCompleted = $false
 
     try {
+        $isInteractiveTui = $PSCmdlet.ParameterSetName -eq 'InteractiveTui'
         $tuiSelection = $null
-        if ($PSCmdlet.ParameterSetName -eq 'InteractiveTui') {
-            if (-not (Test-HydrationTuiHost)) {
-                $errorRecord = [System.Management.Automation.ErrorRecord]::new(
-                    [System.Exception]::new('Invoke-IntuneHydration with zero arguments requires an interactive console. Use -SettingsPath or parameter-based invocation in non-interactive hosts.'),
-                    'HydrationTuiRequiresInteractiveHost',
-                    [System.Management.Automation.ErrorCategory]::InvalidOperation,
-                    $null
-                )
-                $PSCmdlet.ThrowTerminatingError($errorRecord)
-            }
-
-            $tuiSelection = Invoke-HydrationTui
+        if ($isInteractiveTui) {
+            $tuiSelection = Invoke-HydrationTuiSession -CommandRuntime $PSCmdlet
             if (-not $tuiSelection) {
                 Write-Warning 'Interactive setup cancelled. No hydration actions were run.'
                 return $null
             }
         }
 
-        $resolveSettingsParams = @{
-            ParameterSetName      = $PSCmdlet.ParameterSetName
-            SettingsPath          = $SettingsPath
-            Force                 = $Force
-            Platform              = $Platform
-            PlatformSpecified     = $PSBoundParameters.ContainsKey('Platform')
-            TenantId              = $TenantId
-            TenantName            = $TenantName
-            Interactive           = $Interactive
-            ClientId              = $ClientId
-            ClientSecret          = $ClientSecret
-            AccessTokenProvided   = $PSBoundParameters.ContainsKey('AccessToken')
-            Environment           = $Environment
-            Create                = $Create
-            Delete                = $Delete
-            VerboseOutput         = $VerboseOutput
-            OpenIntuneBaseline    = $OpenIntuneBaseline
-            ComplianceTemplates   = $ComplianceTemplates
-            AppProtection         = $AppProtection
-            NotificationTemplates = $NotificationTemplates
-            EnrollmentProfiles    = $EnrollmentProfiles
-            DynamicGroups         = $DynamicGroups
-            StaticGroups          = $StaticGroups
-            DeviceFilters         = $DeviceFilters
-            ConditionalAccess     = $ConditionalAccess
-            MobileApps            = $MobileApps
-            CISBaselines          = $CISBaselines
-            AppleUpdates          = $AppleUpdates
-            SecurityBaselines     = $SecurityBaselines
-            CloudPki              = $CloudPki
-            MaintenanceWindows    = $MaintenanceWindows
-            Remediations          = $Remediations
-            EndpointPrivilegeManagement = $EndpointPrivilegeManagement
-            WindowsUpdates        = $WindowsUpdates
-            All                   = $All
-            ReportOutputPath      = $ReportOutputPath
-            ReportFormats         = $ReportFormats
-            ImportPrefix          = $ImportPrefix
-            WhatIfEnabled         = [bool]$WhatIfPreference
-            CommonVerboseEnabled  = ($VerbosePreference -eq 'Continue')
-            TuiSelection          = $tuiSelection
-            CommandRuntime        = $PSCmdlet
-        }
-        $settings = Resolve-HydrationExecutionSettings @resolveSettingsParams
+        $settings = Resolve-HydrationExecutionSettings `
+            -ParameterSetName $PSCmdlet.ParameterSetName `
+            -BoundParameters $PSBoundParameters `
+            -DefaultEnvironment $Environment `
+            -DefaultPlatform $Platform `
+            -WhatIfEnabled ([bool]$WhatIfPreference) `
+            -CommonVerboseEnabled ($VerbosePreference -eq 'Continue') `
+            -TuiSelection $tuiSelection `
+            -CommandRuntime $PSCmdlet
 
         # Module state outlives a call, so every run sets both, back to the defaults when it has no custom prefix.
         $script:ImportPrefix = if ($settings.options.importPrefix) { $settings.options.importPrefix } else { '[IHD] ' }
@@ -424,13 +380,8 @@ function Invoke-IntuneHydration {
         $platformFilters = $workloadPlan.PlatformFilters
         $settings.imports = $workloadPlan.Imports
 
-        if ($PSCmdlet.ParameterSetName -eq 'InteractiveTui') {
-            $null = Show-HydrationTuiReview -Settings $settings
-            $confirmed = Confirm-HydrationTuiChoice -Prompt 'Run hydration with these settings?' -Default:$false -ClearScreen:$false
-            if (-not $confirmed) {
-                Write-Warning 'Interactive setup cancelled. No hydration actions were run.'
-                return $null
-            }
+        if ($isInteractiveTui -and -not (Confirm-HydrationTuiExecution -Settings $settings)) {
+            return $null
         }
 
         Write-HydrationExecutionSettingsSummary -Settings $settings
@@ -457,82 +408,24 @@ function Invoke-IntuneHydration {
         # Uses OS temp directory by default (e.g., $env:TEMP/IntuneHydrationKit/Logs on Windows, /tmp/IntuneHydrationKit/Logs on macOS/Linux)
         Initialize-HydrationLogging -EnableVerbose:$effectiveVerboseEnabled
 
-        $logParams = @{
-            Message = '=== Intune Hydration Kit Started ==='
-            Level   = 'Info'
-        }
-        Write-HydrationLog @logParams
-
-        $logParams = @{
-            Message = "Loaded settings for tenant: $(Get-HydrationTenantDisplay -TenantId $settings.tenant.tenantId)"
-            Level   = 'Info'
-        }
-        Write-HydrationLog @logParams
-
-        if ($effectiveWhatIfEnabled) {
-            $logParams = @{
-                Message = 'Running in DRY-RUN mode - no changes will be made'
-                Level   = 'Warning'
-            }
-            Write-HydrationLog @logParams
-        }
-
-        if ($RemoveExisting) {
-            if (-not $createEnabled) {
-                $logParams = @{
-                    Message = 'DELETE-ONLY mode - configurations will be deleted without recreation'
-                    Level   = 'Warning'
-                }
-                Write-HydrationLog @logParams
-            } else {
-                $logParams = @{
-                    Message = 'Remove existing enabled - matching configurations will be deleted before import'
-                    Level   = 'Warning'
-                }
-                Write-HydrationLog @logParams
-            }
-        }
-
-        # Initialize results tracking
-        $allResults = @()
+        Write-HydrationRunStartLog `
+            -TenantId $settings.tenant.tenantId `
+            -WhatIfEnabled $effectiveWhatIfEnabled `
+            -RemoveExisting $RemoveExisting `
+            -CreateEnabled $createEnabled
 
         # Step 1: Authenticate
-        $logParams = @{
-            Message = 'Step 1: Authenticating to Microsoft Graph'
-            Level   = 'Info'
-        }
-        Write-HydrationLog @logParams
-
-        $getAuthParams = @{
-            AuthenticationSettings = $settings.authentication
-            TenantId               = $settings.tenant.tenantId
-            AccessToken            = $AccessToken
-        }
-        $authParams = Get-HydrationAuthParameters @getAuthParams
-        $requiredGraphScopes = Get-HydrationGraphScopes `
-            -Imports $settings.imports `
-            -Create:$createEnabled `
-            -Delete:$deleteEnabled `
+        $requiredGraphScopes = Connect-HydrationRunSession `
+            -Settings $settings `
+            -PlatformFilters $platformFilters `
             -MobileAppConfiguration $preflightMobileAppConfiguration `
-            -MobileAppPlatforms $platformFilters.MobileApps
-        if ($settings.authentication.mode -eq 'interactive') {
-            $authParams['Scopes'] = $requiredGraphScopes
-            $authParams['ForceConsent'] = [bool]$settings.options.forceConsent
-        }
-        $authParams['Verbose'] = $effectiveVerboseEnabled
-
-        # Always connect to Graph API (needed for dry-run to check existing policies)
-        Connect-IntuneHydration @authParams
-        if ([string]::IsNullOrWhiteSpace($settings.tenant.tenantId) -and $script:HydrationState.TenantId) {
-            $settings.tenant['tenantId'] = $script:HydrationState.TenantId
-        }
+            -AccessToken $AccessToken `
+            -CreateEnabled $createEnabled `
+            -DeleteEnabled $deleteEnabled `
+            -VerboseEnabled $effectiveVerboseEnabled
 
         # Step 2: Pre-flight checks
-        $logParams = @{
-            Message = 'Step 2: Running pre-flight checks'
-            Level   = 'Info'
-        }
-        Write-HydrationLog @logParams
+        Write-HydrationLog -Message 'Step 2: Running pre-flight checks' -Level 'Info'
 
         # Always run pre-flight checks (read-only operations)
         Test-IntunePrerequisites `
@@ -544,414 +437,22 @@ function Invoke-IntuneHydration {
             -RequiredScopes $requiredGraphScopes `
             -Verbose:$effectiveVerboseEnabled | Out-Null
 
-        # Step 3: Dynamic Groups
-        if ($settings.imports.dynamicGroups) {
-            $joinPathParams = @{
-                Path      = $moduleRoot
-                ChildPath = 'Templates/DynamicGroups'
-            }
-            $dynamicGroupTemplatePath = Join-Path @joinPathParams
-            $dynamicGroupStepParams = @{
-                StepLabel      = 'Step 3'
-                GroupType      = 'Dynamic'
-                TemplatePath   = $dynamicGroupTemplatePath
-                Platforms      = $platformFilters.Groups
-                RemoveExisting = $RemoveExisting
-                WhatIfEnabled  = $effectiveWhatIfEnabled
-            }
-            $dynamicGroupResults = @((Invoke-HydrationGroupStep @dynamicGroupStepParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'dynamicGroups')
-            $allResults += $dynamicGroupResults
-        }
+        # Steps 3 through 11c: Execute enabled workloads in declarative catalog order
+        $allResults = Invoke-HydrationWorkloadPlan `
+            -Settings $settings `
+            -PlatformFilters $platformFilters `
+            -ModuleRoot $moduleRoot `
+            -RemoveExisting $RemoveExisting `
+            -WhatIfEnabled $effectiveWhatIfEnabled `
+            -VerboseEnabled $effectiveVerboseEnabled
 
-        # Step 3b: Static Groups
-        if ($settings.imports.staticGroups) {
-            $joinPathParams = @{
-                Path      = $moduleRoot
-                ChildPath = 'Templates/StaticGroups'
-            }
-            $staticGroupTemplatePath = Join-Path @joinPathParams
-            $staticGroupStepParams = @{
-                StepLabel      = 'Step 3b'
-                GroupType      = 'Static'
-                TemplatePath   = $staticGroupTemplatePath
-                Platforms      = $platformFilters.Groups
-                RemoveExisting = $RemoveExisting
-                WhatIfEnabled  = $effectiveWhatIfEnabled
-            }
-            $staticGroupResults = @((Invoke-HydrationGroupStep @staticGroupStepParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'staticGroups')
-            $allResults += $staticGroupResults
-        }
-
-        # Step 4: Device Filters
-        if ($settings.imports.deviceFilters) {
-            $null = Update-HydrationGraphTokenIfNeeded
-            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Creating" }
-            $logParams = @{
-                Message = "Step 4: $stepAction Device Filters"
-                Level   = 'Info'
-            }
-            Write-HydrationLog @logParams
-
-            $filterParams = @{
-                Platform       = $platformFilters.DeviceFilters
-                RemoveExisting = $RemoveExisting
-                WhatIf         = $effectiveWhatIfEnabled
-                Verbose        = $effectiveVerboseEnabled
-            }
-            $filterResults = @((Import-IntuneDeviceFilter @filterParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'deviceFilters')
-            $allResults += $filterResults
-        }
-
-        # Step 5: OpenIntuneBaseline
-        if ($settings.imports.openIntuneBaseline) {
-            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
-            $logParams = @{
-                Message = "Step 5: $stepAction OpenIntuneBaseline policies"
-                Level   = 'Info'
-            }
-            Write-HydrationLog @logParams
-
-            $baselineParams = @{}
-
-            # Import function handles ShouldProcess internally for each policy
-            $baselineParams['RemoveExisting'] = $RemoveExisting
-            $baselineParams['WhatIf'] = $effectiveWhatIfEnabled
-            $baselineParams['Platform'] = $platformFilters.Baseline
-            $baselineParams['Verbose'] = $effectiveVerboseEnabled
-            $baselineResults = @((Import-IntuneBaseline @baselineParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'openIntuneBaseline')
-            $allResults += $baselineResults
-        }
-
-        # Step 5b: CIS Baselines
-        if ($settings.imports.cisBaselines) {
-            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
-            $logParams = @{
-                Message = "Step 5b: $stepAction CIS Baseline policies"
-                Level   = 'Info'
-            }
-            Write-HydrationLog @logParams
-
-            $cisParams = @{
-                RemoveExisting = $RemoveExisting
-                WhatIf         = $effectiveWhatIfEnabled
-                Platform       = $platformFilters.CISBaseline
-                Verbose        = $effectiveVerboseEnabled
-            }
-            $cisResults = @((Import-CISBaseline @cisParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'cisBaselines')
-            $allResults += $cisResults
-        }
-
-        # Step 5c: Apple DDM software updates
-        if ($settings.imports.appleUpdates) {
-            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
-            $logParams = @{
-                Message = "Step 5c: $stepAction Apple software update policies"
-                Level   = 'Info'
-            }
-            Write-HydrationLog @logParams
-
-            $appleUpdateParams = @{
-                TemplateSetName = 'AppleUpdates'
-                RemoveExisting  = $RemoveExisting
-                WhatIf          = $effectiveWhatIfEnabled
-                Platform        = $platformFilters.AppleUpdates
-                Verbose         = $effectiveVerboseEnabled
-            }
-            $appleUpdateResults = @((Import-IntuneBaseline @appleUpdateParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'appleUpdates')
-            $allResults += $appleUpdateResults
-        }
-
-        # Step 5d: Endpoint Privilege Management
-        if ($settings.imports.endpointPrivilegeManagement) {
-            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
-            $logParams = @{
-                Message = "Step 5d: $stepAction Endpoint Privilege Management policies"
-                Level   = 'Info'
-            }
-            Write-HydrationLog @logParams
-
-            $epmParams = @{
-                TemplateSetName = 'EndpointPrivilegeManagement'
-                RemoveExisting  = $RemoveExisting
-                WhatIf          = $effectiveWhatIfEnabled
-                Platform        = $platformFilters.EndpointPrivilegeManagement
-                Verbose         = $effectiveVerboseEnabled
-            }
-            $epmResults = @((Import-IntuneBaseline @epmParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'endpointPrivilegeManagement')
-            $allResults += $epmResults
-        }
-
-        # Step 5e: Windows update maintenance windows
-        if ($settings.imports.maintenanceWindows) {
-            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
-            $logParams = @{
-                Message = "Step 5e: $stepAction Windows update maintenance window policies"
-                Level   = 'Info'
-            }
-            Write-HydrationLog @logParams
-
-            $maintenanceWindowParams = @{
-                TemplateSetName = 'MaintenanceWindows'
-                RemoveExisting  = $RemoveExisting
-                WhatIf          = $effectiveWhatIfEnabled
-                Platform        = $platformFilters.MaintenanceWindows
-                Verbose         = $effectiveVerboseEnabled
-            }
-            $maintenanceWindowResults = @((Import-IntuneBaseline @maintenanceWindowParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'maintenanceWindows')
-            $allResults += $maintenanceWindowResults
-        }
-
-        # Step 5f: Microsoft security baselines (Microsoft 365 Apps, Defender for Endpoint)
-        if ($settings.imports.securityBaselines) {
-            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
-            $logParams = @{
-                Message = "Step 5f: $stepAction Microsoft security baseline policies"
-                Level   = 'Info'
-            }
-            Write-HydrationLog @logParams
-
-            $securityBaselineParams = @{
-                TemplateSetName = 'SecurityBaselines'
-                RemoveExisting  = $RemoveExisting
-                WhatIf          = $effectiveWhatIfEnabled
-                Platform        = $platformFilters.SecurityBaselines
-                Verbose         = $effectiveVerboseEnabled
-            }
-            $securityBaselineResults = @((Import-IntuneBaseline @securityBaselineParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'securityBaselines')
-            $allResults += $securityBaselineResults
-        }
-
-        # Step 6: Compliance Templates
-        if ($settings.imports.complianceTemplates) {
-            $null = Update-HydrationGraphTokenIfNeeded
-            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
-            $logParams = @{
-                Message = "Step 6: $stepAction Compliance templates"
-                Level   = 'Info'
-            }
-            Write-HydrationLog @logParams
-
-            $complianceParams = @{
-                Platform       = $platformFilters.Compliance
-                RemoveExisting = $RemoveExisting
-                WhatIf         = $effectiveWhatIfEnabled
-                Verbose        = $effectiveVerboseEnabled
-            }
-            $complianceResults = @((Import-IntuneCompliancePolicy @complianceParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'complianceTemplates')
-            $allResults += $complianceResults
-        }
-
-        # Step 7: Notification Templates
-        if ($settings.imports.notificationTemplates) {
-            $null = Update-HydrationGraphTokenIfNeeded
-            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
-            $logParams = @{
-                Message = "Step 7: $stepAction Notification Templates"
-                Level   = 'Info'
-            }
-            Write-HydrationLog @logParams
-
-            $notificationParams = @{
-                RemoveExisting = $RemoveExisting
-                WhatIf         = $effectiveWhatIfEnabled
-                Verbose        = $effectiveVerboseEnabled
-            }
-            $notificationResults = @((Import-IntuneNotificationTemplate @notificationParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'notificationTemplates')
-            $allResults += $notificationResults
-        }
-
-        # Step 8: App Protection Policies (MAM)
-        if ($settings.imports.appProtection) {
-            $null = Update-HydrationGraphTokenIfNeeded
-            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
-            $logParams = @{
-                Message = "Step 8: $stepAction App Protection policies"
-                Level   = 'Info'
-            }
-            Write-HydrationLog @logParams
-
-            $mamParams = @{
-                Platform       = $platformFilters.AppProtection
-                RemoveExisting = $RemoveExisting
-                WhatIf         = $effectiveWhatIfEnabled
-                Verbose        = $effectiveVerboseEnabled
-            }
-            $mamResults = @((Import-IntuneAppProtectionPolicy @mamParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'appProtection')
-            $allResults += $mamResults
-        }
-
-        # Step 9: Enrollment Profiles
-        if ($settings.imports.enrollmentProfiles) {
-            $null = Update-HydrationGraphTokenIfNeeded
-            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
-            $logParams = @{
-                Message = "Step 9: $stepAction Enrollment Profiles"
-                Level   = 'Info'
-            }
-            Write-HydrationLog @logParams
-
-            $enrollmentParams = @{
-                Platform       = $platformFilters.EnrollmentProfiles
-                RemoveExisting = $RemoveExisting
-                WhatIf         = $effectiveWhatIfEnabled
-                Verbose        = $effectiveVerboseEnabled
-            }
-            $enrollmentResults = @((Import-IntuneEnrollmentProfile @enrollmentParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'enrollmentProfiles')
-            $allResults += $enrollmentResults
-        }
-
-        # Step 9b: Cloud PKI CAs and SCEP certificate profiles
-        if ($settings.imports.cloudPki) {
-            $null = Update-HydrationGraphTokenIfNeeded
-            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
-            $logParams = @{
-                Message = "Step 9b: $stepAction Cloud PKI CAs and SCEP certificate profiles"
-                Level   = 'Info'
-            }
-            Write-HydrationLog @logParams
-
-            $cloudPkiParams = @{
-                Platform       = $platformFilters.CloudPki
-                RemoveExisting = $RemoveExisting
-                WhatIf         = $effectiveWhatIfEnabled
-                Verbose        = $effectiveVerboseEnabled
-            }
-            $cloudPkiResults = @((Import-IntuneCloudPki @cloudPkiParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'cloudPki')
-            $allResults += $cloudPkiResults
-        }
-
-        # Step 10: Conditional Access Starter Pack
-        if ($settings.imports.conditionalAccess) {
-            $null = Update-HydrationGraphTokenIfNeeded
-            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
-            $logParams = @{
-                Message = "Step 10: $stepAction Conditional Access Starter Pack"
-                Level   = 'Info'
-            }
-            Write-HydrationLog @logParams
-
-            $caParams = @{
-                RemoveExisting = $RemoveExisting
-                WhatIf         = $effectiveWhatIfEnabled
-                Verbose        = $effectiveVerboseEnabled
-            }
-            $caResults = @((Import-IntuneConditionalAccessPolicy @caParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'conditionalAccess')
-            $allResults += $caResults
-        }
-
-        # Step 11: Mobile Apps
-        if ($settings.imports.mobileApps) {
-            $null = Update-HydrationGraphTokenIfNeeded
-            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
-            $logParams = @{
-                Message = "Step 11: $stepAction Mobile Apps"
-                Level   = 'Info'
-            }
-            Write-HydrationLog @logParams
-
-            $mobileAppConfiguration = Get-MobileAppImportConfiguration -Settings $settings
-            $mobileAppPlatforms = @($platformFilters.MobileApps)
-            $includeWindowsMobileApps = $mobileAppPlatforms -contains 'All' -or $mobileAppPlatforms -contains 'Windows'
-            $includeMacOSMobileApps = $mobileAppPlatforms -contains 'All' -or $mobileAppPlatforms -contains 'macOS'
-
-            if ($includeWindowsMobileApps) {
-                $winGetAppParams = @{
-                    RemoveExisting     = $RemoveExisting
-                    RemediationEnabled = $mobileAppConfiguration.remediationEnabled
-                    WhatIf             = $effectiveWhatIfEnabled
-                    Verbose            = $effectiveVerboseEnabled
-                }
-
-                if ($mobileAppConfiguration.presetId) {
-                    $winGetAppParams['PresetId'] = $mobileAppConfiguration.presetId
-                }
-
-                if ($mobileAppConfiguration.templateIds.Count -gt 0) {
-                    $winGetAppParams['TemplateId'] = $mobileAppConfiguration.templateIds
-                }
-
-                $winGetAppResults = @((Import-IntuneWinGetApp @winGetAppParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'mobileApps')
-                $allResults += $winGetAppResults
-            }
-
-            if ($includeMacOSMobileApps) {
-                $macOSMobileAppParams = @{
-                    Platform       = @('macOS')
-                    RemoveExisting = $RemoveExisting
-                    WhatIf         = $effectiveWhatIfEnabled
-                    Verbose        = $effectiveVerboseEnabled
-                }
-                $macOSMobileAppResults = @((Import-IntuneMobileApp @macOSMobileAppParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'mobileApps')
-                $allResults += $macOSMobileAppResults
-            }
-
-            if ($includeWindowsMobileApps) {
-                $windowsFallbackMobileAppParams = @{
-                    Platform       = @('Windows')
-                    TemplateId     = Get-WindowsLegacyMobileAppTemplateId
-                    RemoveExisting = $RemoveExisting
-                    WhatIf         = $effectiveWhatIfEnabled
-                    Verbose        = $effectiveVerboseEnabled
-                }
-                $windowsFallbackMobileAppResults = @((Import-IntuneMobileApp @windowsFallbackMobileAppParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'mobileApps')
-                $allResults += $windowsFallbackMobileAppResults
-            }
-        }
-
-        # Step 11b: Windows Remediations
-        if ($settings.imports.remediations) {
-            $null = Update-HydrationGraphTokenIfNeeded
-            $stepAction = if ($RemoveExisting) { 'Deleting' } else { 'Importing' }
-            $logParams = @{
-                Message = "Step 11b: $stepAction Windows Remediations"
-                Level   = 'Info'
-            }
-            Write-HydrationLog @logParams
-
-            $remediationParams = @{
-                Platform       = $platformFilters.Remediations
-                RemoveExisting = $RemoveExisting
-                WhatIf         = $effectiveWhatIfEnabled
-                Verbose        = $effectiveVerboseEnabled
-            }
-            $remediationResults = @((Import-IntuneRemediation @remediationParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'remediations')
-            $allResults += $remediationResults
-        }
-
-        # Step 11c: Windows Updates
-        if ($settings.imports.windowsUpdates) {
-            $null = Update-HydrationGraphTokenIfNeeded
-            $stepAction = if ($RemoveExisting) { "Deleting" } else { "Importing" }
-            $logParams = @{
-                Message = "Step 11c: $stepAction Windows Update Policies"
-                Level   = 'Info'
-            }
-            Write-HydrationLog @logParams
-
-            $windowsUpdateParams = @{
-                Platform       = $platformFilters.WindowsUpdates
-                RemoveExisting = $RemoveExisting
-                WhatIf         = $effectiveWhatIfEnabled
-                Verbose        = $effectiveVerboseEnabled
-            }
-            $windowsUpdateResults = @((Import-IntuneWindowsUpdatePolicy @windowsUpdateParams) | Where-Object { $null -ne $_ } | Add-HydrationResultImportKey -ImportKey 'windowsUpdates')
-            $allResults += $windowsUpdateResults
-        }
-
-        $summaryParams = @{
-            Settings      = $settings
-            Results       = $allResults
-            StartTime     = $executionStartTime
-            WhatIfEnabled = $effectiveWhatIfEnabled
-            Verbose       = $effectiveVerboseEnabled
-        }
-        $summaryOutput = Write-HydrationExecutionSummary @summaryParams
+        $summaryOutput = Write-HydrationExecutionSummary `
+            -Settings $settings `
+            -Results $allResults `
+            -StartTime $executionStartTime `
+            -WhatIfEnabled $effectiveWhatIfEnabled `
+            -Verbose:$effectiveVerboseEnabled
         $summary = $summaryOutput.Summary
-        $reportPath = $summaryOutput.ReportPath
-        $jsonReportPath = $summaryOutput.JsonReportPath
-        $elapsedTime = $summaryOutput.ElapsedTime
-        $elapsedTimeDisplay = $summaryOutput.ElapsedTimeDisplay
-
         $hydrationCompleted = $true
 
         # Return summary object (functions shouldn't call exit)
@@ -959,17 +460,13 @@ function Invoke-IntuneHydration {
             Success            = $summary.Failed -eq 0
             Summary            = $summary
             Results            = $allResults
-            ReportPath         = $reportPath
-            JsonReportPath     = $jsonReportPath
-            ElapsedTime        = $elapsedTime
-            ElapsedTimeDisplay = $elapsedTimeDisplay
+            ReportPath         = $summaryOutput.ReportPath
+            JsonReportPath     = $summaryOutput.JsonReportPath
+            ElapsedTime        = $summaryOutput.ElapsedTime
+            ElapsedTimeDisplay = $summaryOutput.ElapsedTimeDisplay
         }
     } catch {
-        $logParams = @{
-            Message = "Fatal error: $_"
-            Level   = 'Error'
-        }
-        Write-HydrationLog @logParams
+        Write-HydrationLog -Message "Fatal error: $_" -Level 'Error'
         throw
     } finally {
         if (-not $hydrationCompleted) {

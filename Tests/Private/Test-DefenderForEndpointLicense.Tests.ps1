@@ -8,7 +8,7 @@ BeforeAll {
     . (Join-Path $PSScriptRoot '..\..\Private\Graph\Get-HydrationBatchRetryAfterSeconds.ps1')
     . (Join-Path $PSScriptRoot '..\..\Private\Graph\Invoke-HydrationGraphRequest.ps1')
     . (Join-Path $PSScriptRoot '..\..\Private\Auth\Get-HydrationEnabledServicePlan.ps1')
-    . (Join-Path $PSScriptRoot '..\..\Private\Auth\Test-DefenderForEndpointLicense.ps1')
+    . (Join-Path $PSScriptRoot '..\..\Private\Auth\Test-HydrationLicenseEntitlement.ps1')
 
     function New-TestSubscribedSku {
         param(

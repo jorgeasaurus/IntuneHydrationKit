@@ -44,38 +44,46 @@ function Remove-ReadOnlyGraphProperties {
 
     # Combine core properties with any additional ones
     $allPropertiesToRemove = $coreReadOnlyProperties + $AdditionalProperties
-    $visitedNodes = [System.Collections.Generic.HashSet[object]]::new([System.Collections.Generic.ReferenceEqualityComparer]::Instance)
+    # Track visited references using RuntimeHelpers.GetHashCode + ReferenceEquals for PS 7.0 (.NET Core 3.1) compatibility
+    $visitedNodesByHash = [System.Collections.Generic.Dictionary[int, System.Collections.Generic.List[object]]]::new()
+
+    function Add-VisitedNode {
+        param([Parameter(Mandatory)][object]$Node)
+
+        $identityHash = [System.Runtime.CompilerServices.RuntimeHelpers]::GetHashCode($Node)
+        $bucket = $null
+        if (-not $visitedNodesByHash.TryGetValue($identityHash, [ref]$bucket)) {
+            $bucket = [System.Collections.Generic.List[object]]::new()
+            $visitedNodesByHash[$identityHash] = $bucket
+        } else {
+            foreach ($existing in $bucket) {
+                if ([object]::ReferenceEquals($existing, $Node)) {
+                    return $false
+                }
+            }
+        }
+
+        $bucket.Add($Node)
+        return $true
+    }
 
     function Test-ShouldRemoveProperty {
-        param(
-            [Parameter(Mandatory)]
-            [string]$Name
-        )
+        param([Parameter(Mandatory)][string]$Name)
 
         if ($stripODataOnly) {
             return $Name -like '*@odata.*' -and $Name -ne '@odata.type'
         }
-
-        if ($Name -in $allPropertiesToRemove) {
+        if ($Name -in $allPropertiesToRemove -or $Name -like '#*') {
             return $true
         }
-
-        if ($Name -like '#*') {
-            return $true
-        }
-
         if ($Name -match '@odata\.') {
             return $Name -ne '@odata.type' -and $Name -notlike '*@odata.bind'
         }
-
         return $false
     }
 
     function Test-IsScalarLikeNode {
-        param(
-            [Parameter()]
-            [object]$Node
-        )
+        param([Parameter()][object]$Node)
 
         return (
             $Node -is [string] -or
@@ -86,66 +94,64 @@ function Remove-ReadOnlyGraphProperties {
     }
 
     function Get-NoteProperties {
-        param(
-            [Parameter()]
-            [object]$Node
-        )
+        param([Parameter()][object]$Node)
 
         if (-not $Node.PSObject -or -not $Node.PSObject.Properties) {
             return @()
         }
-
         return @($Node.PSObject.Properties | Where-Object { $_.MemberType -eq 'NoteProperty' })
     }
 
+    function Remove-DictionaryProperty {
+        param([Parameter(Mandatory)][System.Collections.IDictionary]$Dictionary)
+
+        foreach ($key in @($Dictionary.Keys)) {
+            if (Test-ShouldRemoveProperty -Name ([string]$key)) {
+                $Dictionary.Remove($key)
+            }
+        }
+        foreach ($key in @($Dictionary.Keys)) {
+            Remove-PropertiesRecursively -Node $Dictionary[$key]
+        }
+    }
+
+    function Remove-ObjectNoteProperty {
+        param([Parameter(Mandatory)][object]$Target)
+
+        $noteProperties = Get-NoteProperties -Node $Target
+        if ($noteProperties.Count -eq 0) {
+            return
+        }
+        foreach ($property in $noteProperties) {
+            if (Test-ShouldRemoveProperty -Name $property.Name) {
+                $Target.PSObject.Properties.Remove($property.Name)
+            }
+        }
+        foreach ($property in (Get-NoteProperties -Node $Target)) {
+            Remove-PropertiesRecursively -Node $property.Value
+        }
+    }
+
     function Remove-PropertiesRecursively {
-        param(
-            [Parameter()]
-            [object]$Node
-        )
+        param([Parameter()][object]$Node)
 
         if ($null -eq $Node -or (Test-IsScalarLikeNode -Node $Node)) {
             return
         }
-
-        if (-not $visitedNodes.Add($Node)) {
+        if (-not (Add-VisitedNode -Node $Node)) {
             return
         }
-
         if ($Node -is [System.Collections.IDictionary]) {
-            foreach ($key in @($Node.Keys)) {
-                if (Test-ShouldRemoveProperty -Name ([string]$key)) {
-                    $Node.Remove($key)
-                }
-            }
-
-            foreach ($key in @($Node.Keys)) {
-                Remove-PropertiesRecursively -Node $Node[$key]
-            }
+            Remove-DictionaryProperty -Dictionary $Node
             return
         }
-
         if ($Node -is [System.Collections.IEnumerable]) {
             foreach ($item in @($Node)) {
                 Remove-PropertiesRecursively -Node $item
             }
             return
         }
-
-        $noteProperties = Get-NoteProperties -Node $Node
-        if ($noteProperties.Count -eq 0) {
-            return
-        }
-
-        foreach ($property in $noteProperties) {
-            if (Test-ShouldRemoveProperty -Name $property.Name) {
-                $Node.PSObject.Properties.Remove($property.Name)
-            }
-        }
-
-        foreach ($property in (Get-NoteProperties -Node $Node)) {
-            Remove-PropertiesRecursively -Node $property.Value
-        }
+        Remove-ObjectNoteProperty -Target $Node
     }
 
     Remove-PropertiesRecursively -Node $InputObject

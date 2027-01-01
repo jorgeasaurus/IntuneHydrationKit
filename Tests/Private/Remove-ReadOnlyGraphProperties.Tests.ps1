@@ -187,6 +187,26 @@ Describe 'Remove-ReadOnlyGraphProperties' {
             $parent.displayName | Should -Be 'Parent'
             $child.displayName | Should -Be 'Child'
         }
+
+        It 'Should stop revisiting circular hashtable references while cleaning read-only keys' {
+            $child = @{
+                id          = 'dict-child-1'
+                displayName = 'ChildDict'
+            }
+            $parent = @{
+                id          = 'dict-parent-1'
+                displayName = 'ParentDict'
+                child       = $child
+            }
+            $child['parent'] = $parent
+
+            { Remove-ReadOnlyGraphProperties -InputObject $parent } | Should -Not -Throw
+
+            $parent.ContainsKey('id') | Should -BeFalse
+            $child.ContainsKey('id') | Should -BeFalse
+            $parent['displayName'] | Should -Be 'ParentDict'
+            $child['displayName'] | Should -Be 'ChildDict'
+        }
     }
 
     Context 'ODataAnnotationsOnly mode' {
