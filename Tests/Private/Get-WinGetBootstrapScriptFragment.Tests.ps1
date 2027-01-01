@@ -17,14 +17,20 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
         $result | Should -Match 'function Get-UserWinGetExecutablePath'
         $result | Should -Match 'function Install-WinGetSystemBootstrap'
         $result | Should -Match 'System\.IO\.Compression\.ZipFile'
-        $result.Contains('Global\IntuneHydrationKit-WinGetBootstrap') | Should -BeTrue
-        $result | Should -Match 'System\.Security\.AccessControl\.MutexSecurity'
-        $result | Should -Match 'System\.Threading\.MutexAcl'
-        $result | Should -Match 'System\.Threading\.ThreadingAclExtensions'
-        $result | Should -Match 'GetConstructor'
+        $result.Contains('Global\IntuneHydrationKit-WinGetBootstrap') | Should -BeFalse
+        $result | Should -Not -Match 'System\.Threading\.Mutex'
+        $result | Should -Not -Match 'MutexSecurity'
+        $result | Should -Not -Match 'MutexAcl'
+        $result | Should -Match 'function Assert-WinGetBootstrapPathSecure'
+        $result | Should -Match 'function Protect-WinGetBootstrapPath'
+        $result | Should -Match 'function Test-WinGetBootstrapPrivilegedSid'
         $result | Should -Match "S-1-5-18"
         $result | Should -Match "S-1-5-32-544"
-        $result | Should -Match 'if \(\$mutexAcquired\) \{\r?\n\s+Remove-Item -Path \$stagingRoot'
+        $result | Should -Match 'Assert-WinGetBootstrapPathSecure -Path \$programFilesRoot'
+        $result | Should -Match 'Assert-WinGetBootstrapPathSecure -Path \$hydrationRoot'
+        $result | Should -Match 'Assert-WinGetBootstrapPathSecure -Path \$lockPath'
+        $result | Should -Match "\`$lockStream = Open-WinGetBootstrapLock -Path \`$lockPath"
+        $result | Should -Match 'if \(\$lockStream\) \{\r?\n\s+Remove-Item -Path \$stagingRoot'
         $result | Should -Match 'Get-AuthenticodeSignature'
         $result | Should -Match 'SecurityProtocol -bor \[Net.SecurityProtocolType\]::Tls12'
         $result.Contains('$lockPath = Join-Path -Path $hydrationRoot -ChildPath ''WinGetBootstrap.lock''') | Should -BeTrue
@@ -51,6 +57,39 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
 
         $code = @($result -split '\r?\n' | Where-Object { $_ -notmatch '^\s*#' }) -join "`n"
         $code | Should -Not -Match 'ProgramData|GetTempPath|\$env:TEMP|Windows\\Temp'
+    }
+
+    It 'Should emit exclusive lock-file serialization and omit the old global mutex name' {
+        $result = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
+
+        $result.Contains('WinGetBootstrap.lock') | Should -BeTrue
+        $result.Contains('$lockStream = Open-WinGetBootstrapLock -Path $lockPath') | Should -BeTrue
+        $result | Should -Match 'function Open-WinGetBootstrapLock'
+        $result | Should -Match 'System\.IO\.FileMode\]::CreateNew'
+        $result | Should -Match 'System\.IO\.FileSystemAclExtensions'
+        $result | Should -Match 'Start-Sleep -Seconds 2'
+        $result | Should -Match 'Another WinGet bootstrap did not finish in time'
+        $result.Contains('Global\IntuneHydrationKit-WinGetBootstrap') | Should -BeFalse
+        $result | Should -Not -Match 'New-WinGetBootstrapMutex'
+        $result | Should -Not -Match 'WaitOne'
+    }
+
+    It 'Should keep the five Reference samples on the lock file and off the old mutex name' {
+        $sampleRoot = Join-Path $PSScriptRoot '../../Reference'
+        foreach ($sampleName in @(
+                'Detect-WinGetPackage-Sample.ps1'
+                'Install-WinGetPackage-Sample.ps1'
+                'Uninstall-WinGetPackage-Sample.ps1'
+                'Detect-WinGetAppUpdates-Sample.ps1'
+                'Remediate-WinGetAppUpdates-Sample.ps1'
+            )) {
+            $content = Get-Content -LiteralPath (Join-Path $sampleRoot $sampleName) -Raw
+            $content.Contains('WinGetBootstrap.lock') | Should -BeTrue -Because $sampleName
+            $content.Contains('$lockStream = Open-WinGetBootstrapLock -Path $lockPath') | Should -BeTrue -Because $sampleName
+            $content | Should -Match 'function Assert-WinGetBootstrapPathSecure' -Because $sampleName
+            $content.Contains('Global\IntuneHydrationKit-WinGetBootstrap') | Should -BeFalse -Because $sampleName
+            $content | Should -Not -Match 'New-WinGetBootstrapMutex' -Because $sampleName
+        }
     }
 
     It 'Should ignore a winget.exe planted under ProgramData and use the Program Files copy as SYSTEM' {
@@ -142,12 +181,28 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
 
             $fragment = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
             $fragment = $fragment.Replace('[System.Security.Principal.WindowsIdentity]::GetCurrent().IsSystem', '$true')
-            # File access rules need Windows. The bootstrap tests stub the lock ACL.
-            $lockCall = 'Protect-WinGetBootstrapLock -Path $lockPath'
-            $fragment.Contains($lockCall) | Should -BeTrue
-            $fragment = $fragment.Replace($lockCall, '$script:Events.Add(''protect lock'')')
+            # File access rules need Windows. The bootstrap tests stub the path ACL checks.
+            $assertFunction = [regex]::Match($fragment, '(?ms)^        function Assert-WinGetBootstrapPathSecure \{.*?^        \}').Value
+            $protectFunction = [regex]::Match($fragment, '(?ms)^        function Protect-WinGetBootstrapPath \{.*?^        \}').Value
+            $assertFunction | Should -Not -BeNullOrEmpty
+            $protectFunction | Should -Not -BeNullOrEmpty
+            $fragment = $fragment.Replace($assertFunction, @'
+        function Assert-WinGetBootstrapPathSecure {
+            param([string]$Path)
+            $script:Events.Add('assert path')
+        }
+'@)
+            $fragment = $fragment.Replace($protectFunction, @'
+        function Protect-WinGetBootstrapPath {
+            param([string]$Path)
+            if ((Split-Path -Path $Path -Leaf) -eq 'WinGetBootstrap.lock') {
+                $script:Events.Add('protect lock')
+            } else {
+                $script:Events.Add('protect directory')
+            }
+        }
+'@)
             $script:SystemFragment = $fragment.Replace('$versionOutput = & $Path --version 2>&1', '$global:LASTEXITCODE = 0; $versionOutput = ''v1.0''')
-            $script:BootstrapMutexName = 'Global\IntuneHydrationKit-WinGetBootstrap'
         }
 
         BeforeEach {
@@ -233,7 +288,8 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             Get-WinGetExecutablePath | Should -Be $WinGetExe
 
             @($Events | Where-Object { $_ -notlike 'log *' }) | Should -Be @(
-                'protect lock'
+                'assert path', 'assert path', 'assert path'
+                'protect lock', 'assert path'
                 'download vc_redist.x64.exe', 'signature vc_redist.x64.exe', 'run vc_redist.x64.exe'
                 'download Microsoft.DesktopAppInstaller.msixbundle', 'signature Microsoft.DesktopAppInstaller.msixbundle'
                 'signature AppInstaller_x64.msix'
@@ -285,72 +341,116 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
         }
 
         It 'Should wait for another bootstrap and use its result' {
-            $readyPath = Join-Path $TestDrive ('mutex-ready-' + [guid]::NewGuid().ToString('N'))
-            $releasePath = Join-Path $TestDrive ('mutex-release-' + [guid]::NewGuid().ToString('N'))
-            $runspace = [runspacefactory]::CreateRunspace()
-            $runspace.Open()
-            $holder = [powershell]::Create()
-            $holder.Runspace = $runspace
-            $null = $holder.AddScript({
-                    param($MutexName, $ReadyPath, $ReleasePath, $WinGetExePath)
-                    $mutex = New-Object -TypeName System.Threading.Mutex -ArgumentList @($false, $MutexName)
-                    $acquired = $false
-                    try {
-                        $acquired = $mutex.WaitOne([TimeSpan]::FromSeconds(10))
-                        if (-not $acquired) {
-                            throw 'The test holder did not acquire the bootstrap mutex.'
-                        }
-                        Set-Content -Path $ReadyPath -Value 'ready'
-                        $deadline = (Get-Date).AddSeconds(15)
-                        while (-not (Test-Path -Path $ReleasePath)) {
-                            if ((Get-Date) -ge $deadline) {
-                                throw 'The test holder did not receive the release signal.'
-                            }
-                            Start-Sleep -Milliseconds 50
-                        }
-                        $wingetDirectory = Split-Path -Path $WinGetExePath
-                        if (-not (Test-Path -Path $wingetDirectory)) {
-                            $null = New-Item -Path $wingetDirectory -ItemType Directory -Force
-                        }
-                        Set-Content -Path $WinGetExePath -Value 'stub'
-                    } finally {
-                        if ($acquired) {
-                            $mutex.ReleaseMutex()
-                        }
-                        $mutex.Dispose()
-                    }
-                }).AddArgument($BootstrapMutexName).AddArgument($readyPath).AddArgument($releasePath).AddArgument($WinGetExe)
-            $holderHandle = $holder.BeginInvoke()
-
-            $deadline = (Get-Date).AddSeconds(10)
-            while (-not (Test-Path -Path $readyPath) -and (Get-Date) -lt $deadline) {
-                Start-Sleep -Milliseconds 50
+            $null = New-Item -Path (Split-Path $WinGetExe) -ItemType Directory -Force
+            $script:OtherLock = [System.IO.File]::Open((Join-Path $Root 'WinGetBootstrap.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+            function Start-Sleep {
+                param($Seconds)
+                $script:Events.Add('wait')
+                Set-Content -Path $script:WinGetExe -Value 'stub'
+                $script:OtherLock.Dispose()
             }
-            Test-Path -Path $readyPath | Should -BeTrue
-
-            $releaser = [powershell]::Create()
-            $null = $releaser.AddScript({
-                    param($ReleasePath)
-                    Start-Sleep -Milliseconds 400
-                    Set-Content -Path $ReleasePath -Value 'go'
-                }).AddArgument($releasePath)
-            $releaserHandle = $releaser.BeginInvoke()
 
             try {
                 Get-WinGetExecutablePath | Should -Be $WinGetExe
             } finally {
-                $null = $holder.EndInvoke($holderHandle)
-                $null = $releaser.EndInvoke($releaserHandle)
-                $holder.Dispose()
-                $releaser.Dispose()
-                $runspace.Dispose()
+                $script:OtherLock.Dispose()
             }
-
-            $Events | Where-Object { $_ -like 'download *' } | Should -BeNullOrEmpty
+            $Events | Should -Contain 'wait'
             $Events | Should -Contain 'protect lock'
+            $Events | Where-Object { $_ -like 'download *' } | Should -BeNullOrEmpty
         }
 
-        It 'Should release the mutex after a failure' {
+        It 'Should let only SYSTEM and Administrators open the lock file' -Skip:(-not ($IsWindows -and ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators'))) {
+            $generated = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
+            $body = [regex]::Match($generated, '(?ms)^        function Protect-WinGetBootstrapPath \{.*?^        \}').Value
+            $file = Join-Path $TestDrive 'lock.ps1'
+            $lock = Join-Path $TestDrive 'WinGetBootstrap.lock'
+            Set-Content -Path $file -Value @"
+`$ErrorActionPreference = 'Stop'
+`$env:OS = 'Windows_NT'
+$body
+`$stream = [System.IO.File]::Open('$lock', 'OpenOrCreate', 'ReadWrite', 'None')
+Protect-WinGetBootstrapPath -Path '$lock'
+`$stream.Dispose()
+[System.IO.File]::Open('$lock', 'OpenOrCreate', 'ReadWrite', 'None').Dispose()
+"@
+            # Intune runs the scripts in Windows PowerShell 5.1.
+            $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file 2>&1 | Out-String
+            $LASTEXITCODE | Should -Be 0 -Because $output
+
+            $acl = Get-Acl -Path $lock
+            $acl.AreAccessRulesProtected | Should -BeTrue
+            $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]).IdentityReference.Value |
+                Sort-Object | Should -Be @('S-1-5-18', 'S-1-5-32-544')
+        }
+
+        It 'Should leave the hydration directory readable so users can run the machine WinGet copy' {
+            $generated = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
+
+            $generated | Should -Not -Match 'Protect-WinGetBootstrapPath -Path \$hydrationRoot'
+            $generated | Should -Match 'Protect-WinGetBootstrapPath -Path \$lockPath'
+        }
+
+        It 'Should refuse a bootstrap path that a standard user can write' {
+            $generated = Get-WinGetBootstrapScriptFragment -LogFunctionName 'Write-TestLog' -BootstrapMessage 'Bootstrapping WinGet for tests.'
+            $sidFunction = [regex]::Match($generated, '(?ms)^        function Test-WinGetBootstrapPrivilegedSid \{.*?^        \}').Value
+            $assertFunction = [regex]::Match($generated, '(?ms)^        function Assert-WinGetBootstrapPathSecure \{.*?^        \}').Value
+            . ([scriptblock]::Create($sidFunction))
+            . ([scriptblock]::Create($assertFunction))
+
+            $path = Join-Path $TestDrive 'writable-bootstrap'
+            $null = New-Item -Path $path -ItemType Directory -Force
+            $savedOs = $env:OS
+            try {
+                $env:OS = 'Windows_NT'
+                if (-not (Get-Command -Name Get-Acl -ErrorAction SilentlyContinue)) {
+                    function Get-Acl {
+                        param($Path)
+                    }
+                }
+                Mock Test-Path { $true }
+                Mock Get-Item { [pscustomobject]@{ PSIsContainer = $true } }
+                $script:MockRights = [System.Security.AccessControl.FileSystemRights]::Modify
+                $script:MockPropagation = [System.Security.AccessControl.PropagationFlags]::None
+                Mock Get-Acl {
+                    $acl = [pscustomobject]@{}
+                    $acl | Add-Member -MemberType ScriptMethod -Name GetOwner -Value {
+                        param($Type)
+                        [pscustomobject]@{ Value = 'S-1-5-18' }
+                    }
+                    $acl | Add-Member -MemberType ScriptMethod -Name GetAccessRules -Value {
+                        param($IncludeExplicit, $IncludeInherited, $Type)
+                        @(
+                            [pscustomobject]@{
+                                AccessControlType = [System.Security.AccessControl.AccessControlType]::Allow
+                                PropagationFlags  = $script:MockPropagation
+                                IdentityReference = [pscustomobject]@{ Value = 'S-1-5-32-545' }
+                                FileSystemRights  = $script:MockRights
+                            }
+                        )
+                    }
+                    return $acl
+                }
+
+                { Assert-WinGetBootstrapPathSecure -Path $path } | Should -Throw '*can be written by*'
+
+                # GENERIC_WRITE (0x40000000) and GENERIC_ALL (0x10000000) grant write access without the specific bits.
+                foreach ($genericRights in @([int]0x40000000, [int]0x10000000)) {
+                    $script:MockRights = $genericRights
+                    $script:MockPropagation = [System.Security.AccessControl.PropagationFlags]::None
+                    { Assert-WinGetBootstrapPathSecure -Path $path } | Should -Throw '*can be written by*'
+                }
+
+                # An inherit-only write grant on a directory reaches a child created afterwards.
+                $script:MockRights = [System.Security.AccessControl.FileSystemRights]::Modify
+                $script:MockPropagation = [System.Security.AccessControl.PropagationFlags]::InheritOnly
+                { Assert-WinGetBootstrapPathSecure -Path $path } | Should -Throw '*can be written by*'
+            } finally {
+                $env:OS = $savedOs
+            }
+        }
+
+        It 'Should release the lock after a failure' {
             $Signatures['Microsoft.DesktopAppInstaller.msixbundle'] = @{ Status = 'NotSigned'; Subject = $null }
             { Get-WinGetExecutablePath } | Should -Throw
             $Signatures.Clear()
@@ -365,10 +465,11 @@ Describe 'Get-WinGetBootstrapScriptFragment' {
             $content = New-WinGetRemediationScriptContent -PackageIdentifiers @('Contoso.App') -Scope 'system' -ScriptType $scriptType
             $content | Should -Match '\$null = Install-WinGetSystemBootstrap'
             $content.Contains('@($env:PROCESSOR_ARCHITEW6432, $env:PROCESSOR_ARCHITECTURE)') | Should -BeTrue
-            $content.Contains('Global\IntuneHydrationKit-WinGetBootstrap') | Should -BeTrue
-            $content | Should -Match 'System\.Security\.AccessControl\.MutexSecurity'
-            $content | Should -Match 'System\.Threading\.MutexAcl'
-            $content | Should -Match 'if \(\$mutexAcquired\) \{\r?\n\s+Remove-Item -Path \$stagingRoot'
+            $content.Contains('Global\IntuneHydrationKit-WinGetBootstrap') | Should -BeFalse
+            $content | Should -Not -Match 'System\.Threading\.Mutex'
+            $content | Should -Match 'function Assert-WinGetBootstrapPathSecure'
+            $content.Contains('$lockPath = Join-Path -Path $hydrationRoot -ChildPath ''WinGetBootstrap.lock''') | Should -BeTrue
+            $content | Should -Match 'if \(\$lockStream\) \{\r?\n\s+Remove-Item -Path \$stagingRoot'
             $content | Should -Match 'SecurityProtocol -bor \[Net.SecurityProtocolType\]::Tls12'
             $content | Should -Match "\`$ErrorActionPreference = 'Continue'"
             $content | Should -Match 'list --id \$PackageIdentifier --exact --upgrade-available'
