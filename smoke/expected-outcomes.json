@@ -152,6 +152,10 @@
         "module": {
           "outcome": "skipped-gated",
           "messagePattern": "No DEP token configured"
+        },
+        "webapp": {
+          "outcome": "skipped-gated",
+          "messagePattern": "No DEP token configured"
         }
       },
       "reason": "Requires an Apple Business Manager (DEP) enrollment token; the dev tenant has none configured.",
@@ -165,6 +169,10 @@
       "phase": "create",
       "expect": {
         "module": {
+          "outcome": "skipped-gated",
+          "messagePattern": "No DEP token configured"
+        },
+        "webapp": {
           "outcome": "skipped-gated",
           "messagePattern": "No DEP token configured"
         }
