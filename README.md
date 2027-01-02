@@ -31,6 +31,10 @@
   <a href="#troubleshooting">Troubleshooting</a>
 </p>
 
+<p align="center">
+  <strong>Prefer the browser?</strong> Use the web app at <a href="https://www.intunehydrationkit.com">https://www.intunehydrationkit.com</a>.
+</p>
+
 ---
 
 ## Overview

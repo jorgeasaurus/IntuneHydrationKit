@@ -17,7 +17,7 @@
     Copyright         = '(c) 2026 Jorgeasaurus. All rights reserved.'
 
     # Description of the functionality provided by this module
-    Description       = 'Hydrates Microsoft Intune tenants with best-practice baseline configurations including policies, compliance packs, enrollment profiles, dynamic groups, security baselines, and conditional access starter packs.'
+    Description       = 'Hydrates Microsoft Intune tenants with best-practice baseline configurations including policies, compliance packs, enrollment profiles, dynamic groups, security baselines, and conditional access starter packs. Use the web app in the browser at https://www.intunehydrationkit.com.'
 
     # Minimum version of the PowerShell engine required by this module
     PowerShellVersion = '7.0'
